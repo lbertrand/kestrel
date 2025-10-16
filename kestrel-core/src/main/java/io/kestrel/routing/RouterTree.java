@@ -1,0 +1,153 @@
+package io.kestrel.routing;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import io.kestrel.HttpMethod;
+import io.kestrel.KestrelFilter;
+import io.kestrel.RouteHandler;
+import io.kestrel.Router;
+
+/**
+ * Manages the tree structure of routes, ensuring correct precedence. This class is responsible for
+ * building and traversing the routing tree, where static path segments are prioritized over dynamic
+ * (parameterized) segments.
+ */
+public class RouterTree {
+
+  private final RouterNode root = new RouterNode();
+
+  /**
+   * Adds a filter to the root of the tree.
+   *
+   * @param filter The filter to add.
+   */
+  public void addFilter(KestrelFilter filter) {
+    this.root.filters.add(filter);
+  }
+
+  /**
+   * Adds a route to the tree.
+   *
+   * @param httpMethod The HTTP method of the route.
+   * @param path The path of the route.
+   * @param handler The handler for the route.
+   */
+  public void addRoute(HttpMethod httpMethod, String path, RouteHandler handler) {
+    String[] segments = path.split("/");
+    RouterNode currentNode = root;
+
+    for (String segment : segments) {
+      if (segment.isEmpty()) {
+        continue;
+      }
+
+      if (segment.startsWith("{") && segment.endsWith("}")) {
+        String paramName = segment.substring(1, segment.length() - 1);
+        if (currentNode.dynamicChild == null) {
+          currentNode.dynamicChild = new RouterNode();
+          currentNode.dynamicChildName = paramName;
+        } else if (!currentNode.dynamicChildName.equals(paramName)) {
+          throw new IllegalStateException(
+              "Cannot have multiple dynamic children with different names at the same level: "
+                  + currentNode.dynamicChildName
+                  + " vs "
+                  + paramName);
+        }
+        currentNode = currentNode.dynamicChild;
+      } else {
+        currentNode = currentNode.staticChildren.computeIfAbsent(segment, k -> new RouterNode());
+      }
+    }
+
+    currentNode.handlers.put(httpMethod, handler);
+  }
+
+  /**
+   * Traverses the tree to produce a list of routes in the correct order (static routes before
+   * dynamic routes).
+   *
+   * @return An ordered list of routes.
+   */
+  public List<Router.Route> getOrderedRoutes() {
+    List<Router.Route> routes = new ArrayList<>();
+    traverse(root, "", routes, new ArrayList<>());
+    return routes;
+  }
+
+  /**
+   * Recursively traverses the tree to build the ordered list of routes.
+   *
+   * <p>This traversal ensures that at any given level of the tree, handlers for the current path
+   * are added, then all static children are explored, and finally the dynamic child is explored.
+   * This results in a list where more specific static routes have a higher precedence.
+   *
+   * @param node The current node to process.
+   * @param currentPath The path built up to this point in the traversal.
+   * @param routes The list where the final ordered {@link Router.Route} objects are collected.
+   * @param parentFilters The filters inherited from parent nodes.
+   */
+  private void traverse(
+      RouterNode node,
+      String currentPath,
+      List<Router.Route> routes,
+      List<KestrelFilter> parentFilters) {
+    List<KestrelFilter> currentFilters = new ArrayList<>(parentFilters);
+    currentFilters.addAll(node.filters);
+
+    // Add handlers for the current node
+    for (var entry : node.handlers.entrySet()) {
+      routes.add(
+          new Router.Route(
+              entry.getKey(),
+              currentPath.isEmpty() ? "/" : currentPath,
+              entry.getValue(),
+              List.copyOf(currentFilters)));
+    }
+
+    // Traverse static children first
+    for (var entry : node.staticChildren.entrySet()) {
+      traverse(entry.getValue(), currentPath + "/" + entry.getKey(), routes, currentFilters);
+    }
+
+    // Traverse dynamic child last
+    if (node.dynamicChild != null) {
+      traverse(
+          node.dynamicChild,
+          currentPath + "/{" + node.dynamicChildName + "}",
+          routes,
+          currentFilters);
+    }
+  }
+
+  /**
+   * Merges another router tree into this one at a specified prefix.
+   *
+   * @param prefix The path prefix where the other tree should be merged.
+   * @param otherTree The other router tree to merge.
+   */
+  public void merge(String prefix, RouterTree otherTree) {
+    String[] segments = prefix.split("/");
+    RouterNode mergeNode = root;
+
+    for (String segment : segments) {
+      if (segment.isEmpty()) {
+        continue;
+      }
+      mergeNode = mergeNode.staticChildren.computeIfAbsent(segment, k -> new RouterNode());
+    }
+
+    // Now, merge the other tree's root into the mergeNode
+    mergeNode.handlers.putAll(otherTree.root.handlers);
+    mergeNode.staticChildren.putAll(otherTree.root.staticChildren);
+    mergeNode.filters.addAll(otherTree.root.filters);
+    if (otherTree.root.dynamicChild != null) {
+      if (mergeNode.dynamicChild != null
+          && !mergeNode.dynamicChildName.equals(otherTree.root.dynamicChildName)) {
+        throw new IllegalStateException("Cannot merge trees with conflicting dynamic children.");
+      }
+      mergeNode.dynamicChild = otherTree.root.dynamicChild;
+      mergeNode.dynamicChildName = otherTree.root.dynamicChildName;
+    }
+  }
+}

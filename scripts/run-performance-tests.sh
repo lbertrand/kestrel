@@ -1,0 +1,328 @@
+#!/bin/bash
+
+# Exit immediately if a command exits with a non-zero status.
+set -e
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+# --- Configuration ---
+KESTREL_EXAMPLE_PROG_MODULE="kestrel-example"
+KESTREL_EXAMPLE_AOT_MODULE="kestrel-aot-example"
+PERF_TESTS_MODULE="kestrel-performance-tests"
+KESTREL_PORT="8080"
+TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
+
+# --- Functions ---
+
+# Function to parse a Gatling log file
+parse_gatling_log() {
+    local log_file=$1
+    local metric_name=$2
+    local result=$(grep "$metric_name" "$log_file" | tail -1 | awk -F'|' '{print $3}' | xargs)
+    if [ -z "$result" ]; then
+        echo "N/A"
+    else
+        echo "$result"
+    fi
+}
+
+# Function to parse total requests from a Gatling log file
+parse_gatling_total_requests() {
+    local log_file=$1
+    local result=$(grep "request count" "$log_file" | tail -1 | awk -F'|' '{print $2}' | xargs)
+    if [ -z "$result" ]; then
+        echo "0"
+    else
+        echo "$result"
+    fi
+}
+
+# Function to parse errors (KO) from a Gatling log file
+parse_gatling_errors() {
+    local log_file=$1
+    local result=$(grep "request count" "$log_file" | tail -1 | awk -F'|' '{print $4}' | xargs)
+    if [ -z "$result" ]; then
+        echo "0"
+    else
+        echo "$result"
+    fi
+}
+
+cleanup() {
+    echo "--- Cleaning up processes ---"
+    if [ -n "${KESTREL_PID}" ]; then
+        if ps -p "${KESTREL_PID}" > /dev/null; then
+           echo "Stopping Kestrel application (PID: ${KESTREL_PID})..."
+           kill "${KESTREL_PID}"
+           wait "${KESTREL_PID}" 2>/dev/null || true
+           echo "Kestrel application stopped."
+        else
+           echo "Kestrel application (PID: ${KESTREL_PID}) is not running."
+        fi
+    fi
+}
+
+kill_process_on_port() {
+    local port=$1
+    echo "Checking for processes on port ${port}..."
+    PID=$(lsof -t -i:${port} || true)
+    if [ -n "${PID}" ]; then
+        echo "Found process on port ${port} with PID: ${PID}. Killing it..."
+        kill -9 "${PID}"
+        wait "${PID}" 2>/dev/null || true # Wait for the process to fully terminate
+        echo "Process killed."
+    else
+        echo "No process found on port ${port}."
+    fi
+}
+
+run_test_iteration() {
+    local mode=$1
+    local simulation_profile=$2
+
+    echo "--- Running test iteration for MODE=${mode}, PROFILE=${simulation_profile} ---"
+
+    local output_dir="$(dirname "${SCRIPT_DIR}")/performance-reports/${TIMESTAMP}_${simulation_profile}_${mode}"
+    local jfr_file="${output_dir}/kestrel-jfr-recording.jfr"
+
+    # Select module and JAR based on the mode
+    if [ "${mode}" == "aot" ]; then
+        local module="${KESTREL_EXAMPLE_AOT_MODULE}"
+        local jar="${module}-1.0.0-SNAPSHOT-jar-with-dependencies.jar"
+    else
+        local module="${KESTREL_EXAMPLE_PROG_MODULE}"
+        local jar="${module}-1.0.0-SNAPSHOT-jar-with-dependencies.jar"
+    fi
+    local jar_path="$(dirname "${SCRIPT_DIR}")/${module}/target/${jar}"
+
+    echo "Creating output directory: ${output_dir}"
+    mkdir -p "${output_dir}"
+
+    if [ ! -f "${jar_path}" ]; then
+        echo "Error: Kestrel example JAR not found at ${jar_path}"
+        exit 1
+    fi
+
+    kill_process_on_port "${KESTREL_PORT}"
+
+    echo "Starting Kestrel application (${mode}) on port ${KESTREL_PORT} with JFR..."
+    java -Dkestrel.port="${KESTREL_PORT}" \
+         -XX:StartFlightRecording=filename="${jfr_file}",jdk.VirtualThreadStart#enabled=true,jdk.VirtualThreadEnd#enabled=true,jdk.GCHeapMemoryUsage#enabled=true,jdk.CPULoad#enabled=true,jdk.GCPhasePause#enabled=true,jdk.GarbageCollection#enabled=true,jdk.ThreadCPULoad#enabled=true \
+         -jar "${jar_path}" > "${output_dir}/kestrel-app-${mode}-stdout.log" 2>&1 &
+    KESTREL_PID=$!
+    echo "Kestrel application started with PID: ${KESTREL_PID}"
+    # Capture the VM command line to verify the executed main class
+    jcmd "${KESTREL_PID}" VM.command_line > "${output_dir}/kestrel-app-${mode}-jcmd-commandline.log"
+
+
+    echo "Waiting for Kestrel application to start on port ${KESTREL_PORT}..."
+    timeout_seconds=60
+    start_time=$(date +%s)
+    while ! curl -s --fail http://localhost:${KESTREL_PORT}/hello > /dev/null; do
+        # If the process is gone, it crashed. Don't keep waiting.
+        if ! kill -0 "${KESTREL_PID}" 2>/dev/null; then
+            echo "ERROR: Kestrel process (PID: ${KESTREL_PID}) died during startup!"
+            echo "Checking logs..."
+            tail -n 20 "${output_dir}/kestrel-app-${mode}-stdout.log"
+            cleanup
+            exit 1
+        fi
+        if (( $(date +%s) - start_time > timeout_seconds )); then
+            echo "Error: Kestrel application did not start within ${timeout_seconds} seconds."
+            curl http://localhost:${KESTREL_PORT}/hello
+            cleanup
+            exit 1
+        fi
+        echo "Kestrel not yet available, waiting 2 seconds..."
+        sleep 2
+    done
+    echo "Kestrel application is up and running."
+
+    echo "Running Gatling simulations..."
+
+    local simulation_class
+    if [ "${simulation_profile}" == "stress" ]; then
+        simulation_class="io.kestrel.perf.simulations.StressSimulation"
+    elif [ "${simulation_profile}" == "ramp" ]; then
+        simulation_class="io.kestrel.perf.simulations.RampSimulation"
+    elif [ "${simulation_profile}" == "json" ]; then
+        simulation_class="io.kestrel.perf.simulations.JsonSimulation"
+    elif [ "${simulation_profile}" == "string" ]; then
+        simulation_class="io.kestrel.perf.simulations.StringSimulation"
+    elif [ "${simulation_profile}" == "static" ]; then
+        simulation_class="io.kestrel.perf.simulations.StaticFileSimulation"
+    elif [ "${simulation_profile}" == "all" ]; then
+        echo "--- Running ALL profile ---"
+        # Define simulations to iterate through
+        local sims=("String" "Json" "StaticFile")
+
+        for sim in "${sims[@]}"; do
+            echo "--- Running ${sim}Simulation ---"
+            local sim_class="io.kestrel.perf.simulations.${sim}Simulation"
+            local sim_lower=$(echo "$sim" | tr '[:upper:]' '[:lower:]')
+            local current_sim_output="${output_dir}/${sim_lower}"
+            local current_sim_log="${output_dir}/gatling_${sim_lower}_console_output.log"
+
+            mkdir -p "${current_sim_output}"
+
+            mvn gatling:test -pl "${PERF_TESTS_MODULE}" \
+                -Dgatling.simulationToRun="${sim_class}" \
+                -Dgatling.results.directory="${output_dir}/${sim_lower}/gatling" > "${output_dir}/gatling_${sim_lower}_console_output.log" 2>&1
+
+            # RUN THE ANALYZER FOR THIS SPECIFIC SIMULATION
+            if [ -f "${SCRIPT_DIR}/report-analyzer.py" ]; then
+                echo "--- Analyzing ${sim} results ---"
+                python3 "${SCRIPT_DIR}/report-analyzer.py" "${current_sim_output}" "${current_sim_log}"
+            fi
+        done
+    else
+        simulation_class="io.kestrel.perf.simulations.JsonSimulation"
+    fi
+
+    if [ "${simulation_profile}" != "all" ]; then
+        mvn gatling:test -pl "${PERF_TESTS_MODULE}" \
+            -Dgatling.simulationToRun="${simulation_class}" \
+            -Dgatling.results.directory="${output_dir}/gatling" > "${output_dir}/gatling_console_output.log" 2>&1
+
+        # RUN THE ANALYZER FOR THIS SPECIFIC SIMULATION
+        echo "--- Generating local analysis for ${mode} ---"
+        if [ -f "${SCRIPT_DIR}/report-analyzer.py" ]; then
+            python3 "${SCRIPT_DIR}/report-analyzer.py" "${output_dir}" "${output_dir}/gatling_console_output.log"
+        fi
+    fi
+
+    echo "Dumping JFR recording from Kestrel application (PID: ${KESTREL_PID})..."
+    jcmd "${KESTREL_PID}" JFR.dump filename="${jfr_file}"
+
+    echo "--- Test iteration for MODE=${mode} complete. Reports in ${output_dir} ---"
+}
+
+run_comparison() {
+    local simulation_profile=$1
+    echo "--- Running comparison for Programmatic vs AOT for profile: ${simulation_profile} ---"
+
+    echo "Building both example modules..."
+    # Build both modules and their shared dependencies in one go
+    mvn clean install -pl "${KESTREL_EXAMPLE_PROG_MODULE},${KESTREL_EXAMPLE_AOT_MODULE}" -am -DskipTests > /dev/null 2>&1
+
+    run_test_iteration "programmatic" "${simulation_profile}"
+    run_test_iteration "aot" "${simulation_profile}"
+
+    echo "--- Comparison complete, generating summary... ---"
+
+    local prog_output_dir="$(dirname "${SCRIPT_DIR}")/performance-reports/${TIMESTAMP}_${simulation_profile}_programmatic"
+    local aot_output_dir="$(dirname "${SCRIPT_DIR}")/performance-reports/${TIMESTAMP}_${simulation_profile}_aot"
+
+    if [ "${simulation_profile}" == "all" ]; then
+        local simulations=("string" "json" "staticfile")
+        printf "\n"
+        printf "%-20s | %-20s | %-20s\n" "Metric" "Programmatic" "AOT"
+        printf "%s\n" "------------------------------------------------------------------"
+
+        for sim in "${simulations[@]}"; do
+            printf "\n"
+            printf "*** %s ***\n" "$sim"
+            local prog_log="${prog_output_dir}/gatling_${sim}_console_output.log"
+            local aot_log="${aot_output_dir}/gatling_${sim}_console_output.log"
+
+            local prog_mean=$(parse_gatling_log "${prog_log}" "mean response time")
+            local aot_mean=$(parse_gatling_log "${aot_log}" "mean response time")
+            printf "%-20s | %-20s | %-20s\n" "Mean Response (ms)" "$prog_mean" "$aot_mean"
+
+            local prog_p95=$(parse_gatling_log "${prog_log}" "response time 95th percentile")
+            local aot_p95=$(parse_gatling_log "${aot_log}" "response time 95th percentile")
+            printf "%-20s | %-20s | %-20s\n" "p95 Response (ms)" "$prog_p95" "$aot_p95"
+
+            local prog_p99=$(parse_gatling_log "${prog_log}" "response time 99th percentile")
+            local aot_p99=$(parse_gatling_log "${aot_log}" "response time 99th percentile")
+            printf "%-20s | %-20s | %-20s\n" "p99 Response (ms)" "$prog_p99" "$aot_p99"
+
+            local prog_rps=$(parse_gatling_log "${prog_log}" "mean throughput")
+            local aot_rps=$(parse_gatling_log "${aot_log}" "mean throughput")
+            printf "%-20s | %-20s | %-20s\n" "Mean RPS" "$prog_rps" "$aot_rps"
+
+            local prog_total=$(parse_gatling_total_requests "${prog_log}")
+            local aot_total=$(parse_gatling_total_requests "${aot_log}")
+            printf "%-20s | %-20s | %-20s\n" "Total Requests" "$prog_total" "$aot_total"
+
+            local prog_errors=$(parse_gatling_errors "${prog_log}")
+            local aot_errors=$(parse_gatling_errors "${aot_log}")
+            printf "%-20s | %-20s | %-20s\n" "Total Errors" "$prog_errors" "$aot_errors"
+        done
+        printf "\n"
+    else
+        local prog_log="${prog_output_dir}/gatling_console_output.log"
+        local aot_log="${aot_output_dir}/gatling_console_output.log"
+
+        local prog_mean=$(parse_gatling_log "${prog_log}" "mean response time")
+        local prog_p95=$(parse_gatling_log "${prog_log}" "response time 95th percentile")
+        local prog_p99=$(parse_gatling_log "${prog_log}" "response time 99th percentile")
+        local prog_rps=$(parse_gatling_log "${prog_log}" "mean throughput")
+        local prog_total=$(parse_gatling_total_requests "${prog_log}")
+        local prog_errors=$(parse_gatling_errors "${prog_log}")
+
+        local aot_mean=$(parse_gatling_log "${aot_log}" "mean response time")
+        local aot_p95=$(parse_gatling_log "${aot_log}" "response time 95th percentile")
+        local aot_p99=$(parse_gatling_log "${aot_log}" "response time 99th percentile")
+        local aot_rps=$(parse_gatling_log "${aot_log}" "mean throughput")
+        local aot_total=$(parse_gatling_total_requests "${aot_log}")
+        local aot_errors=$(parse_gatling_errors "${aot_log}")
+
+        printf "\n"
+        printf "%-20s | %-20s | %-20s\n" "Metric" "Programmatic" "AOT"
+        printf "%s\n" "------------------------------------------------------------------"
+        printf "%-20s | %-20s | %-20s\n" "Total Requests" "$prog_total" "$aot_total"
+        printf "%-20s | %-20s | %-20s\n" "Total Errors" "$prog_errors" "$aot_errors"
+        printf "%-20s | %-20s | %-20s\n" "Mean RPS" "$prog_rps" "$aot_rps"
+        printf "%-20s | %-20s | %-20s\n" "Mean Response (ms)" "$prog_mean" "$aot_mean"
+        printf "%-20s | %-20s | %-20s\n" "p95 Response (ms)" "$prog_p95" "$aot_p95"
+        printf "%-20s | %-20s | %-20s\n" "p99 Response (ms)" "$prog_p99" "$aot_p99"
+        printf "\n"
+    fi
+}
+
+
+# --- Main Script ---
+trap cleanup EXIT
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --profile)
+      SIMULATION_PROFILE="$2"
+      shift
+      shift
+      ;;
+    --mode)
+      MODE="$2"
+      shift
+      shift
+      ;;
+    *)
+      echo "Unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+SIMULATION_PROFILE=${SIMULATION_PROFILE:-json}
+MODE=${MODE:-programmatic}
+
+if [ "${MODE}" == "comparison" ]; then
+    run_comparison "${SIMULATION_PROFILE}"
+else
+    # Determine which single module to build
+    if [ "${MODE}" == "aot" ]; then
+        TARGET_BUILD_MODULE="${KESTREL_EXAMPLE_AOT_MODULE}"
+    else
+        TARGET_BUILD_MODULE="${KESTREL_EXAMPLE_PROG_MODULE}"
+    fi
+
+    echo "Building ${TARGET_BUILD_MODULE} and its dependencies..."
+    # -pl specifies the project, -am ensures core/parent are built if needed
+    mvn clean install -pl "${TARGET_BUILD_MODULE}" -am -DskipTests > /dev/null 2>&1
+
+    run_test_iteration "${MODE}" "${SIMULATION_PROFILE}"
+fi
+
+echo "--- Performance test orchestration complete ---"
+

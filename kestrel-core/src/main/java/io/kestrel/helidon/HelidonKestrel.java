@@ -1,0 +1,198 @@
+package io.kestrel.helidon;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.ServiceLoader;
+
+import io.kestrel.Config;
+import io.kestrel.Defaults;
+import io.kestrel.Kestrel;
+import io.kestrel.KestrelFilter;
+import io.kestrel.LifecycleComponent;
+import io.kestrel.NoOpConfig;
+import io.kestrel.RouteProvider;
+import io.kestrel.Router;
+import io.kestrel.ServerFeature;
+
+import io.helidon.http.media.MediaContext;
+import io.helidon.webserver.WebServer;
+import io.helidon.webserver.WebServerConfig;
+import io.helidon.webserver.http.HttpRouting;
+
+/** Helidon-specific implementation of the Kestrel server. */
+public final class HelidonKestrel implements Kestrel {
+
+  private WebServer server;
+  private final List<LifecycleComponent> components;
+  private final Config config;
+  private final List<RouteProvider> routeProviders;
+  private final List<KestrelFilter> filters;
+  private final List<ServerFeature> serverFeatures;
+  private final String host;
+  private int port;
+  private final Duration shutdownTimeout;
+  private final MediaContext mediaContext; // Add this field
+
+  /**
+   * Constructs a new HelidonKestrel server instance. This is intended for internal use by the
+   * {@link HelidonKestrelBuilder}.
+   *
+   * @param port The port configured programmatically in the builder.
+   * @param host The host configured programmatically in the builder.
+   * @param shutdownTimeout The shutdown timeout configured programmatically in the builder.
+   * @param routeProviders The list of user-defined route providers.
+   * @param filters The list of global filters.
+   * @param components The list of user-defined lifecycle components.
+   * @param serverFeatures The list of user-defined server features.
+   * @param mediaSupports The list of media supports.
+   */
+  public HelidonKestrel(
+      Optional<Integer> port,
+      Optional<String> host,
+      Optional<Duration> shutdownTimeout,
+      List<RouteProvider> routeProviders,
+      List<KestrelFilter> filters,
+      List<LifecycleComponent> components,
+      List<ServerFeature> serverFeatures,
+      List<io.kestrel.media.MediaSupport> mediaSupports) {
+    this.routeProviders = routeProviders;
+    this.filters = filters;
+    this.components = components;
+    this.serverFeatures = serverFeatures;
+    this.config = loadConfig();
+
+    var mediaContextBuilder = MediaContext.builder();
+    mediaContextBuilder.registerDefaults(true);
+    mediaContextBuilder.mediaSupportsDiscoverServices(true);
+
+    for (io.kestrel.media.MediaSupport support : mediaSupports) {
+      mediaContextBuilder.addMediaSupport(new HelidonMediaSupportAdapter(support));
+    }
+    this.mediaContext = mediaContextBuilder.build();
+
+    // Resolve host, giving priority to the builder's value, then config, then default
+    this.host =
+        host.orElse(config.getString(Defaults.SERVER_HOST_KEY).orElse(Defaults.DEFAULT_HOST));
+
+    // Resolve port, giving priority to the builder's value, then config, then default
+    this.port = port.orElse(config.getInt(Defaults.SERVER_PORT_KEY).orElse(Defaults.DEFAULT_PORT));
+
+    // Resolve shutdown timeout, giving priority to the builder's value, then config, then default
+    this.shutdownTimeout =
+        shutdownTimeout.orElse(
+            config
+                .getLong(Defaults.SERVER_SHUTDOWN_TIMEOUT_KEY)
+                .map(Duration::ofSeconds)
+                .orElse(Duration.ofSeconds(Defaults.DEFAULT_SHUTDOWN_TIMEOUT_SECONDS)));
+  }
+
+  private void buildAndStartServer() {
+    // 1. Start lifecycle components
+    components.forEach(LifecycleComponent::start);
+
+    // 2. Create and configure the router from all providers
+    final var router = new Router();
+    filters.forEach(router::filter);
+    routeProviders.forEach(provider -> provider.configure(router));
+
+    // 3. Build Helidon routing from Kestrel's router
+    var helidonRouterBuilder = HttpRouting.builder();
+    buildHelidonRouting(router, helidonRouterBuilder);
+
+    // 4. Build Helidon Server
+    var serverConfigBuilder =
+        WebServerConfig.builder()
+            .port(port)
+            .host(host)
+            .routing(helidonRouterBuilder)
+            .mediaContext(this.mediaContext);
+
+    // 4.1 Process ServerFeatures and add them to the Helidon WebServer.Builder
+    for (ServerFeature serverFeature : serverFeatures) {
+      if (serverFeature instanceof HelidonServerFeature helidonServerFeature) {
+        serverConfigBuilder.addFeature(helidonServerFeature.helidonFeature());
+      } else {
+        throw new IllegalArgumentException(
+            "Unknown ServerFeature type: "
+                + serverFeature.getClass().getName()
+                + ". Must be an instance of HelidonServerFeature.");
+      }
+    }
+
+    this.server = serverConfigBuilder.build();
+
+    this.server.start();
+    this.port = server.port(); // Update port after starting
+  }
+
+  private void buildHelidonRouting(Router kestrelRouter, HttpRouting.Builder helidonRouterBuilder) {
+    final var adapter = new HelidonKestrelHandlerAdapter(this.config, this.mediaContext);
+
+    for (final var route : kestrelRouter.getRoutes()) {
+      final var helidonHandler = adapter.adapt(route);
+
+      // Register the handler for the correct HTTP method
+      switch (route.httpMethod()) {
+        case GET -> helidonRouterBuilder.get(route.path(), helidonHandler);
+        case POST -> helidonRouterBuilder.post(route.path(), helidonHandler);
+        case PUT -> helidonRouterBuilder.put(route.path(), helidonHandler);
+        case DELETE -> helidonRouterBuilder.delete(route.path(), helidonHandler);
+        case PATCH -> helidonRouterBuilder.patch(route.path(), helidonHandler);
+        default ->
+            throw new UnsupportedOperationException(
+                "Unsupported HTTP method: " + route.httpMethod());
+      }
+    }
+  }
+
+  private static Config loadConfig() {
+    return ServiceLoader.load(Config.class).findFirst().orElse(new NoOpConfig());
+  }
+
+  @Override
+  public void start() {
+    start(this.port);
+  }
+
+  @Override
+  public void start(int port) {
+    this.port = port;
+    buildAndStartServer();
+    System.out.println(
+        "Kestrel server starting on host "
+            + this.config.getString(Defaults.SERVER_HOST_KEY).orElse(Defaults.DEFAULT_HOST)
+            + " and port "
+            + actualPort());
+
+    // Add a shutdown hook for graceful shutdown
+    Runtime.getRuntime().addShutdownHook(new Thread(this::stop));
+  }
+
+  @Override
+  public void stop() {
+    System.out.println("Kestrel server shutting down...");
+    if (server != null) {
+      server.stop();
+    }
+
+    // Define a default timeout for components
+    Duration componentShutdownTimeout = this.shutdownTimeout;
+
+    // Stop lifecycle components
+    for (LifecycleComponent component : components) {
+      component.stop(componentShutdownTimeout);
+    }
+    System.out.println("Kestrel server shut down.");
+  }
+
+  /**
+   * Returns the actual port the server is listening on.
+   *
+   * @return The actual bound port.
+   */
+  @Override
+  public int actualPort() {
+    return this.port;
+  }
+}

@@ -1,0 +1,39 @@
+package io.kestrel.routing;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import io.kestrel.HttpMethod;
+import io.kestrel.KestrelFilter;
+import io.kestrel.RouteHandler;
+
+/**
+ * A node in the routing tree. Represents a single path segment. This class is package-private and
+ * intended for internal use by the RouterTree.
+ */
+class RouterNode {
+
+  /**
+   * Handlers associated with this specific node (e.g., for a request that terminates at this path
+   * segment).
+   */
+  final Map<HttpMethod, RouteHandler> handlers = new EnumMap<>(HttpMethod.class);
+
+  /** Filters associated with this specific node. */
+  final List<KestrelFilter> filters = new ArrayList<>();
+
+  /** Child nodes representing static path segments (e.g., /users, /profile). */
+  final Map<String, RouterNode> staticChildren = new HashMap<>();
+
+  /**
+   * A single child node representing a dynamic/parameterized path segment (e.g., /{id}). A node can
+   * only have one dynamic child.
+   */
+  RouterNode dynamicChild;
+
+  /** The name of the dynamic child's parameter (e.g., "id" from "/{id}"). */
+  String dynamicChildName;
+}

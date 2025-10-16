@@ -1,0 +1,102 @@
+package io.kestrel.example.aot;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+import io.kestrel.KestrelResponse;
+import io.kestrel.aot.annotations.Body;
+import io.kestrel.aot.annotations.Delete;
+import io.kestrel.aot.annotations.Get;
+import io.kestrel.aot.annotations.Path;
+import io.kestrel.aot.annotations.PathParam;
+import io.kestrel.aot.annotations.Post;
+import io.kestrel.aot.annotations.Put;
+import io.kestrel.json.Json;
+
+/** Defines the routes for the AOT example application using annotations. */
+@Path("/products")
+public class ApiRoutes {
+
+  // In-memory "database" for products
+  private static final Map<Long, Product> PRODUCTS_DB = new ConcurrentHashMap<>();
+  private static final AtomicLong ID_GENERATOR = new AtomicLong();
+
+  static {
+    // Initialize 10000 products to stress serialization
+    for (long i = 1; i <= 10000; i++) {
+      PRODUCTS_DB.put(i, new Product(i, "Product " + i, 10.0 + i));
+    }
+    ID_GENERATOR.set(10000);
+  }
+
+  /** Clears and re-initializes the in-memory product database for test isolation. */
+  public static void clearProducts() {
+    PRODUCTS_DB.clear();
+    ID_GENERATOR.set(0); // Reset ID generator for consistent testing
+  }
+
+  @Get
+  @Json
+  public List<Product> getAllProducts() {
+    return new ArrayList<>(PRODUCTS_DB.values());
+  }
+
+  @Get("/{id}")
+  @Json
+  public Optional<Product> getProductById(@PathParam("id") long id) {
+    return Optional.ofNullable(PRODUCTS_DB.get(id));
+  }
+
+  @Post
+  @Json
+  public Product createProduct(@Body CreateProductRequest productRequest) {
+    Product newProduct =
+        new Product(ID_GENERATOR.incrementAndGet(), productRequest.name(), productRequest.price());
+    PRODUCTS_DB.put(newProduct.id(), newProduct);
+    return newProduct;
+  }
+
+  @Post("/legacy") // New endpoint for legacy product
+  @Json
+  public LegacyProduct createLegacyProduct(@Body CreateLegacyProductRequest productRequest) {
+    LegacyProduct newLegacyProduct =
+        new LegacyProduct(
+            ID_GENERATOR.incrementAndGet(), productRequest.getName(), productRequest.getPrice());
+    // Convert to Product for storage in PRODUCTS_DB
+    PRODUCTS_DB.put(
+        newLegacyProduct.getId(),
+        new Product(
+            newLegacyProduct.getId(), newLegacyProduct.getName(), newLegacyProduct.getPrice()));
+    return newLegacyProduct;
+  }
+
+  @Put("/{id}")
+  @Json
+  public Optional<Product> updateProduct(@PathParam("id") long id, @Body Product product) {
+    if (!PRODUCTS_DB.containsKey(id)) {
+      return Optional.empty();
+    }
+    Product updatedProduct = new Product(id, product.name(), product.price());
+    PRODUCTS_DB.put(id, updatedProduct);
+    return Optional.of(updatedProduct);
+  }
+
+  @Delete("/{id}")
+  public void deleteProduct(@PathParam("id") long id, KestrelResponse res) {
+    if (PRODUCTS_DB.remove(id) != null) {
+      res.noContent();
+    } else {
+      res.notFound(new ErrorResponse("Product not found"));
+    }
+  }
+
+  @Post("/batch")
+  @Json
+  public void processBatch(@Body List<List<Product>> batches) {
+    System.out.println("Processing batch of products: " + batches);
+  }
+}

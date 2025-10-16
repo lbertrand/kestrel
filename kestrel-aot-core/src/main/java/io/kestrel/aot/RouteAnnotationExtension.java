@@ -1,0 +1,390 @@
+package io.kestrel.aot;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.ServiceLoader;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import javax.annotation.processing.ProcessingEnvironment;
+import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.tools.Diagnostic;
+import javax.tools.StandardLocation;
+
+import io.kestrel.aot.annotations.Body;
+import io.kestrel.aot.annotations.Delete;
+import io.kestrel.aot.annotations.Get;
+import io.kestrel.aot.annotations.Patch;
+import io.kestrel.aot.annotations.Path;
+import io.kestrel.aot.annotations.PathParam;
+import io.kestrel.aot.annotations.Post;
+import io.kestrel.aot.annotations.Put;
+import io.kestrel.aot.annotations.QueryParam;
+import io.kestrel.aot.annotations.Text;
+import io.kestrel.aot.annotations.Value;
+import io.kestrel.aot.api.MediaGenerator;
+
+import com.google.auto.service.AutoService;
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.JavaFile;
+import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.TypeSpec;
+
+@AutoService(KestrelAotExtension.class)
+public class RouteAnnotationExtension implements KestrelAotExtension {
+
+  private ProcessingEnvironment processingEnv;
+  private final Map<TypeElement, List<ExecutableElement>> routesToProcess = new HashMap<>();
+  private List<MediaGenerator> mediaGenerators;
+  private MediaProcessor mediaProcessor;
+
+  @Override
+  public void init(ProcessingEnvironment processingEnv) {
+    this.processingEnv = processingEnv;
+    this.mediaGenerators = new ArrayList<>();
+    ServiceLoader<MediaGenerator> loader =
+        ServiceLoader.load(MediaGenerator.class, getClass().getClassLoader());
+    for (MediaGenerator generator : loader) {
+      generator.init(processingEnv);
+      mediaGenerators.add(generator);
+    }
+    this.mediaProcessor = new MediaProcessor(processingEnv, mediaGenerators);
+  }
+
+  @Override
+  public Set<String> getSupportedAnnotationTypes() {
+    return Set.of(
+        Get.class.getName(),
+        Post.class.getName(),
+        Put.class.getName(),
+        Delete.class.getName(),
+        Patch.class.getName(),
+        Path.class.getName(),
+        PathParam.class.getName(),
+        QueryParam.class.getName(),
+        Body.class.getName(),
+        Value.class.getName(),
+        Text.class.getName(),
+        "io.kestrel.json.Json");
+  }
+
+  @Override
+  public void analyze(RoundEnvironment roundEnv) {
+    List<Class<? extends java.lang.annotation.Annotation>> verbs =
+        List.of(Get.class, Post.class, Put.class, Delete.class, Patch.class);
+
+    for (var verb : verbs) {
+      for (Element element : roundEnv.getElementsAnnotatedWith(verb)) {
+        if (element instanceof ExecutableElement method) {
+          TypeElement controller = (TypeElement) method.getEnclosingElement();
+          routesToProcess.computeIfAbsent(controller, k -> new ArrayList<>()).add(method);
+        }
+      }
+    }
+  }
+
+  @Override
+  public void generate() throws IOException {
+    if (routesToProcess.isEmpty()) {
+      return;
+    }
+
+    List<String> generatedProviders = new ArrayList<>();
+    for (var entry : routesToProcess.entrySet()) {
+      TypeElement controller = entry.getKey();
+      String pkg =
+          processingEnv.getElementUtils().getPackageOf(controller).getQualifiedName().toString();
+      String cls = controller.getSimpleName() + "_RouteProvider";
+
+      writeRouteProvider(controller, entry.getValue(), pkg, cls);
+      generatedProviders.add(pkg + "." + cls);
+    }
+    writeServiceFile(generatedProviders);
+  }
+
+  private void writeRouteProvider(
+      TypeElement controller, List<ExecutableElement> methods, String pkg, String cls)
+      throws IOException {
+    ClassName routerClass = ClassName.get("io.kestrel", "Router");
+    ClassName routeProvider = ClassName.get("io.kestrel", "RouteProvider");
+
+    TypeSpec.Builder typeBuilder =
+        TypeSpec.classBuilder(cls)
+            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+            .addSuperinterface(routeProvider);
+
+    MediaContext mediaContext = mediaProcessor.collectMediaTypes(typeBuilder, controller, methods);
+
+    MethodSpec.Builder configureMethod =
+        MethodSpec.methodBuilder("configure")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .addParameter(routerClass, "router")
+            .addStatement("var controller = new $T()", controller);
+
+    String basePath =
+        Optional.ofNullable(controller.getAnnotation(Path.class)).map(Path::value).orElse("");
+
+    for (var method : methods) {
+      generateRoute(configureMethod, controller, method, basePath, mediaContext);
+    }
+
+    typeBuilder.addMethod(configureMethod.build());
+    JavaFile.builder(pkg, typeBuilder.build()).build().writeTo(processingEnv.getFiler());
+  }
+
+  private void generateRoute(
+      MethodSpec.Builder configureMethod,
+      TypeElement controller,
+      ExecutableElement method,
+      String basePath,
+      MediaContext mediaContext) {
+    String fullPath = basePath + getSubPath(method);
+    validatePathParams(fullPath, method);
+
+    CodeBlock.Builder lambdaBody = CodeBlock.builder();
+    List<String> args = new ArrayList<>();
+    boolean methodNeedsConfig = processParameters(lambdaBody, args, method, mediaContext);
+
+    CodeBlock methodCall =
+        CodeBlock.of("controller.$L($L)", method.getSimpleName(), String.join(", ", args));
+    processReturn(lambdaBody, method, methodCall, mediaContext);
+
+    CodeBlock lambda =
+        CodeBlock.builder()
+            .add(methodNeedsConfig ? "(req, res, config) -> {\n" : "(req, res) -> {\n")
+            .indent()
+            .add(lambdaBody.build())
+            .unindent()
+            .add("}")
+            .build();
+
+    configureMethod.addCode("router.$L($S, $L);\n", getVerb(method), fullPath, lambda);
+  }
+
+  private boolean processParameters(
+      CodeBlock.Builder body, List<String> args, ExecutableElement method, MediaContext context) {
+    boolean needsConfig = false;
+    for (VariableElement param : method.getParameters()) {
+      String argName = param.getSimpleName().toString();
+      TypeName type = TypeName.get(param.asType());
+
+      Value valueAnno = param.getAnnotation(Value.class);
+      PathParam pathAnno = param.getAnnotation(PathParam.class);
+      QueryParam queryAnno = param.getAnnotation(QueryParam.class);
+      Body bodyAnno = param.getAnnotation(Body.class);
+
+      if (valueAnno != null) {
+        needsConfig = true;
+        generateConfigInjection(body, param, valueAnno);
+      } else if (pathAnno != null) {
+        generateLookup(body, "pathParam", pathAnno.value(), argName, type, false);
+      } else if (queryAnno != null) {
+        generateLookup(body, "queryParam", queryAnno.value(), argName, type, true);
+      } else if (bodyAnno != null) {
+        String fieldName = context.typeToField.get(param.asType().toString());
+        MediaGenerator gen = context.typeToGenerator.get(param.asType().toString());
+        if (gen != null) {
+          body.add("var $L = $L;\n", argName, gen.generateRead(fieldName, "req", param.asType()));
+        }
+      } else if (type.toString().contains("KestrelResponse")) {
+        argName = "res";
+      } else if (type.toString().contains("KestrelRequest")) {
+        argName = "req";
+      }
+      args.add(argName);
+    }
+    return needsConfig;
+  }
+
+  private void processReturn(
+      CodeBlock.Builder body,
+      ExecutableElement method,
+      CodeBlock methodCall,
+      MediaContext context) {
+    TypeMirror returnType = method.getReturnType();
+    boolean isOptional = returnType.toString().startsWith("java.util.Optional");
+    TypeMirror actualType = unwrapOptional(returnType);
+    MediaGenerator gen = context.typeToGenerator.get(actualType.toString());
+    String fieldName = context.typeToField.get(actualType.toString());
+
+    if (isOptional) {
+      body.add("var resultOpt = $L;\n", methodCall);
+      body.beginControlFlow("if (resultOpt.isPresent())");
+      generateWrite(body, method, gen, fieldName, actualType, CodeBlock.of("resultOpt.get()"));
+      body.nextControlFlow("else");
+      body.addStatement("res.notFound()");
+      body.endControlFlow();
+    } else if (returnType.getKind() == TypeKind.VOID) {
+      body.addStatement("$L", methodCall);
+      if (!hasKestrelResponseParam(method)) {
+        body.addStatement("res.noContent()");
+      }
+    } else {
+      generateWrite(body, method, gen, fieldName, returnType, methodCall);
+    }
+  }
+
+  private TypeMirror unwrapOptional(TypeMirror type) {
+    if (type.toString().startsWith("java.util.Optional")) {
+      if (type instanceof DeclaredType dt && !dt.getTypeArguments().isEmpty()) {
+        return dt.getTypeArguments().get(0);
+      }
+    }
+    return type;
+  }
+
+  private boolean hasKestrelResponseParam(ExecutableElement method) {
+    return method.getParameters().stream()
+        .anyMatch(p -> TypeName.get(p.asType()).toString().contains("KestrelResponse"));
+  }
+
+  private void generateWrite(
+      CodeBlock.Builder body,
+      ExecutableElement method,
+      MediaGenerator gen,
+      String fieldName,
+      TypeMirror type,
+      CodeBlock value) {
+    if (gen != null) {
+      int status = method.getAnnotation(Post.class) != null ? 201 : 200;
+      body.addStatement("res.status($L)", status);
+      body.add(gen.generateWrite(fieldName, "res", value));
+    } else {
+      if (method.getAnnotation(Post.class) != null) {
+        body.addStatement("res.created($L)", value);
+      } else {
+        body.addStatement("res.ok($L)", value);
+      }
+    }
+  }
+
+  private void generateConfigInjection(CodeBlock.Builder body, Element element, Value v) {
+    String name = element.getSimpleName().toString();
+    TypeName type = TypeName.get(element.asType());
+    String defaultValue = v.defaultValue();
+    if (type.equals(TypeName.INT) || type.box().equals(ClassName.get(Integer.class))) {
+      body.add(
+          "var $L = config.getInt($S).orElse($L);\n",
+          name,
+          v.value(),
+          defaultValue.isEmpty() ? "0" : defaultValue);
+    } else if (type.equals(TypeName.LONG) || type.box().equals(ClassName.get(Long.class))) {
+      body.add(
+          "var $L = config.getLong($S).orElse($L);\n",
+          name,
+          v.value(),
+          defaultValue.isEmpty() ? "0L" : defaultValue + "L");
+    } else {
+      body.add("var $L = config.getString($S).orElse($S);\n", name, v.value(), defaultValue);
+    }
+  }
+
+  private void generateLookup(
+      CodeBlock.Builder body, String method, String key, String var, TypeName type, boolean opt) {
+    TypeName typeToLookup = type.isPrimitive() ? type.box() : type;
+    if (opt) {
+      if (type.toString().startsWith("java.util.Optional")) {
+        ParameterizedTypeName ptn = (ParameterizedTypeName) type;
+        TypeName genericType = ptn.typeArguments().get(0);
+        body.add("$T $L = req.$L($S, $T.class);\n", type, var, method, key, genericType);
+      } else {
+        body.add(
+            "$T $L = req.$L($S, $T.class).orElse(null);\n", type, var, method, key, typeToLookup);
+      }
+    } else {
+      body.add(
+          "$T $L = req.$L($S, $T.class).orElseThrow();\n", type, var, method, key, typeToLookup);
+    }
+  }
+
+  private void validatePathParams(String path, ExecutableElement method) {
+    Set<String> placeholders = new HashSet<>();
+    Matcher m = Pattern.compile("\\{([^}]+)\\}").matcher(path);
+    while (m.find()) {
+      placeholders.add(m.group(1));
+    }
+    Set<String> annos =
+        method.getParameters().stream()
+            .filter(p -> p.getAnnotation(PathParam.class) != null)
+            .map(p -> p.getAnnotation(PathParam.class).value())
+            .collect(Collectors.toSet());
+    if (!placeholders.equals(annos)) {
+      processingEnv
+          .getMessager()
+          .printMessage(
+              Diagnostic.Kind.ERROR, "Path mismatch: " + placeholders + " vs " + annos, method);
+    }
+  }
+
+  private void writeServiceFile(List<String> classes) throws IOException {
+    var file =
+        processingEnv
+            .getFiler()
+            .createResource(
+                StandardLocation.CLASS_OUTPUT, "", "META-INF/services/io.kestrel.RouteProvider");
+    try (Writer w = file.openWriter()) {
+      for (String s : classes) {
+        w.write(s + "\n");
+      }
+    }
+  }
+
+  private String getVerb(ExecutableElement m) {
+    if (m.getAnnotation(Post.class) != null) {
+      return "post";
+    }
+    if (m.getAnnotation(Put.class) != null) {
+      return "put";
+    }
+    if (m.getAnnotation(Delete.class) != null) {
+      return "delete";
+    }
+    if (m.getAnnotation(Patch.class) != null) {
+      return "patch";
+    }
+    return "get";
+  }
+
+  private String getSubPath(ExecutableElement m) {
+    Get g = m.getAnnotation(Get.class);
+    if (g != null) {
+      return g.value();
+    }
+    Post po = m.getAnnotation(Post.class);
+    if (po != null) {
+      return po.value();
+    }
+    Put pu = m.getAnnotation(Put.class);
+    if (pu != null) {
+      return pu.value();
+    }
+    Delete d = m.getAnnotation(Delete.class);
+    if (d != null) {
+      return d.value();
+    }
+    Patch pa = m.getAnnotation(Patch.class);
+    if (pa != null) {
+      return pa.value();
+    }
+    return "/";
+  }
+}

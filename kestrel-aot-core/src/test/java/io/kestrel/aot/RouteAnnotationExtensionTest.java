@@ -1,0 +1,264 @@
+package io.kestrel.aot;
+
+import static com.google.testing.compile.CompilationSubject.assertThat;
+import static com.google.testing.compile.Compiler.javac;
+
+import java.io.File;
+import java.util.Arrays;
+import java.util.stream.Collectors;
+import javax.tools.JavaFileObject;
+
+import com.google.testing.compile.Compilation;
+import com.google.testing.compile.JavaFileObjects;
+import org.junit.jupiter.api.Test;
+
+class RouteAnnotationExtensionTest {
+
+  private Iterable<File> getTestClasspath() {
+    return Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+        .map(File::new)
+        .collect(Collectors.toList());
+  }
+
+  @Test
+  void shouldSupportMultipleHttpVerbs() {
+    JavaFileObject crudController =
+        JavaFileObjects.forSourceLines(
+            "com.example.CrudController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class CrudController {",
+            "  @Get(\"/data\") public String read() { return \"\"; }",
+            "  @Put(\"/data\") public String update() { return \"\"; }",
+            "  @Delete(\"/data\") public String delete() { return \"\"; }",
+            "  @Patch(\"/data\") public String patch() { return \"\"; }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(crudController);
+
+    assertThat(compilation).succeeded();
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.CrudController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("router.get(\"/data\"");
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.CrudController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("router.put(\"/data\"");
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.CrudController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("router.delete(\"/data\"");
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.CrudController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("router.patch(\"/data\"");
+  }
+
+  @Test
+  void shouldHandleClassLevelPathAndPrimitiveConversions() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.AdminController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "@Path(\"/admin\")",
+            "public class AdminController {",
+            "",
+            "  @Delete(\"/session/{sid}\")",
+            "  public void logout(",
+            "      @PathParam(\"sid\") long sid, ",
+            "      @Value(value = \"admin.timeout\", defaultValue = \"5000\") long timeout) {",
+            "  }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.AdminController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("router.delete(\"/admin/session/{sid}\"");
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.AdminController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("var timeout = config.getLong(\"admin.timeout\").orElse(5000L);");
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.AdminController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("controller.logout(sid, timeout);");
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.AdminController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("res.noContent();");
+  }
+
+  @Test
+  void shouldFailWhenNoGeneratorFound() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.NoSupportController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "import java.util.Date;",
+            "public class NoSupportController {",
+            "  @Get(\"/date\")",
+            "  public Date get() { return new Date(); }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).failed();
+    assertThat(compilation).hadErrorContaining("No media support found for java.util.Date");
+  }
+
+  @Test
+  void shouldHandlePrimitiveBody() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.PrimitiveController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class PrimitiveController {",
+            "  @Post(\"/int\")",
+            "  public void postInt(@Body int value) { }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.PrimitiveController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("var value = req.body(Integer.class);");
+  }
+
+  @Test
+  void shouldFailWhenPathPlaceholdersMismatch() {
+    JavaFileObject badController =
+        JavaFileObjects.forSourceLines(
+            "com.example.BadController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class BadController {",
+            "  @Get(\"/users/{userId}\")",
+            "  public String getUser(@PathParam(\"id\") String id) { return id; }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(badController);
+
+    assertThat(compilation).failed();
+    assertThat(compilation).hadErrorContaining("Path mismatch: [userId] vs [id]");
+  }
+
+  @Test
+  void shouldHandleVoidWithKestrelResponseParam() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.ResponseController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "import io.kestrel.KestrelResponse;",
+            "public class ResponseController {",
+            "  @Get(\"/custom\")",
+            "  public void custom(KestrelResponse res) { res.ok(\"manual\"); }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.ResponseController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("controller.custom(res);");
+  }
+
+  @Test
+  void shouldHandleValueWithIntAndDefault() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.ValueController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class ValueController {",
+            "  @Get(\"/v1\")",
+            "  public void v1(@Value(\"v1\") int v1) { }",
+            "  @Get(\"/v2\")",
+            "  public void v2(@Value(value=\"v2\", defaultValue=\"42\") Integer v2) { }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.ValueController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("var v1 = config.getInt(\"v1\").orElse(0);");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.ValueController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("var v2 = config.getInt(\"v2\").orElse(42);");
+  }
+
+  @Test
+  void shouldHandleStringBodyImplicitly() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.NoConsumesController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class NoConsumesController {",
+            "  @Post(\"/items\")",
+            "  public void create(@Body String body) { }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.NoConsumesController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("var body = req.body();");
+  }
+}

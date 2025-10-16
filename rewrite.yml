@@ -1,0 +1,13 @@
+---
+type: specs.openrewrite.org/v1beta/style
+name: io.kestrel.style
+styleConfigs:
+  - org.openrewrite.java.style.ImportLayoutStyle:
+      classCountToUseStarImport: 999
+      nameCountToUseStarImport: 999
+      layout:
+        - import static all other imports
+        - import java.*
+        - import javax.*
+        - import io.kestrel.*
+        - import all other imports
