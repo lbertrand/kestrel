@@ -100,3 +100,6 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 
 - **Phase 12: Clean Code Enforcement** [DONE] 👉 See [`12_CLEAN_CODE_ENFORCEMENT.md`](./docs/features/12_CLEAN_CODE_ENFORCEMENT.md)
   *Goal: Enforce strict coding standards via Checkstyle, PMD, and SpotBugs to ensure long-term maintainability.*
+
+- **Phase 13: Helidon JSON Evaluation & Integration** 👉 See [`13_HELIDON_JSON_INTEGRATION.md`](./docs/features/13_HELIDON_JSON_INTEGRATION.md)  
+  *Goal: Evaluate native Helidon JSON (Helidon 4.4+) compile-time binding as a potential replacement or complementary engine to Avaje JsonB and Yasson.*
