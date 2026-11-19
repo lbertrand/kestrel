@@ -22,14 +22,14 @@ Move away from generic 500 errors toward machine-readable "Problem Details."
 *   **Status Codes**:
     *   `KestrelConstraintException` -> 400 Bad Request
     *   `EntityNotFoundException` -> 404 Not Found
-> **Strict AOT Rule**: Serialization of `ProblemDetail` must use direct adapter calls: `PROBLEM_DETAIL_ADAPTER.toJson(detail, res.outputStream())`.
+> **Strict AOT Rule**: Serialization of `ProblemDetail` must use Kestrel's direct `MediaWriter<ProblemDetail>` facade (`res.status(400).send(detail, PROBLEM_DETAIL_CODEC)`)—zero runtime registry lookup and zero third-party codec types leaked.
 
 ### 3. Contextual Observability
-Bridge directly to Helidon’s `ObserveFeature` which bundles health, metrics (Micrometer), and tracing (OpenTelemetry).
+Bridge directly to Helidon’s `ObserveFeature` which bundles health, metrics (Micrometer), and tracing (OpenTelemetry). Request and trace context propagation must use **Java 25 finalized Scoped Values** (`java.lang.ScopedValue`) rather than legacy `ThreadLocal` variables to stay lightweight and leak-free across millions of virtual threads.
 ```java
-// traceId() and logContext() exposed via KestrelRequest facade
+// traceId() and logContext() exposed via KestrelRequest facade (backed by ScopedValue)
 public String traceId() {
-    return SpanContext.current().map(SpanContext::traceId).orElse("none");
+    return TRACE_CONTEXT.isBound() ? TRACE_CONTEXT.get().traceId() : "none";
 }
 ```
 

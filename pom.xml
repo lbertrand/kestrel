@@ -36,7 +36,7 @@
 
         <assertj.version>3.27.6</assertj.version>
         <auto-service.version>1.1.1</auto-service.version>
-        <avaje-jsonb.version>3.9</avaje-jsonb.version>
+        <avaje-jsonb.version>3.16</avaje-jsonb.version>
         <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
         <checkstyle.version>13.0.0</checkstyle.version>
         <compile-testing.version>0.23.0</compile-testing.version>
@@ -46,7 +46,7 @@
         <google-java-format.version>1.33.0</google-java-format.version>
         <google.truth.version>1.4.5</google.truth.version>
         <guava.version>33.5.0-jre</guava.version>
-        <helidon.version>4.3.3</helidon.version>
+        <helidon.version>4.5.7</helidon.version>
         <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
         <jakarta.json.bind-api.version>3.0.1</jakarta.json.bind-api.version>
         <javapoet.version>0.10.0</javapoet.version>

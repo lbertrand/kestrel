@@ -1,5 +1,12 @@
 # Feature: Helidon JSON Integration & Evaluation
 
+> **Evaluation Outcome (Decision: Option A Selected)**
+> *   **Adopted**: Upgrading Kestrel's platform baseline to **Helidon `4.5.7` LTS** on **Java 25 LTS**.
+> *   **Not Adopted**: Replacing Avaje JsonB or Yasson with `helidon-json-binding` / `helidon-json-codegen`. Two architectural blockers emerged during evaluation:
+>     1.  `helidon-json-binding` has **no reflection fallback** for unannotated classes, breaking unannotated programmatic usage.
+>     2.  `helidon-json-codegen` has **no `@Json.Import` equivalent** and requires `@io.helidon.json.binding.Json.Entity` directly on DTOs, which violates **Rule 2 (Facade Integrity)**.
+> *   **Decision**: Proceed with **Option A** — standardize both Programmatic and AOT modes on **Avaje JsonB `3.16`** hidden behind Kestrel's unified, zero-reflection `MediaCodec<T>` facade (see [`14_UNIFIED_ZERO_REFLECTION_MEDIA.md`](./14_UNIFIED_ZERO_REFLECTION_MEDIA.md)). Building a Kestrel-owned code generator directly on low-level streaming `io.helidon.json:helidon-json` remains an optional future benchmark experiment.
+
 ## Vision
 To evaluate and integrate Helidon's native compile-time JSON framework (`io.helidon.json.binding` & `io.helidon.json`, introduced in Helidon 4.4.0) into Kestrel. This aligns Kestrel's zero-reflection media architecture with native Helidon Níma virtual-thread primitives, eliminating third-party dependencies while strictly preserving Kestrel's facade integrity (`@io.kestrel.json.Json`) and the Triple-Module pattern.
 

@@ -53,12 +53,13 @@ class MyAppTest { ... }
 ```
 
 ### 5. Programmatic "Safe" Shortcuts
-Reduce verbosity for programmatic users while maintaining zero-reflection safety.
+Reduce verbosity for programmatic users while maintaining zero-reflection safety and Facade Integrity.
 ```java
 // Before: ADAPTER.toJson(obj, res.outputStream());
-// After:
-res.send(obj, ADAPTER);
+// After (via Kestrel's MediaWriter<T> / MediaCodec<T> facade, Phase 14):
+res.ok(obj, MY_OBJECT_CODEC);
 ```
+> **Strict Parity Rule**: All AOT features—global exception mappers, return-style handlers, and declarative `@Kestrel` configuration—must compile down to calls against these exact public programmatic APIs, with zero runtime magic or hidden reflection.
 
 ### 6. Unified AOT Startup
 Abstract away the generated `_AotApplication` suffix.
@@ -82,6 +83,6 @@ Ensure `req.body(String.class)` works consistently in both Programmatic (via reg
 5.  **Direct-Call Generation**: Refactor `RouteAnnotationExtension` to generate direct exception handling and result wrapping logic.
 6.  **Testing Enhancements**: Add `@KestrelAotTest` annotation to `kestrel-aot-testing`.
 7.  **Core Enhancements**: 
-    *   Add `send(T body, JsonType<T> adapter)` to `KestrelResponse`.
+    *   Add `send(T body, MediaWriter<T> writer)` / `ok(T body, MediaWriter<T> writer)` to `KestrelResponse` (unified via Phase 14's `MediaCodec<T>` facade).
     *   Implement `Kestrel.run(Class<?> appClass)`.
     *   Implement `StringMediaSupport` in `kestrel-core`.

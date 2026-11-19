@@ -3,11 +3,11 @@
 This file serves as the source of truth for Gemini CLI sessions to maintain architectural integrity and project continuity.
 
 ## Strict Architectural Rules
-1.  **No Runtime Reflection**: All routing, parameter binding, and JSON mapping must be resolved at compile-time.
+1.  **No Runtime Reflection (Programmatic & AOT)**: Zero magic and zero runtime reflection across both modes. Programmatic primitives are reflection-free by design, and AOT annotations simply generate the exact same programmatic code without boilerplate.
     * **Routing**: Via `kestrel-aot-core` extensions.
-    * **Media**: Via delegated generation to **Avaje JsonB** (hidden behind Kestrel API).
+    * **Media**: Via delegated compile-time generation to **Avaje JsonB** (hidden behind Kestrel's `MediaCodec<T>` / `@Json` API).
 2.  **Facade Integrity**: Never leak Helidon types (like `ServerRequest`) or implementation libraries (like Avaje) to the public API. Handlers must use `io.kestrel.KestrelRequest` and `io.kestrel.KestrelResponse`. DTOs must use `@io.kestrel.json.Json`.
-3. **Modern Java Standards**: Strictly target **Java 25**. Use modern features: `records`, `var`, `switch` expressions, and the `Optional` API.
+3. **Modern Java Standards**: Strictly target **Java 25 LTS** (Virtual Threads with JEP 491, finalized `ScopedValue`, Project Leyden AOT Cache / Compact Object Headers). Use modern features: `records`, `var`, `switch` expressions, and the `Optional` API.
 4.  **Request Handling Model**: Functional handlers must follow the signature `(req, res) -> ...` where `req` is `KestrelRequest` and `res` is `KestrelResponse`.
 5.  **Module Responsibility (Colocated AOT)**:
     * Feature-specific AOT logic must reside within the functional AOT module (e.g., validation logic for JSON lives in `kestrel-aot-media-json`).
@@ -27,12 +27,13 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 
 ## Current Implementation State
 
+* **Platform Baseline**: Java 25 LTS, **Helidon `4.5.7` LTS** (Níma SE), and **Avaje JsonB `3.16`**.
 * **Tier 0 (Core)**: `kestrel-core` is the programmatic engine with integrated typesafe configuration.
 * **AOT Engine**: `kestrel-aot-core` orchestrates build-time generation.
 * **Media Ecosystem**:
-    *   `kestrel-aot-media-json-api`: Generic JSON annotations.
-    *   `kestrel-aot-media-json`: AOT bridge for reflection-free JSON.
-    *   `kestrel-media-json`: Standard reflection-based JSON-B implementation.
+    *   `kestrel-aot-media-json-api`: Generic JSON annotations (`@io.kestrel.json.Json`).
+    *   `kestrel-aot-media-json`: AOT bridge for reflection-free JSON via Avaje JsonB `3.16`.
+    *   `kestrel-media-json`: Currently uses reflection-based JSON-B (Yasson); slated for unification onto zero-reflection Avaje `MediaCodec<T>` in Phase 14.
 * **Feature Ecosystem**:
     *   `kestrel-features-static-files`: High-performance asset serving.
     *   `kestrel-aot-features-static-files`: AOT registration logic for static files.
@@ -41,15 +42,16 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 ## Current Tasks & Roadmap
 
 ### Tier 1: Core Enhancements (Active)
-1.  **Clean Code Enforcement (Active)**: Implementing automated checkstyle, PMD, and spotbugs enforcement as defined in `docs/features/12_CLEAN_CODE_ENFORCEMENT.md`.
-2.  **Developer Ergonomics**: Implementing filters, global exception mapping, and fluent testing API using the absolute symmetrical module hierarchy.
-3.  **Universal Discovery**: `HelidonKestrel` automatically discovers Kestrel `MediaSupport` and `ServerFeature` implementations via `ServiceLoader`.
+1.  **Phase 14 — Unified Zero-Reflection Media (`MediaCodec<T>`)**: Step 1 platform baseline upgrade (`Helidon 4.5.7` LTS + `Avaje JsonB 3.16`) complete; Steps 2–5 next to unify Programmatic and AOT JSON onto `MediaCodec<T>` and eliminate Yasson reflection (`docs/features/14_UNIFIED_ZERO_REFLECTION_MEDIA.md`).
+2.  **Phase 6 — Developer Ergonomics (Part 2)**: Global exception mapping, return-style handlers, `MediaWriter<T>` shortcuts, and declarative `@Kestrel` features (`docs/features/06_DEVELOPER_ERGONOMICS_P2.md`).
+3.  **Phase 5 — Typesafe Configuration**: Zero-reflection `ConfigReader<T>` record binding in programmatic mode and `@ConfigPrefix` compile-time binding in AOT (`docs/features/05_TYPESAFE_CONFIGURATION.md`).
 
 ### Tier 2: IoC & Lifecycle (Planned)
-1.  **AOT DI Integration**: Transition generated code to a JSR-330 compliant compile-time DI lookup via `kestrel-aot-di`.
+1.  **AOT DI Integration**: Transition generated code to compile-time direct constructor wiring via `kestrel-aot-di` (`docs/features/08_AOT_DI_AND_LIFECYCLE.md`).
 
 ### Tier 3: Cloud-Native (Future)
-1.  **Native Image Automation**: With Avaje, `reflect-config.json` is largely unnecessary for DTOs. Focus shifts to third-party library metadata.
+1.  **Java 25 Project Leyden AOT Cache & Compact Object Headers**: Tier-1 fast-startup and memory-footprint target (`-XX:AOTCacheOutput` / `-XX:AOTCache`, `-XX:+UseCompactObjectHeaders`), keeping full C2 JIT peak performance and JFR diagnostics.
+2.  **GraalVM Native Image Hardening (Optional Tier 2)**: With Avaje behind `MediaCodec<T>`, DTO `reflect-config.json` is largely unnecessary; focus scopes to Helidon Níma internals for scale-to-zero workloads.
 
 ## CLI Usage Instructions
 
@@ -78,28 +80,31 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
   *Goal: Completely eliminate metadata reflection and framework lookups by switching to direct generated adapter calls.*
 
 - **Phase 5: Typesafe Configuration** 👉 See [`05_TYPESAFE_CONFIGURATION.md`](./docs/features/05_TYPESAFE_CONFIGURATION.md)  
-  *Goal: Bind properties to Java records and bridge Kestrel Config to the Helidon Config engine.*
+  *Goal: Zero-reflection `ConfigReader<T>` record binding in programmatic mode, `@ConfigPrefix` AOT generation, and optional Helidon Config bridge.*
 
 - **Phase 6: Developer Ergonomics (Part 2)** 👉 See [`06_DEVELOPER_ERGONOMICS_P2.md`](./docs/features/06_DEVELOPER_ERGONOMICS_P2.md)  
-  *Goal: Add global exception mapping (direct-call style), return-style handlers, and declarative AOT features.*
+  *Goal: Add global exception mapping (direct-call style), return-style handlers, `MediaWriter<T>` shortcuts, and declarative AOT features.*
 
 - **Phase 7: Resilience & Observability** 👉 See [`07_RESILIENCE_AND_OBSERVABILITY.md`](./docs/features/07_RESILIENCE_AND_OBSERVABILITY.md)  
-  *Goal: Implement RFC 9457 Problem Details (direct-serialization style) and AOT-precompiled validation stubs.*
+  *Goal: Implement RFC 9457 Problem Details (via `MediaWriter<T>`), AOT validation stubs, and `ScopedValue`-backed observability.*
 
 - **Phase 8: AOT DI & Lifecycle Automation** 👉 See [`08_AOT_DI_AND_LIFECYCLE.md`](./docs/features/08_AOT_DI_AND_LIFECYCLE.md)  
   *Goal: Transition to reflection-free, compile-time DI via a generated DIContext.*
 
 - **Phase 9: Ecosystem Expansion** 👉 See [`09_KESTREL_ECOSYSTEM_AND_NATIVE.md`](./docs/features/09_KESTREL_ECOSYSTEM_AND_NATIVE.md)  
-  *Goal: Virtual-thread-native JDBC row mappers and GraalVM Native Image hardening.*
+  *Goal: HikariCP + zero-reflection AOT JDBC row mappers (post-JEP 491) and Java 25 Leyden AOT Cache / Compact Object Headers (with optional Native Image hardening).*
 
 - **Phase 10: Performance Audit & Virtual Thread Insights** 👉 See [`10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md`](./docs/features/10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md)  
-  *Goal: Deep JFR monitoring for pinning, carrier thread pool health, and CLI-based performance scoring.*
+  *Goal: Deep JFR analysis for allocation/GC pressure, pool queuing, `ThreadLocal` hygiene, Leyden warmup metrics, and pinning guardrails.*
 
 - **Phase 11: Modern OSS Tooling & Quality Guardrails** 👉 See [`11_MODERN_OSS_TOOLING.md`](./docs/features/11_MODERN_OSS_TOOLING.md)
-  *Goal: Integrate ArchUnit, Error Prone, and Mutation Testing to automate architectural and quality standards.*
+  *Goal: Integrate ArchUnit (zero-reflection & facade checks), JSpecify 1.0 + NullAway (Error Prone), and Pitest mutation testing.*
 
 - **Phase 12: Clean Code Enforcement** [DONE] 👉 See [`12_CLEAN_CODE_ENFORCEMENT.md`](./docs/features/12_CLEAN_CODE_ENFORCEMENT.md)
-  *Goal: Enforce strict coding standards via Checkstyle, PMD, and SpotBugs to ensure long-term maintainability.*
+  *Goal: Enforce strict coding standards via Spotless, Checkstyle, OpenRewrite, and JaCoCo coverage gates to ensure long-term maintainability.*
 
 - **Phase 13: Helidon JSON Evaluation & Integration** 👉 See [`13_HELIDON_JSON_INTEGRATION.md`](./docs/features/13_HELIDON_JSON_INTEGRATION.md)  
-  *Goal: Evaluate native Helidon JSON (Helidon 4.4+) compile-time binding as a potential replacement or complementary engine to Avaje JsonB and Yasson.*
+  *Goal: Evaluate native Helidon JSON (`4.4+`) vs. Avaje JsonB (Evaluated — Option A selected; see Phase 14).*
+
+- **Phase 14: Unified Zero-Reflection Media (`MediaCodec<T>`)** 👉 See [`14_UNIFIED_ZERO_REFLECTION_MEDIA.md`](./docs/features/14_UNIFIED_ZERO_REFLECTION_MEDIA.md)  
+  *Goal: Upgrade to Helidon `4.5.7` LTS + Avaje JsonB `3.16` and unify Programmatic & AOT media onto zero-reflection `MediaCodec<T>`, eliminating Yasson reflection.*
