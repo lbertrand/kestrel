@@ -73,7 +73,7 @@ public class MyApp {
 ```
 
 ### 7. Consistent String Support
-Ensure `req.body(String.class)` works consistently in both Programmatic (via registered `StringMediaSupport`) and AOT (via `PlainMediaGenerator`) modes, without relying on underlying framework defaults.
+Ensure `req.body()` (`String`) works consistently in both Programmatic and AOT (via `PlainMediaGenerator`, including primitive parsing like `Integer.parseInt(req.body())`) modes with zero reflection and without relying on dynamic media registries.
 
 ## Implementation Plan
 1.  **Exception SPI**: Create `ExceptionMapper` registry in `KestrelBuilder`.
@@ -83,6 +83,5 @@ Ensure `req.body(String.class)` works consistently in both Programmatic (via reg
 5.  **Direct-Call Generation**: Refactor `RouteAnnotationExtension` to generate direct exception handling and result wrapping logic.
 6.  **Testing Enhancements**: Add `@KestrelAotTest` annotation to `kestrel-aot-testing`.
 7.  **Core Enhancements**: 
-    *   Add `send(T body, MediaWriter<T> writer)` / `ok(T body, MediaWriter<T> writer)` to `KestrelResponse` (unified via Phase 14's `MediaCodec<T>` facade).
+    *   *(Done in Phase 14)* `MediaReader<T>` / `MediaWriter<T>` / `MediaCodec<T>` overloads on `KestrelRequest` and `KestrelResponse`.
     *   Implement `Kestrel.run(Class<?> appClass)`.
-    *   Implement `StringMediaSupport` in `kestrel-core`.

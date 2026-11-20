@@ -18,10 +18,6 @@
             <artifactId>auto-service-annotations</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.avaje</groupId>
-            <artifactId>avaje-jsonb</artifactId>
-        </dependency>
-        <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-core</artifactId>
         </dependency>
@@ -32,6 +28,10 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-media-json</artifactId>
         </dependency>
         <dependency>
             <groupId>com.google.testing.compile</groupId>

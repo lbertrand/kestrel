@@ -268,12 +268,6 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       int status = method.getAnnotation(Post.class) != null ? 201 : 200;
       body.addStatement("res.status($L)", status);
       body.add(gen.generateWrite(fieldName, "res", value));
-    } else {
-      if (method.getAnnotation(Post.class) != null) {
-        body.addStatement("res.created($L)", value);
-      } else {
-        body.addStatement("res.ok($L)", value);
-      }
     }
   }
 

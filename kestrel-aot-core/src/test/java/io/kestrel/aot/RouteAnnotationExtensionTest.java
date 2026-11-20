@@ -142,6 +142,9 @@ class RouteAnnotationExtensionTest {
             "public class PrimitiveController {",
             "  @Post(\"/int\")",
             "  public void postInt(@Body int value) { }",
+            "  @Post(\"/all\")",
+            "  public void postAll(",
+            "      @Body long l, @Body double d, @Body boolean b, @Body float f, @Body short s, @Body byte by) { }",
             "}");
 
     Compilation compilation =
@@ -154,7 +157,11 @@ class RouteAnnotationExtensionTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.PrimitiveController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("var value = req.body(Integer.class);");
+        .contains("var value = Integer.parseInt(req.body());");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.PrimitiveController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("Long.parseLong(req.body())");
   }
 
   @Test

@@ -7,9 +7,9 @@ import static org.mockito.Mockito.verify;
 import java.time.Duration;
 
 import io.kestrel.Kestrel;
+import io.kestrel.KestrelFilter;
 import io.kestrel.LifecycleComponent;
 import io.kestrel.RouteProvider;
-import io.kestrel.media.MediaSupport;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,10 +25,9 @@ class HelidonKestrelBuilderTest {
   @Test
   void testConfigurationMethods() {
     var builder = new HelidonKestrelBuilder();
-    var filter = mock(io.kestrel.KestrelFilter.class);
+    var filter = mock(KestrelFilter.class);
     var component = mock(LifecycleComponent.class);
     var feature = mock(HelidonServerFeature.class);
-    var media = mock(MediaSupport.class);
     var provider = mock(RouteProvider.class);
 
     builder
@@ -38,12 +37,9 @@ class HelidonKestrelBuilderTest {
         .filter(filter)
         .routes(provider)
         .addComponent(component)
-        .feature(feature)
-        .media(media);
+        .feature(feature);
 
-    // Using a subclass to expose protected fields for testing if needed,
-    // or just trust the builder works if build() is called.
-    // Let's call build() and verify state if possible, or use a test subclass.
+    assertThat(builder.build()).isInstanceOf(HelidonKestrel.class);
   }
 
   private static class TestBuilder extends HelidonKestrelBuilder {
@@ -54,8 +50,7 @@ class HelidonKestrelBuilderTest {
         int expectedFilters,
         int expectedProviders,
         int expectedComponents,
-        int expectedFeatures,
-        int expectedMedia) {
+        int expectedFeatures) {
       assertThat(port).contains(expectedPort);
       assertThat(host).contains(expectedHost);
       assertThat(shutdownTimeout).contains(expectedTimeout);
@@ -63,7 +58,6 @@ class HelidonKestrelBuilderTest {
       assertThat(routeProviders).hasSize(expectedProviders);
       assertThat(components).hasSize(expectedComponents);
       assertThat(serverFeatures).hasSize(expectedFeatures);
-      assertThat(mediaSupports).hasSize(expectedMedia);
     }
   }
 
@@ -74,13 +68,12 @@ class HelidonKestrelBuilderTest {
         .port(8081)
         .host("0.0.0.0")
         .shutdownTimeout(Duration.ofSeconds(10))
-        .filter(mock(io.kestrel.KestrelFilter.class))
+        .filter(mock(KestrelFilter.class))
         .routes(mock(RouteProvider.class))
         .addComponent(mock(LifecycleComponent.class))
-        .feature(mock(HelidonServerFeature.class))
-        .media(mock(MediaSupport.class));
+        .feature(mock(HelidonServerFeature.class));
 
-    builder.verifyState(8081, "0.0.0.0", Duration.ofSeconds(10), 1, 1, 1, 1, 1);
+    builder.verifyState(8081, "0.0.0.0", Duration.ofSeconds(10), 1, 1, 1, 1);
   }
 
   @Test

@@ -16,7 +16,6 @@
         <module>kestrel-media-json</module>
         <module>kestrel-features-static-files</module>
         <module>kestrel-testing</module>
-        <module>kestrel-example</module>
 
         <!-- AOT Stack -->
         <module>kestrel-aot-core-api</module>
@@ -26,6 +25,9 @@
         <module>kestrel-aot-features-static-files-api</module>
         <module>kestrel-aot-features-static-files</module>
         <module>kestrel-aot-testing</module>
+
+        <!-- Examples -->
+        <module>kestrel-example</module>
         <module>kestrel-aot-example</module>
 
         <!-- Benchmarking -->
@@ -48,7 +50,6 @@
         <guava.version>33.5.0-jre</guava.version>
         <helidon.version>4.5.7</helidon.version>
         <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
-        <jakarta.json.bind-api.version>3.0.1</jakarta.json.bind-api.version>
         <javapoet.version>0.10.0</javapoet.version>
         <junit.version>6.0.2</junit.version>
         <maven-assembly-plugin.version>3.8.0</maven-assembly-plugin.version>
@@ -67,7 +68,6 @@
 
         <spotless.version>3.1.0</spotless.version>
         <versions-maven-plugin.version>2.20.1</versions-maven-plugin.version>
-        <yasson.version>3.0.4</yasson.version>
     </properties>
 
     <dependencyManagement>
@@ -163,16 +163,6 @@
                 <artifactId>gatling-charts-highcharts</artifactId>
                 <version>${gatling.version}</version>
                 <scope>test</scope>
-            </dependency>
-            <dependency>
-                <groupId>jakarta.json.bind</groupId>
-                <artifactId>jakarta.json.bind-api</artifactId>
-                <version>${jakarta.json.bind-api.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.eclipse</groupId>
-                <artifactId>yasson</artifactId>
-                <version>${yasson.version}</version>
             </dependency>
 
             <!-- 5. Internal Kestrel Modules (Sorted) -->

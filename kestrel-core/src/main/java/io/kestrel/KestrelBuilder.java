@@ -5,8 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import io.kestrel.media.MediaSupport;
-
 /**
  * Abstract builder for creating a Kestrel server instance. Implementations of this builder will
  * provide the concrete server.
@@ -20,7 +18,6 @@ public abstract class KestrelBuilder {
   protected final List<KestrelFilter> filters = new ArrayList<>();
   protected final List<LifecycleComponent> components = new ArrayList<>();
   protected final List<ServerFeature> serverFeatures = new ArrayList<>();
-  protected final List<MediaSupport> mediaSupports = new ArrayList<>();
 
   /**
    * Adds a global filter to the server. Global filters are applied to all routes.
@@ -102,17 +99,6 @@ public abstract class KestrelBuilder {
    */
   public KestrelBuilder feature(ServerFeature feature) {
     this.serverFeatures.add(feature);
-    return this;
-  }
-
-  /**
-   * Registers a media support implementation.
-   *
-   * @param mediaSupport The media support to register.
-   * @return This builder instance for chaining.
-   */
-  public KestrelBuilder media(MediaSupport mediaSupport) {
-    this.mediaSupports.add(mediaSupport);
     return this;
   }
 

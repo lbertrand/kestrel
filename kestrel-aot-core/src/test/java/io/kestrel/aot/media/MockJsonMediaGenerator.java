@@ -32,12 +32,12 @@ public class MockJsonMediaGenerator implements MediaGenerator {
 
   @Override
   public CodeBlock generateRead(String fieldName, String requestVarName, TypeMirror targetType) {
-    return CodeBlock.of("$L.body($T.class)", requestVarName, targetType);
+    return CodeBlock.of("$L.body(in -> ($T) null)", requestVarName, targetType);
   }
 
   @Override
   public CodeBlock generateWrite(
       String fieldName, String responseVarName, CodeBlock valueExpression) {
-    return CodeBlock.of("$L.json($L);", responseVarName, valueExpression);
+    return CodeBlock.of("$L.send(String.valueOf($L));", responseVarName, valueExpression);
   }
 }

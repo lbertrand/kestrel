@@ -2,26 +2,22 @@ package io.kestrel.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
+import java.io.ByteArrayInputStream;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
-import io.kestrel.media.MediaContext;
-
-import jakarta.json.bind.Jsonb;
-import jakarta.json.bind.JsonbBuilder;
+import io.kestrel.media.MediaReader;
 
 /** Represents the response from a client request. */
 public class KestrelClientResponse {
 
   private final HttpResponse<String> response;
-  private final MediaContext mediaContext;
 
-  public KestrelClientResponse(HttpResponse<String> response, MediaContext mediaContext) {
+  public KestrelClientResponse(HttpResponse<String> response) {
     this.response = response;
-    this.mediaContext = mediaContext;
   }
 
   /**
@@ -48,42 +44,7 @@ public class KestrelClientResponse {
   }
 
   /**
-   * Returns an assertion object for the response body, deserializing it to the specified type. If
-   * the bodyType is String.class, the raw body is returned without JSON deserialization.
-   *
-   * @param bodyType The type to deserialize the response body into.
-   * @param <T> The type of the response body.
-   * @return An assertion object for the deserialized response body.
-   */
-  public <T> BodyAssertion<T> expectBody(Class<T> bodyType) {
-    // Robust check for String.class to avoid potential classloader issues
-    if (bodyType.equals(String.class)) { // Use .equals() instead of ==
-      // If expecting a String, return raw body directly
-      return (BodyAssertion<T>) new ObjectBodyAssertion<>(response.body());
-    } else {
-      // Otherwise, deserialize the body using Jsonb
-      Jsonb jsonb = JsonbBuilder.create();
-      var deserializedBody = jsonb.fromJson(response.body(), bodyType);
-      return new ObjectBodyAssertion<>(deserializedBody);
-    }
-  }
-
-  /**
-   * Returns an assertion object for the response body, deserializing it to the specified type using
-   * a {@link TypeReference}.
-   *
-   * @param typeReference A {@link TypeReference} describing the type to deserialize into.
-   * @param <T> The type of the response body.
-   * @return An assertion object for the deserialized response body.
-   */
-  public <T> BodyAssertion<T> expectBody(TypeReference<T> typeReference) {
-    Jsonb jsonb = JsonbBuilder.create();
-    T deserializedBody = jsonb.fromJson(response.body(), typeReference.getType());
-    return new ObjectBodyAssertion<>(deserializedBody);
-  }
-
-  /**
-   * Deserialize the response body as a String and returns a AssertJ assertion for it.
+   * Returns an assertion object for the raw response body as a String.
    *
    * @return A {@link BodyAssertion} for the String body.
    */
@@ -92,48 +53,32 @@ public class KestrelClientResponse {
   }
 
   /**
-   * Returns an assertion object for the response body, deserializing it to a List of the specified
-   * element type.
+   * Deserializes the response body using an explicit zero-reflection {@link MediaReader} and
+   * returns an assertion object for it.
    *
-   * @param elementClass The class of the elements in the list.
-   * @param <T> The type of elements in the list.
-   * @return An assertion object for the deserialized list body.
+   * @param reader The reader used to deserialize the response body.
+   * @param <T> The target type.
+   * @return An assertion object for the deserialized response body.
    */
-  public <T> ListBodyAssertion<T> expectBodyList(Class<T> elementClass) {
-    Jsonb jsonb = JsonbBuilder.create();
-    ParameterizedType listType =
-        new ParameterizedType() {
-          @Override
-          public Type[] getActualTypeArguments() {
-            return new Type[] {elementClass};
-          }
-
-          @Override
-          public Type getRawType() {
-            return List.class;
-          }
-
-          @Override
-          public Type getOwnerType() {
-            return null;
-          }
-        };
-    List<T> deserializedList = jsonb.fromJson(response.body(), listType);
-    return new ObjectListBodyAssertion<>(deserializedList);
+  public <T> BodyAssertion<T> expectBody(MediaReader<T> reader) {
+    Objects.requireNonNull(reader, "reader must not be null");
+    T deserializedBody =
+        reader.read(new ByteArrayInputStream(response.body().getBytes(StandardCharsets.UTF_8)));
+    return new ObjectBodyAssertion<>(deserializedBody);
   }
 
   /**
-   * Returns an assertion object for the response body, deserializing it to a List of the specified
-   * type using a {@link TypeReference}.
+   * Deserializes the response body using an explicit zero-reflection {@link MediaReader} and
+   * returns a list assertion object for it.
    *
-   * @param typeReference A {@link TypeReference} describing the list type (e.g., {@code new
-   *     TypeReference<List<Product>>() {}}).
+   * @param reader The reader used to deserialize the list response body.
    * @param <T> The type of elements in the list.
    * @return An assertion object for the deserialized list body.
    */
-  public <T> ListBodyAssertion<T> expectBodyList(TypeReference<List<T>> typeReference) {
-    Jsonb jsonb = JsonbBuilder.create();
-    List<T> deserializedList = jsonb.fromJson(response.body(), typeReference.getType());
+  public <T> ListBodyAssertion<T> expectBodyList(MediaReader<List<T>> reader) {
+    Objects.requireNonNull(reader, "reader must not be null");
+    List<T> deserializedList =
+        reader.read(new ByteArrayInputStream(response.body().getBytes(StandardCharsets.UTF_8)));
     return new ObjectListBodyAssertion<>(deserializedList);
   }
 
@@ -145,12 +90,11 @@ public class KestrelClientResponse {
   public interface BodyAssertion<T> {
     void isEqualTo(T expectedValue);
 
-    void contains(
-        String expectedValue); // Only meaningful for String or objects convertible to string
+    void contains(String expectedValue);
 
-    T get(); // Added to retrieve the deserialized object for further assertions
+    T get();
 
-    BodyAssertion<T> satisfies(Consumer<T> requirements); // New method for lambda assertions
+    BodyAssertion<T> satisfies(Consumer<T> requirements);
   }
 
   private static class ObjectBodyAssertion<T> implements BodyAssertion<T> {
@@ -171,8 +115,6 @@ public class KestrelClientResponse {
       if (body instanceof String s) {
         assertThat(s).contains(expectedValue);
       } else {
-        // If the body is not a string, convert it to a string for comparison.
-        // This might not be ideal for all cases, but provides basic functionality.
         assertThat(body.toString()).contains(expectedValue);
       }
     }
@@ -200,11 +142,10 @@ public class KestrelClientResponse {
     void containsExactly(T... expectedValues);
 
     @Override
-    List<T> get(); // Added to retrieve the deserialized list for further assertions
+    List<T> get();
 
     @Override
-    ListBodyAssertion<T> satisfies(
-        Consumer<List<T>> requirements); // New method for lambda assertions
+    ListBodyAssertion<T> satisfies(Consumer<List<T>> requirements);
   }
 
   private static class ObjectListBodyAssertion<T> extends ObjectBodyAssertion<List<T>>
@@ -223,7 +164,8 @@ public class KestrelClientResponse {
     }
 
     @Override
-    public void containsExactly(T... expectedValues) {
+    @SafeVarargs
+    public final void containsExactly(T... expectedValues) {
       assertThat(bodyList).containsExactly(expectedValues);
     }
 

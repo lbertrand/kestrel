@@ -26,13 +26,11 @@ class HelidonKestrelHandlerAdapterTest {
 
   @Mock private Config config;
 
-  @Mock private io.helidon.http.media.MediaContext mediaContext;
-
   private HelidonKestrelHandlerAdapter adapter;
 
   @BeforeEach
   void setUp() {
-    adapter = new HelidonKestrelHandlerAdapter(config, mediaContext);
+    adapter = new HelidonKestrelHandlerAdapter(config);
   }
 
   @Test

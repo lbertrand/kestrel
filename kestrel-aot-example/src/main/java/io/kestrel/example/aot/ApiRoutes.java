@@ -16,10 +16,13 @@ import io.kestrel.aot.annotations.PathParam;
 import io.kestrel.aot.annotations.Post;
 import io.kestrel.aot.annotations.Put;
 import io.kestrel.json.Json;
+import io.kestrel.media.json.JsonCodec;
 
 /** Defines the routes for the AOT example application using annotations. */
 @Path("/products")
 public class ApiRoutes {
+
+  private static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
 
   // In-memory "database" for products
   private static final Map<Long, Product> PRODUCTS_DB = new ConcurrentHashMap<>();
@@ -90,7 +93,7 @@ public class ApiRoutes {
     if (PRODUCTS_DB.remove(id) != null) {
       res.noContent();
     } else {
-      res.notFound(new ErrorResponse("Product not found"));
+      res.notFound(new ErrorResponse("Product not found"), ERROR_CODEC);
     }
   }
 

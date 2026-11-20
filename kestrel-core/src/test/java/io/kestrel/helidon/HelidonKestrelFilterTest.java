@@ -25,7 +25,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class HelidonKestrelFilterTest {
 
   @Mock private Config config;
-  @Mock private io.helidon.http.media.MediaContext mediaContext;
   @Mock private ServerRequest helidonReq;
   @Mock private ServerResponse helidonRes;
 
@@ -33,7 +32,7 @@ class HelidonKestrelFilterTest {
 
   @BeforeEach
   void setUp() {
-    adapter = new HelidonKestrelHandlerAdapter(config, mediaContext);
+    adapter = new HelidonKestrelHandlerAdapter(config);
   }
 
   @Test

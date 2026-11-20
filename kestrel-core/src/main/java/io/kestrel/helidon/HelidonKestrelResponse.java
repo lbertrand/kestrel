@@ -1,20 +1,24 @@
 package io.kestrel.helidon;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Objects;
+
 import io.kestrel.KestrelResponse;
+import io.kestrel.exception.MediaMappingException;
+import io.kestrel.http.HttpHeaderNames;
+import io.kestrel.media.MediaWriter;
 
 import io.helidon.http.Status;
-import io.helidon.http.media.MediaContext;
 import io.helidon.webserver.http.ServerResponse;
 
 /** An implementation of KestrelResponse that wraps a Helidon ServerResponse. */
 public class HelidonKestrelResponse implements KestrelResponse {
 
   private final ServerResponse helidonResponse;
-  private final MediaContext mediaContext; // Add this field
 
-  public HelidonKestrelResponse(ServerResponse helidonResponse, MediaContext mediaContext) {
+  public HelidonKestrelResponse(ServerResponse helidonResponse) {
     this.helidonResponse = helidonResponse;
-    this.mediaContext = mediaContext;
   }
 
   @Override
@@ -30,7 +34,7 @@ public class HelidonKestrelResponse implements KestrelResponse {
   }
 
   @Override
-  public java.io.OutputStream outputStream() {
+  public OutputStream outputStream() {
     return this.helidonResponse.outputStream();
   }
 
@@ -40,8 +44,17 @@ public class HelidonKestrelResponse implements KestrelResponse {
   }
 
   @Override
-  public void send(Object body) {
-    this.helidonResponse.send(body);
+  public <T> void send(T body, MediaWriter<T> writer) {
+    Objects.requireNonNull(writer, "writer must not be null");
+    String contentType = writer.contentType();
+    if (contentType != null && !contentType.isBlank()) {
+      header(HttpHeaderNames.CONTENT_TYPE, contentType);
+    }
+    try (OutputStream out = outputStream()) {
+      writer.write(body, out);
+    } catch (IOException e) {
+      throw new MediaMappingException("Failed to write response body", e);
+    }
   }
 
   @Override
@@ -55,26 +68,29 @@ public class HelidonKestrelResponse implements KestrelResponse {
   }
 
   @Override
-  public void ok(Object body) {
-    this.status(Status.OK_200.code());
-    this.send(body);
+  public <T> void ok(T body, MediaWriter<T> writer) {
+    status(Status.OK_200.code());
+    send(body, writer);
   }
 
   @Override
   public void created(String location) {
-    this.helidonResponse.status(Status.CREATED_201).header("Location", location).send();
+    this.helidonResponse
+        .status(Status.CREATED_201)
+        .header(HttpHeaderNames.LOCATION, location)
+        .send();
   }
 
   @Override
-  public void created(Object body) {
-    this.status(Status.CREATED_201.code());
-    this.send(body);
+  public <T> void created(T body, MediaWriter<T> writer) {
+    status(Status.CREATED_201.code());
+    send(body, writer);
   }
 
   @Override
-  public void created(Object body, String location) {
-    this.helidonResponse.header("Location", location);
-    this.created(body);
+  public <T> void created(T body, MediaWriter<T> writer, String location) {
+    header(HttpHeaderNames.LOCATION, location);
+    created(body, writer);
   }
 
   @Override
@@ -93,9 +109,9 @@ public class HelidonKestrelResponse implements KestrelResponse {
   }
 
   @Override
-  public void notFound(Object body) {
-    this.status(Status.NOT_FOUND_404.code());
-    this.send(body);
+  public <T> void notFound(T body, MediaWriter<T> writer) {
+    status(Status.NOT_FOUND_404.code());
+    send(body, writer);
   }
 
   @Override
@@ -104,8 +120,8 @@ public class HelidonKestrelResponse implements KestrelResponse {
   }
 
   @Override
-  public void badRequest(Object body) {
-    this.status(Status.BAD_REQUEST_400.code());
-    this.send(body);
+  public <T> void badRequest(T body, MediaWriter<T> writer) {
+    status(Status.BAD_REQUEST_400.code());
+    send(body, writer);
   }
 }

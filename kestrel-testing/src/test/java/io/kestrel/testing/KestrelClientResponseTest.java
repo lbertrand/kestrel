@@ -1,17 +1,21 @@
 package io.kestrel.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-import io.kestrel.media.MediaContext;
+import io.kestrel.media.MediaReader;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,15 +26,26 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class KestrelClientResponseTest {
 
-  @Mock private HttpResponse<String> httpResponse;
+  private static final MediaReader<TestPojo> POJO_READER =
+      in -> {
+        String raw = readUtf8(in);
+        String name = raw.replace("{\"name\":\"", "").replace("\",\"value\":1}", "");
+        return new TestPojo(name, 1);
+      };
 
-  @Mock private MediaContext mediaContext;
+  private static final MediaReader<List<TestPojo>> POJO_LIST_READER =
+      in -> {
+        readUtf8(in);
+        return List.of(new TestPojo("test", 1));
+      };
+
+  @Mock private HttpResponse<String> httpResponse;
 
   private KestrelClientResponse kestrelResponse;
 
   @BeforeEach
   void setUp() {
-    kestrelResponse = new KestrelClientResponse(httpResponse, mediaContext);
+    kestrelResponse = new KestrelClientResponse(httpResponse);
   }
 
   @Test
@@ -52,45 +67,46 @@ class KestrelClientResponseTest {
   @Test
   void testExpectStatusFailure() {
     when(httpResponse.statusCode()).thenReturn(500);
-    org.junit.jupiter.api.Assertions.assertThrows(
-        AssertionError.class, () -> kestrelResponse.expectStatus(200));
+    assertThatThrownBy(() -> kestrelResponse.expectStatus(200)).isInstanceOf(AssertionError.class);
   }
 
   @Test
   void testExpectHeaderFailure() {
     HttpHeaders headers = HttpHeaders.of(Map.of(), (n, v) -> true);
     when(httpResponse.headers()).thenReturn(headers);
-    org.junit.jupiter.api.Assertions.assertThrows(
-        AssertionError.class, () -> kestrelResponse.expectHeader("X-Missing", "value"));
+    assertThatThrownBy(() -> kestrelResponse.expectHeader("X-Missing", "value"))
+        .isInstanceOf(AssertionError.class);
   }
 
   @Test
-  void testExpectBody_string() {
+  void testExpectBodyString() {
     when(httpResponse.body()).thenReturn("Hello");
-    kestrelResponse.expectBody(String.class).isEqualTo("Hello");
-    kestrelResponse.expectBody(String.class).contains("ell");
+    kestrelResponse.expectBody().isEqualTo("Hello");
+    kestrelResponse.expectBody().contains("ell");
+    assertThat(kestrelResponse.expectBody().get()).isEqualTo("Hello");
     verify(httpResponse, atLeastOnce()).body();
   }
 
   @Test
-  void testExpectBody_pojo() {
+  void testExpectBodyWithMediaReader() {
     when(httpResponse.body()).thenReturn("{\"name\":\"test\",\"value\":1}");
-    kestrelResponse.expectBody(TestPojo.class).isEqualTo(new TestPojo("test", 1));
-    assertThat(kestrelResponse.expectBody(TestPojo.class).get()).isEqualTo(new TestPojo("test", 1));
+    kestrelResponse.expectBody(POJO_READER).isEqualTo(new TestPojo("test", 1));
+    kestrelResponse.expectBody(POJO_READER).contains("name=test");
+    assertThat(kestrelResponse.expectBody(POJO_READER).get()).isEqualTo(new TestPojo("test", 1));
+    kestrelResponse
+        .expectBody(POJO_READER)
+        .satisfies(
+            pojo -> {
+              assertThat(pojo.name()).isEqualTo("test");
+              assertThat(pojo.value()).isEqualTo(1);
+            });
     verify(httpResponse, atLeastOnce()).body();
   }
 
   @Test
-  void testExpectBody_typeReference() {
+  void testExpectBodyListWithMediaReader() {
     when(httpResponse.body()).thenReturn("[{\"name\":\"test\",\"value\":1}]");
-    List<TestPojo> expected = List.of(new TestPojo("test", 1));
-    kestrelResponse.expectBody(new TypeReference<List<TestPojo>>() {}).isEqualTo(expected);
-  }
-
-  @Test
-  void testExpectBodyList() {
-    when(httpResponse.body()).thenReturn("[{\"name\":\"test\",\"value\":1}]");
-    var listAssertion = kestrelResponse.expectBodyList(new TypeReference<List<TestPojo>>() {});
+    var listAssertion = kestrelResponse.expectBodyList(POJO_LIST_READER);
     listAssertion.hasSize(1);
     listAssertion.containsExactly(new TestPojo("test", 1));
     assertThat(listAssertion.get()).hasSize(1);
@@ -98,60 +114,22 @@ class KestrelClientResponseTest {
   }
 
   @Test
-  void testExpectBody_pojoSatisfies() {
-    when(httpResponse.body()).thenReturn("{\"name\":\"test\",\"value\":1}");
-
-    kestrelResponse
-        .expectBody(TestPojo.class)
-        .satisfies(
-            pojo -> {
-              assertThat(pojo.getName()).isEqualTo("test");
-              assertThat(pojo.getValue()).isEqualTo(1);
-            });
+  void testExpectBodyAndListRejectNullReader() {
+    assertThatThrownBy(() -> kestrelResponse.expectBody(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("reader");
+    assertThatThrownBy(() -> kestrelResponse.expectBodyList(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("reader");
   }
 
-  public static class TestPojo {
-    private String name;
-    private int value;
-
-    public TestPojo() {}
-
-    public TestPojo(String name, int value) {
-      this.name = name;
-      this.value = value;
-    }
-
-    public String getName() {
-      return name;
-    }
-
-    public int getValue() {
-      return value;
-    }
-
-    public void setName(String name) {
-      this.name = name;
-    }
-
-    public void setValue(int value) {
-      this.value = value;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-      if (this == o) {
-        return true;
-      }
-      if (o == null || getClass() != o.getClass()) {
-        return false;
-      }
-      TestPojo testPojo = (TestPojo) o;
-      return value == testPojo.value && java.util.Objects.equals(name, testPojo.name);
-    }
-
-    @Override
-    public int hashCode() {
-      return java.util.Objects.hash(name, value);
+  private static String readUtf8(InputStream in) {
+    try {
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new IllegalStateException(e);
     }
   }
+
+  public record TestPojo(String name, int value) {}
 }

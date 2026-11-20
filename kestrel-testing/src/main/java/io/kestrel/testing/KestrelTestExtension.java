@@ -26,14 +26,8 @@ public class KestrelTestExtension
     Kestrel kestrel = createApp(context);
     kestrel.start(0); // Start on a random port
 
-    var mediaContext = io.kestrel.media.MediaContext.create(); // Create MediaContext
-
     context.getStore(NAMESPACE).put(KESTREL_SERVER_KEY, kestrel);
-    context
-        .getStore(NAMESPACE)
-        .put(
-            KESTREL_CLIENT_KEY,
-            new KestrelClient(kestrel.actualPort(), mediaContext)); // Pass mediaContext
+    context.getStore(NAMESPACE).put(KESTREL_CLIENT_KEY, new KestrelClient(kestrel.actualPort()));
   }
 
   private Kestrel createApp(ExtensionContext context) throws Exception {

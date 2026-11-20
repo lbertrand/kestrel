@@ -1,5 +1,9 @@
 package io.kestrel;
 
+import java.io.OutputStream;
+
+import io.kestrel.media.MediaWriter;
+
 /**
  * Represents an outgoing Kestrel HTTP response.
  *
@@ -30,9 +34,9 @@ public interface KestrelResponse {
    * <p>This provides a direct "escape hatch" for advanced use cases (like streaming large files or
    * AOT-optimized serialization) where framework-managed buffering is not desired.
    *
-   * @return The raw {@link java.io.OutputStream} for the response.
+   * @return The raw {@link OutputStream} for the response.
    */
-  java.io.OutputStream outputStream();
+  OutputStream outputStream();
 
   /**
    * Sends a string as the response body with a `Content-Type` of `text/plain`. If the status has
@@ -43,12 +47,15 @@ public interface KestrelResponse {
   void send(String body);
 
   /**
-   * Serializes a body object using the configured media support and sends it as the response body.
-   * If the status has not been set, it will default to 200 (OK).
+   * Serializes a body object using an explicit zero-reflection {@link MediaWriter} and sends it as
+   * the response body. Sets the {@code Content-Type} header from {@link MediaWriter#contentType()}
+   * when present. If the status has not been set, it defaults to 200 (OK).
    *
-   * @param body The body to serialize and send.
+   * @param body The body value to serialize and send.
+   * @param writer The writer used to serialize the body.
+   * @param <T> The body type.
    */
-  void send(Object body);
+  <T> void send(T body, MediaWriter<T> writer);
 
   /** Sends an empty response with a 200 (OK) status. */
   void ok();
@@ -61,12 +68,14 @@ public interface KestrelResponse {
   void ok(String body);
 
   /**
-   * Serializes a body object using the configured media support and sends it with a 200 (OK)
+   * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 200 (OK)
    * status.
    *
-   * @param body The body to serialize.
+   * @param body The body value to serialize.
+   * @param writer The writer used to serialize the body.
+   * @param <T> The body type.
    */
-  void ok(Object body);
+  <T> void ok(T body, MediaWriter<T> writer);
 
   /**
    * Sends an empty response with a 201 (Created) status and a Location header.
@@ -76,21 +85,25 @@ public interface KestrelResponse {
   void created(String location);
 
   /**
-   * Serializes a body object using the configured media support and sends it with a 201 (Created)
-   * status.
+   * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 201
+   * (Created) status.
    *
-   * @param body The body to serialize.
+   * @param body The body value to serialize.
+   * @param writer The writer used to serialize the body.
+   * @param <T> The body type.
    */
-  void created(Object body);
+  <T> void created(T body, MediaWriter<T> writer);
 
   /**
-   * Serializes a body object using the configured media support and sends it with a 201 (Created)
-   * status and a Location header.
+   * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 201
+   * (Created) status and a Location header.
    *
-   * @param body The body to serialize.
+   * @param body The body value to serialize.
+   * @param writer The writer used to serialize the body.
    * @param location The value of the Location header.
+   * @param <T> The body type.
    */
-  void created(Object body, String location);
+  <T> void created(T body, MediaWriter<T> writer, String location);
 
   /** Sends an empty response with a 204 (No Content) status. */
   void noContent();
@@ -106,12 +119,14 @@ public interface KestrelResponse {
   void notFound(String body);
 
   /**
-   * Serializes a body object using the configured media support and sends it with a 404 (Not Found)
-   * status.
+   * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 404 (Not
+   * Found) status.
    *
-   * @param body The body to serialize.
+   * @param body The body value to serialize.
+   * @param writer The writer used to serialize the body.
+   * @param <T> The body type.
    */
-  void notFound(Object body);
+  <T> void notFound(T body, MediaWriter<T> writer);
 
   /**
    * Sends a string response body with a 400 (Bad Request) status.
@@ -121,10 +136,12 @@ public interface KestrelResponse {
   void badRequest(String body);
 
   /**
-   * Serializes a body object using the configured media support and sends it with a 400 (Bad
+   * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 400 (Bad
    * Request) status.
    *
-   * @param body The body to serialize.
+   * @param body The body value to serialize.
+   * @param writer The writer used to serialize the body.
+   * @param <T> The body type.
    */
-  void badRequest(Object body);
+  <T> void badRequest(T body, MediaWriter<T> writer);
 }

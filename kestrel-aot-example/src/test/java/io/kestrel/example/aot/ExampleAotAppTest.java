@@ -2,7 +2,10 @@ package io.kestrel.example.aot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import io.kestrel.aot.testing.AotAppProvider;
+import io.kestrel.media.json.JsonCodec;
 import io.kestrel.testing.KestrelClient;
 import io.kestrel.testing.KestrelTest;
 
@@ -12,6 +15,11 @@ import org.junit.jupiter.api.Test;
 @KestrelTest(provider = AotAppProvider.class)
 class ExampleAotAppTest {
 
+  private static final JsonCodec<Product> PRODUCT_CODEC = JsonCodec.of(Product.class);
+  private static final JsonCodec<List<Product>> PRODUCT_LIST_CODEC =
+      JsonCodec.listOf(Product.class);
+  private static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
+
   @BeforeEach
   void clearState() {
     ApiRoutes.clearProducts();
@@ -19,12 +27,7 @@ class ExampleAotAppTest {
 
   @Test
   void getHello(KestrelClient client) {
-    client
-        .get("/hello")
-        .exchange()
-        .expectStatus(200)
-        .expectBody(String.class)
-        .isEqualTo("Hello, World!");
+    client.get("/hello").exchange().expectStatus(200).expectBody().isEqualTo("Hello, World!");
   }
 
   @Test
@@ -33,7 +36,7 @@ class ExampleAotAppTest {
         .get("/hello/Tester")
         .exchange()
         .expectStatus(200)
-        .expectBody(String.class)
+        .expectBody()
         .isEqualTo("Hello, Tester!");
   }
 
@@ -43,7 +46,7 @@ class ExampleAotAppTest {
         .get("/hello/nested")
         .exchange()
         .expectStatus(200)
-        .expectBody(String.class)
+        .expectBody()
         .isEqualTo("Hello from a nested route!");
   }
 
@@ -53,7 +56,7 @@ class ExampleAotAppTest {
         .get("/config-test")
         .exchange()
         .expectStatus(200)
-        .expectBody(String.class)
+        .expectBody()
         .isEqualTo("Hello from application.properties!");
   }
 
@@ -63,18 +66,13 @@ class ExampleAotAppTest {
         .get("/query?name=Tester")
         .exchange()
         .expectStatus(200)
-        .expectBody(String.class)
+        .expectBody()
         .isEqualTo("Hello, Tester!");
   }
 
   @Test
   void getQueryWithoutParam(KestrelClient client) {
-    client
-        .get("/query")
-        .exchange()
-        .expectStatus(200)
-        .expectBody(String.class)
-        .isEqualTo("Hello, stranger!");
+    client.get("/query").exchange().expectStatus(200).expectBody().isEqualTo("Hello, stranger!");
   }
 
   @Test
@@ -83,7 +81,7 @@ class ExampleAotAppTest {
         .get("/grouped-api/status")
         .exchange()
         .expectStatus(200)
-        .expectBody(String.class)
+        .expectBody()
         .isEqualTo("Grouped API Status: OK");
   }
 
@@ -91,15 +89,14 @@ class ExampleAotAppTest {
 
   @Test
   void postProduct(KestrelClient client) {
-    // Create a new product
     String jsonBody = "{\"name\":\"Test Product\",\"price\":19.99}";
     client
         .post("/products")
         .body(jsonBody)
         .exchange()
-        .expectStatus(201) // Created
+        .expectStatus(201)
         .expectHeader("Content-Type", "application/json")
-        .expectBody(Product.class)
+        .expectBody(PRODUCT_CODEC)
         .satisfies(
             product -> {
               assertThat(product.id()).isNotNull();
@@ -110,38 +107,33 @@ class ExampleAotAppTest {
 
   @Test
   void getProductsEmpty(KestrelClient client) {
-    // Initially, no products should be there (test run isolation)
     client
         .get("/products")
         .exchange()
         .expectStatus(200)
         .expectHeader("Content-Type", "application/json")
-        .expectBodyList(Product.class)
+        .expectBodyList(PRODUCT_LIST_CODEC)
         .hasSize(0);
   }
 
   @Test
   void getProductsAfterPost(KestrelClient client) {
-    // 1. Create one product and get it
     String createJson = "{\"name\":\"Laptop\",\"price\":1200.00}";
     var createResponse = client.post("/products").body(createJson).exchange();
     createResponse.expectStatus(201);
-    Product createdProduct = createResponse.<Product>expectBody(Product.class).get();
+    Product createdProduct = createResponse.expectBody(PRODUCT_CODEC).get();
 
-    // 2. Get all products
     var getAllResponse = client.get("/products").exchange();
     getAllResponse.expectStatus(200);
     getAllResponse.expectHeader("Content-Type", "application/json");
 
-    // 3. Verify the list of products
-    var listAssertion = getAllResponse.expectBodyList(Product.class);
+    var listAssertion = getAllResponse.expectBodyList(PRODUCT_LIST_CODEC);
     listAssertion.hasSize(1);
     listAssertion.containsExactly(createdProduct);
   }
 
   @Test
   void getProductById(KestrelClient client) {
-    // Create a product first
     String createJson = "{\"name\":\"Mouse\",\"price\":25.50}";
     Product createdProduct =
         client
@@ -149,30 +141,25 @@ class ExampleAotAppTest {
             .body(createJson)
             .exchange()
             .expectStatus(201)
-            .expectBody(Product.class)
+            .expectBody(PRODUCT_CODEC)
             .get();
 
-    // Get by ID
     client
         .get("/products/" + createdProduct.id())
         .exchange()
         .expectStatus(200)
         .expectHeader("Content-Type", "application/json")
-        .expectBody(Product.class)
+        .expectBody(PRODUCT_CODEC)
         .isEqualTo(createdProduct);
   }
 
   @Test
   void getProductByIdNotFound(KestrelClient client) {
-    client
-        .get("/products/9999") // Non-existent ID
-        .exchange()
-        .expectStatus(404); // Not Found
+    client.get("/products/9999").exchange().expectStatus(404);
   }
 
   @Test
   void putProduct(KestrelClient client) {
-    // Create a product
     String createJson = "{\"name\":\"Keyboard\",\"price\":75.00}";
     Product createdProduct =
         client
@@ -180,19 +167,18 @@ class ExampleAotAppTest {
             .body(createJson)
             .exchange()
             .expectStatus(201)
-            .expectBody(Product.class)
+            .expectBody(PRODUCT_CODEC)
             .get();
 
-    // Update the product
     String updateJson = "{\"name\":\"Mechanical Keyboard\",\"price\":80.00}";
     Product updatedProduct =
         client
             .put("/products/" + createdProduct.id())
             .body(updateJson)
             .exchange()
-            .expectStatus(200) // OK
+            .expectStatus(200)
             .expectHeader("Content-Type", "application/json")
-            .expectBody(Product.class)
+            .expectBody(PRODUCT_CODEC)
             .satisfies(
                 product -> {
                   assertThat(product.id()).isEqualTo(createdProduct.id());
@@ -201,28 +187,22 @@ class ExampleAotAppTest {
                 })
             .get();
 
-    // Verify the update
     client
         .get("/products/" + createdProduct.id())
         .exchange()
         .expectStatus(200)
-        .expectBody(Product.class)
+        .expectBody(PRODUCT_CODEC)
         .isEqualTo(updatedProduct);
   }
 
   @Test
   void putProductNotFound(KestrelClient client) {
     String updateJson = "{\"name\":\"Non Existent\",\"price\":1.0}";
-    client
-        .put("/products/9999") // Non-existent ID
-        .body(updateJson)
-        .exchange()
-        .expectStatus(404); // Not Found
+    client.put("/products/9999").body(updateJson).exchange().expectStatus(404);
   }
 
   @Test
   void deleteProduct(KestrelClient client) {
-    // Create a product
     String createJson = "{\"name\":\"Monitor\",\"price\":300.00}";
     Product createdProduct =
         client
@@ -230,23 +210,21 @@ class ExampleAotAppTest {
             .body(createJson)
             .exchange()
             .expectStatus(201)
-            .expectBody(Product.class)
+            .expectBody(PRODUCT_CODEC)
             .get();
 
-    // Delete the product
-    client.delete("/products/" + createdProduct.id()).exchange().expectStatus(204); // No Content
+    client.delete("/products/" + createdProduct.id()).exchange().expectStatus(204);
 
-    // Verify it's deleted
-    client.get("/products/" + createdProduct.id()).exchange().expectStatus(404); // Not Found
+    client.get("/products/" + createdProduct.id()).exchange().expectStatus(404);
   }
 
   @Test
   void deleteProductNotFound(KestrelClient client) {
     client
-        .delete("/products/9999") // Non-existent ID
+        .delete("/products/9999")
         .exchange()
-        .expectStatus(404) // Not Found
-        .expectBody(ErrorResponse.class)
+        .expectStatus(404)
+        .expectBody(ERROR_CODEC)
         .satisfies(error -> assertThat(error.message()).isEqualTo("Product not found"));
   }
 }

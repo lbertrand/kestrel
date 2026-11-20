@@ -12,8 +12,6 @@ import io.kestrel.RequestHandler;
 import io.kestrel.RouteHandler;
 import io.kestrel.Router;
 
-import io.helidon.http.media.MediaContext;
-
 /**
  * Adapts a Kestrel {@link RouteHandler} to a Helidon {@link io.helidon.webserver.http.Handler}.
  * This class encapsulates the logic for handling the different types of Kestrel handlers.
@@ -21,11 +19,9 @@ import io.helidon.http.media.MediaContext;
 class HelidonKestrelHandlerAdapter {
 
   private final Config config;
-  private final MediaContext mediaContext; // Add this field
 
-  HelidonKestrelHandlerAdapter(Config config, MediaContext mediaContext) {
+  HelidonKestrelHandlerAdapter(Config config) {
     this.config = config;
-    this.mediaContext = mediaContext; // Initialize MediaContext
   }
 
   /**
@@ -36,8 +32,8 @@ class HelidonKestrelHandlerAdapter {
    */
   io.helidon.webserver.http.Handler adapt(Router.Route route) {
     return (helidonReq, helidonRes) -> {
-      var kestrelReq = new HelidonKestrelRequest(helidonReq, this.mediaContext);
-      var kestrelRes = new HelidonKestrelResponse(helidonRes, this.mediaContext);
+      var kestrelReq = new HelidonKestrelRequest(helidonReq);
+      var kestrelRes = new HelidonKestrelResponse(helidonRes);
 
       new FilterChainImpl(route.filters(), route.handler(), kestrelReq, kestrelRes, this.config)
           .next();

@@ -1,6 +1,8 @@
 package io.kestrel.aot.media.json;
 
+import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
 import java.util.Arrays;
@@ -12,12 +14,17 @@ import javax.tools.JavaFileObject;
 import io.kestrel.aot.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
-import com.google.testing.compile.CompilationSubject;
 import com.google.testing.compile.JavaFileObjects;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 class JsonMediaGeneratorExtraTest {
+
+  private Iterable<File> getTestClasspath() {
+    return Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+        .map(File::new)
+        .collect(Collectors.toList());
+  }
 
   @Test
   void testSupportsWithOtherAnnotation() {
@@ -25,8 +32,7 @@ class JsonMediaGeneratorExtraTest {
     ProcessingEnvironment env = Mockito.mock(ProcessingEnvironment.class);
     generator.init(env);
 
-    org.assertj.core.api.Assertions.assertThat(generator.supports(null, Collections.emptyList()))
-        .isFalse();
+    assertThat(generator.supports(null, Collections.emptyList())).isFalse();
   }
 
   @Test
@@ -54,18 +60,18 @@ class JsonMediaGeneratorExtraTest {
     Compilation compilation =
         javac()
             .withProcessors(new KestrelAotProcessor())
-            .withClasspath(
-                Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                    .map(File::new)
-                    .collect(Collectors.toList()))
+            .withClasspath(getTestClasspath())
             .compile(customAnno, controller);
 
-    CompilationSubject.assertThat(compilation).succeeded();
-    // This verifies JsonMediaGenerator claimed support via meta-annotation
-    CompilationSubject.assertThat(compilation)
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
         .generatedSourceFile("com.example.CustomController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("MimeTypes.APPLICATION_JSON");
+        .contains("JsonCodec.of(String.class)");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.CustomController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("res.send(controller.get(), STRING_ADAPTER)");
   }
 
   @Test
@@ -86,21 +92,18 @@ class JsonMediaGeneratorExtraTest {
     Compilation compilation =
         javac()
             .withProcessors(new KestrelAotProcessor())
-            .withClasspath(
-                Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                    .map(File::new)
-                    .collect(Collectors.toList()))
+            .withClasspath(getTestClasspath())
             .compile(controller);
 
-    CompilationSubject.assertThat(compilation).succeeded();
-    CompilationSubject.assertThat(compilation)
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
         .generatedSourceFile("com.example.RawController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("List.class");
-    CompilationSubject.assertThat(compilation)
+        .contains("JsonCodec.of(List.class)");
+    assertThat(compilation)
         .generatedSourceFile("com.example.RawController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("Map.class");
+        .contains("JsonCodec.of(Map.class)");
   }
 
   @Test
@@ -119,22 +122,19 @@ class JsonMediaGeneratorExtraTest {
     Compilation compilation =
         javac()
             .withProcessors(new KestrelAotProcessor())
-            .withClasspath(
-                Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                    .map(File::new)
-                    .collect(Collectors.toList()))
+            .withClasspath(getTestClasspath())
             .compile(controller);
 
-    CompilationSubject.assertThat(compilation).succeeded();
+    assertThat(compilation).succeeded();
 
-    CompilationSubject.assertThat(compilation)
+    assertThat(compilation)
         .generatedSourceFile("com.example.MapSetController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("Types.mapOf(String.class)");
+        .contains("JsonTypes.mapOf(String.class)");
 
-    CompilationSubject.assertThat(compilation)
+    assertThat(compilation)
         .generatedSourceFile("com.example.MapSetController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("Types.setOf(String.class)");
+        .contains("JsonTypes.setOf(String.class)");
   }
 }

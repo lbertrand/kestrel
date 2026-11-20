@@ -17,7 +17,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     * **AOT Implementation**: `kestrel-aot-(media|features)-<name>` (Processor logic).
     * **Runtime Implementation**: `kestrel-(media|features)-<name>` (Programmatic engine).
     * **Core Stack**: `kestrel-aot-core-api`, `kestrel-aot-core`, `kestrel-core`.
-7. **Direct Invocation Rule (AOT)**: Generated code must never use discovery lookups (e.g., `MediaContext.writer()`, `ServiceLoader`, or Map-based registries) if the target (Adapter, Mapper, or Dependency) is known at build-time. It must always generate a direct call to the specific implementation to eliminate reflection and lookup overhead.
+7. **Direct Invocation Rule (AOT)**: Generated code must never use discovery lookups (e.g., `ServiceLoader` or Map-based registries) if the target (Adapter, Codec, Mapper, or Dependency) is known at build-time. It must always generate a direct call to the specific implementation to eliminate reflection and lookup overhead.
 8. **Feature Document Structure**: Every new feature or architectural change must be documented in `docs/features/` following a strict numeric prefix (`XX_NAME.md`) and must contain the following sections: **Vision**, **Technical Rationale**, **Specification**, and **Implementation Plan**.
 
 ## Testing & Coverage Rules
@@ -28,23 +28,22 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 ## Current Implementation State
 
 * **Platform Baseline**: Java 25 LTS, **Helidon `4.5.7` LTS** (Níma SE), and **Avaje JsonB `3.16`**.
-* **Tier 0 (Core)**: `kestrel-core` is the programmatic engine with integrated typesafe configuration.
+* **Tier 0 (Core)**: `kestrel-core` is the programmatic engine with zero-reflection `MediaCodec<T>` / `MediaReader<T>` / `MediaWriter<T>` SPI and integrated typesafe configuration.
 * **AOT Engine**: `kestrel-aot-core` orchestrates build-time generation.
 * **Media Ecosystem**:
     *   `kestrel-aot-media-json-api`: Generic JSON annotations (`@io.kestrel.json.Json`).
-    *   `kestrel-aot-media-json`: AOT bridge for reflection-free JSON via Avaje JsonB `3.16`.
-    *   `kestrel-media-json`: Currently uses reflection-based JSON-B (Yasson); slated for unification onto zero-reflection Avaje `MediaCodec<T>` in Phase 14.
+    *   `kestrel-aot-media-json`: Pure compile-time AOT processor bridging `@io.kestrel.json.Json` DTOs and routes to Avaje JsonB `3.16` and emitting direct `MediaCodec<T>` route code (not needed at runtime).
+    *   `kestrel-media-json`: Zero-reflection JSON runtime (`JsonCodec<T>` / `JsonTypes`) implementing `MediaCodec<T>` backed by Avaje JsonB `3.16`, shared by both Programmatic and AOT modes (Yasson and dynamic `MediaSupport`/`MediaContext` removed).
 * **Feature Ecosystem**:
     *   `kestrel-features-static-files`: High-performance asset serving.
     *   `kestrel-aot-features-static-files`: AOT registration logic for static files.
-* **Testing**: `kestrel-testing` and `kestrel-aot-testing` provide high-level integration testing utilities.
+* **Testing**: `kestrel-testing` and `kestrel-aot-testing` provide high-level zero-reflection integration testing utilities using `MediaReader<T>` / `MediaWriter<T>` directly.
 
 ## Current Tasks & Roadmap
 
 ### Tier 1: Core Enhancements (Active)
-1.  **Phase 14 — Unified Zero-Reflection Media (`MediaCodec<T>`)**: Step 1 platform baseline upgrade (`Helidon 4.5.7` LTS + `Avaje JsonB 3.16`) complete; Steps 2–5 next to unify Programmatic and AOT JSON onto `MediaCodec<T>` and eliminate Yasson reflection (`docs/features/14_UNIFIED_ZERO_REFLECTION_MEDIA.md`).
-2.  **Phase 6 — Developer Ergonomics (Part 2)**: Global exception mapping, return-style handlers, `MediaWriter<T>` shortcuts, and declarative `@Kestrel` features (`docs/features/06_DEVELOPER_ERGONOMICS_P2.md`).
-3.  **Phase 5 — Typesafe Configuration**: Zero-reflection `ConfigReader<T>` record binding in programmatic mode and `@ConfigPrefix` compile-time binding in AOT (`docs/features/05_TYPESAFE_CONFIGURATION.md`).
+1.  **Phase 6 — Developer Ergonomics (Part 2)**: Global exception mapping, return-style handlers, `MediaWriter<T>` shortcuts, and declarative `@Kestrel` features (`docs/features/06_DEVELOPER_ERGONOMICS_P2.md`).
+2.  **Phase 5 — Typesafe Configuration**: Zero-reflection `ConfigReader<T>` record binding in programmatic mode and `@ConfigPrefix` compile-time binding in AOT (`docs/features/05_TYPESAFE_CONFIGURATION.md`).
 
 ### Tier 2: IoC & Lifecycle (Planned)
 1.  **AOT DI Integration**: Transition generated code to compile-time direct constructor wiring via `kestrel-aot-di` (`docs/features/08_AOT_DI_AND_LIFECYCLE.md`).
@@ -106,5 +105,5 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 - **Phase 13: Helidon JSON Evaluation & Integration** 👉 See [`13_HELIDON_JSON_INTEGRATION.md`](./docs/features/13_HELIDON_JSON_INTEGRATION.md)  
   *Goal: Evaluate native Helidon JSON (`4.4+`) vs. Avaje JsonB (Evaluated — Option A selected; see Phase 14).*
 
-- **Phase 14: Unified Zero-Reflection Media (`MediaCodec<T>`)** 👉 See [`14_UNIFIED_ZERO_REFLECTION_MEDIA.md`](./docs/features/14_UNIFIED_ZERO_REFLECTION_MEDIA.md)  
+- **Phase 14: Unified Zero-Reflection Media (`MediaCodec<T>`)** [DONE] 👉 See [`14_UNIFIED_ZERO_REFLECTION_MEDIA.md`](./docs/features/14_UNIFIED_ZERO_REFLECTION_MEDIA.md)  
   *Goal: Upgrade to Helidon `4.5.7` LTS + Avaje JsonB `3.16` and unify Programmatic & AOT media onto zero-reflection `MediaCodec<T>`, eliminating Yasson reflection.*

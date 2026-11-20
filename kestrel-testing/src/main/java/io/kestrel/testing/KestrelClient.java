@@ -3,19 +3,15 @@ package io.kestrel.testing;
 import java.net.URI;
 import java.net.http.HttpClient;
 
-import io.kestrel.media.MediaContext;
-
 /** An HTTP client for making requests to a Kestrel application in a test. */
 public class KestrelClient {
 
   private final String baseUri;
   private final HttpClient httpClient;
-  private final MediaContext mediaContext;
 
-  public KestrelClient(int port, MediaContext mediaContext) {
+  public KestrelClient(int port) {
     this.baseUri = "http://localhost:" + port;
     this.httpClient = HttpClient.newHttpClient();
-    this.mediaContext = mediaContext;
   }
 
   /**
@@ -25,7 +21,7 @@ public class KestrelClient {
    * @return A new client request builder.
    */
   public KestrelClientRequest get(String path) {
-    return new KestrelClientRequest(httpClient, "GET", URI.create(baseUri + path), mediaContext);
+    return new KestrelClientRequest(httpClient, "GET", URI.create(baseUri + path));
   }
 
   /**
@@ -35,7 +31,7 @@ public class KestrelClient {
    * @return A new client request builder.
    */
   public KestrelClientRequest put(String path) {
-    return new KestrelClientRequest(httpClient, "PUT", URI.create(baseUri + path), mediaContext);
+    return new KestrelClientRequest(httpClient, "PUT", URI.create(baseUri + path));
   }
 
   /**
@@ -45,7 +41,7 @@ public class KestrelClient {
    * @return A new client request builder.
    */
   public KestrelClientRequest delete(String path) {
-    return new KestrelClientRequest(httpClient, "DELETE", URI.create(baseUri + path), mediaContext);
+    return new KestrelClientRequest(httpClient, "DELETE", URI.create(baseUri + path));
   }
 
   /**
@@ -55,7 +51,7 @@ public class KestrelClient {
    * @return A new client request builder.
    */
   public KestrelClientRequest patch(String path) {
-    return new KestrelClientRequest(httpClient, "PATCH", URI.create(baseUri + path), mediaContext);
+    return new KestrelClientRequest(httpClient, "PATCH", URI.create(baseUri + path));
   }
 
   /**
@@ -65,6 +61,6 @@ public class KestrelClient {
    * @return A new client request builder.
    */
   public KestrelClientRequest post(String path) {
-    return new KestrelClientRequest(httpClient, "POST", URI.create(baseUri + path), mediaContext);
+    return new KestrelClientRequest(httpClient, "POST", URI.create(baseUri + path));
   }
 }

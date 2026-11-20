@@ -1,6 +1,6 @@
-# Kestrel v4: Comprehensive Comparison (Programmatic vs AOT)
+# Kestrel: Comprehensive Comparison (Programmatic vs AOT)
 
-This guide demonstrates how to build and test a complex **Order Management API** using the current state of Kestrel (Phase 4).
+This guide demonstrates how to build and test a complex **Order Management API** using Kestrel's unified zero-reflection `MediaCodec<T>` architecture (Phase 14).
 
 ## The Scenario
 We are building an API to manage E-Commerce Orders.
@@ -8,55 +8,58 @@ We are building an API to manage E-Commerce Orders.
 *   **Features**:
     *   Create Order (POST with JSON body).
     *   Get Order by ID (GET with Path Param).
-    *   JSON Serialization/Deserialization.
+    *   Zero-reflection JSON Serialization/Deserialization.
 
 ## 1. The Domain Model (Shared)
-These records are used by both implementations. Note that for AOT, we usually rely on the underlying JSON library (Avaje) to handle the DTOs, but Kestrel AOT handles the wiring.
+These records are used by both implementations. Annotating DTOs with `@io.kestrel.json.Json` allows Kestrel's compile-time processor to generate reflection-free adapters without exposing underlying implementation annotations.
 
 ```java
 package com.example.domain;
 
+import io.kestrel.json.Json;
+import java.util.List;
+
+@Json
 public record Order(String id, String customerId, double total) {}
 
+@Json
 public record CreateOrderRequest(String customerId, List<String> items) {}
 ```
 
 ---
 
 ## 2. Programmatic Implementation
-*   **Philosophy**: Explicit control. You wire everything yourself.
-*   **Pros**: No magic, total visibility, runtime dynamic.
-*   **Cons**: Verbose manual routing.
+*   **Philosophy**: Explicit control. You wire everything yourself with zero magic and zero runtime reflection.
+*   **Pros**: Total visibility, explicit codec wiring, identical runtime efficiency to AOT.
+*   **Cons**: More manual routing and codec declarations.
 
 ```java
 package com.example.prog;
 
-import io.kestrel.Router;
 import io.kestrel.Kestrel;
+import io.kestrel.media.MediaCodec;
+import io.kestrel.media.json.JsonCodec;
 import com.example.domain.Order;
 import com.example.domain.CreateOrderRequest;
 
 public class ProgrammaticApp {
 
+    private static final MediaCodec<Order> ORDER_CODEC = JsonCodec.of(Order.class);
+    private static final MediaCodec<CreateOrderRequest> CREATE_ORDER_CODEC =
+        JsonCodec.of(CreateOrderRequest.class);
+
     public static void main(String[] args) {
         var service = new OrderService(); // Dummy service
 
-        // 1. Define Router
-        Router router = new Router();
-        // or var router = new Router();
-        
-        // 2. Start Server
         Kestrel.create()
-            .route(router -> {
+            .routes(router -> {
                 // GET /orders/{id}
                 router.get("/orders/{id}", (req, res) -> {
                     String id = req.pathParam("id").orElseThrow();
                     Order order = service.findById(id);
-                    
+
                     if (order != null) {
-                        // Kestrel automatically discovers installed MediaSupport 
-                        // (e.g. kestrel-media-json) to handle the object.
-                        res.ok(order);
+                        res.ok(order, ORDER_CODEC);
                     } else {
                         res.notFound();
                     }
@@ -64,11 +67,10 @@ public class ProgrammaticApp {
 
                 // POST /orders
                 router.post("/orders", (req, res) -> {
-                    // Automatic body reading using discovered MediaSupport
-                    var createReq = req.body(CreateOrderRequest.class);
+                    var createReq = req.body(CREATE_ORDER_CODEC);
                     Order newOrder = service.create(createReq);
 
-                    res.created(newOrder);
+                    res.created(newOrder, ORDER_CODEC);
                 });
             })
             .build()
@@ -80,7 +82,7 @@ public class ProgrammaticApp {
 ---
 
 ## 3. AOT Implementation
-*   **Philosophy**: Declarative. You describe *what*, the compiler generates the *how*.
+*   **Philosophy**: Declarative. You describe *what*, the compiler generates the exact same zero-reflection programmatic *how*.
 *   **Pros**: Extremely concise, compile-time validation, zero runtime reflection/lookup overhead.
 *   **Cons**: Requires annotation processing.
 
@@ -105,33 +107,31 @@ public class OrderController {
 
     @Post("/orders")
     public Order createOrder(@Body CreateOrderRequest request) {
-        // @Body triggers JSON deserialization for the parameter
-        // Return value triggers JSON serialization with 201 Created (default for POST)
+        // @Body triggers JSON deserialization via a generated MediaCodec<CreateOrderRequest>
+        // Return value triggers JSON serialization with 201 Created
         return service.create(request);
     }
 }
 ```
 
 ### What Kestrel AOT Generates (Behind the Scenes)
-The compiler generates a `RouteProvider` that is optimized for performance. It eliminates the runtime lookup of media handlers by directly invoking generated adapters.
+The compiler generates a `RouteProvider` containing static `MediaCodec<T>` fields and direct programmatic `KestrelRequest` / `KestrelResponse` calls—the exact code you would write by hand:
 
 ```java
 // Generated: OrderController_RouteProvider.java
 public final class OrderController_RouteProvider implements RouteProvider {
-  // Direct, static reference to pre-compiled JSON adapter
-  private static final JsonType<Order> ORDER_ADAPTER = 
-      AotJsonRuntime.type(Order.class);
+  private static final MediaCodec<Order> ORDER_ADAPTER =
+      JsonCodec.of(Order.class);
+  private static final MediaCodec<CreateOrderRequest> CREATE_ORDER_REQUEST_ADAPTER =
+      JsonCodec.of(CreateOrderRequest.class);
 
   @Override
   public void configure(Router router) {
     var controller = new OrderController();
     router.get("/orders/{id}", (req, res) -> {
-      // Direct extraction and direct adapter invocation
-      String id = req.pathParam("id");
-      var result = controller.getOrder(id);
-      
-      res.header(HttpHeaderNames.CONTENT_TYPE, MimeTypes.APPLICATION_JSON);
-      ORDER_ADAPTER.toJson(result, res.outputStream());
+      String id = req.pathParam("id").orElseThrow();
+      res.status(200);
+      res.send(controller.getOrder(id), ORDER_ADAPTER);
     });
   }
 }
@@ -141,7 +141,7 @@ public final class OrderController_RouteProvider implements RouteProvider {
 
 ## 4. Testing Comparison
 
-Both approaches use the same `KestrelClient` for high-level integration testing.
+Both approaches use `KestrelClient` with explicit `MediaWriter<T>` / `MediaReader<T>` codecs for zero-reflection integration testing.
 
 ### Programmatic Test (`kestrel-testing`)
 
@@ -149,20 +149,24 @@ Both approaches use the same `KestrelClient` for high-level integration testing.
 package com.example.prog;
 
 import io.kestrel.Kestrel;
+import io.kestrel.media.json.JsonCodec;
 import io.kestrel.testing.KestrelApp;
 import io.kestrel.testing.KestrelClient;
 import io.kestrel.testing.KestrelTest;
+import com.example.domain.Order;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @KestrelTest
 class ProgrammaticAppTest {
 
+    private static final JsonCodec<Order> ORDER_CODEC = JsonCodec.of(Order.class);
+
     // 1. Define the app factory method
     @KestrelApp
     static Kestrel app() {
         return Kestrel.create()
-            .route(r -> {
+            .routes(r -> {
                  // Define routes or delegate to app logic
                  // r.get("/orders/{id}", ...);
             })
@@ -171,10 +175,10 @@ class ProgrammaticAppTest {
 
     @Test
     void testGetOrder(KestrelClient client) {
-        client.get("/orders/123").exchange()
+        var order = client.get("/orders/123").exchange()
               .expectStatus(200)
-              .expectBody(Order.class)
-              .satisfies(order -> assertThat(order.id()).isEqualTo("123"));
+              .expectBody(ORDER_CODEC);
+        assertThat(order.id()).isEqualTo("123");
     }
 }
 ```
@@ -186,15 +190,23 @@ The AOT test uses `AotAppProvider` to automatically find the generated code, mim
 ```java
 package com.example.aot;
 
+import io.kestrel.media.json.JsonCodec;
 import io.kestrel.testing.KestrelClient;
 import io.kestrel.testing.KestrelTest;
 import io.kestrel.aot.testing.AotAppProvider;
+import com.example.domain.Order;
+import com.example.domain.CreateOrderRequest;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
-// 1. Point to the controller class. The extension finds the generated RouteProvider.
+// 1. Point to AotAppProvider. The extension discovers generated RouteProviders.
 @KestrelTest(AotAppProvider.class) 
 class OrderControllerTest {
+
+    private static final JsonCodec<Order> ORDER_CODEC = JsonCodec.of(Order.class);
+    private static final JsonCodec<CreateOrderRequest> CREATE_ORDER_CODEC =
+        JsonCodec.of(CreateOrderRequest.class);
 
     @Test
     void testGetOrder(KestrelClient client) {
@@ -206,12 +218,12 @@ class OrderControllerTest {
     void testCreateOrder(KestrelClient client) {
         var req = new CreateOrderRequest("cust1", List.of("itemA"));
         
-        client.post("/orders")
-              .body(req) // Client handles JSON serialization automatically
+        var created = client.post("/orders")
+              .body(req, CREATE_ORDER_CODEC)
               .exchange()
               .expectStatus(201)
-              .expectBody(Order.class)
-              .satisfies(order -> assertThat(order.customerId()).isEqualTo("cust1"));
+              .expectBody(ORDER_CODEC);
+        assertThat(created.customerId()).isEqualTo("cust1");
     }
 }
 ```
@@ -220,8 +232,8 @@ class OrderControllerTest {
 
 | Feature | Programmatic | AOT |
 | :--- | :--- | :--- |
-| **Routing** | Manual `new Router().get(...)` or lambda | Annotations `@Get(...)` |
-| **Parameters** | Manual `req.pathParam(...)` | Annotations `@PathParam` |
-| **JSON Serialization** | Registry-based (Runtime) | **Direct Call (Compile-time)** |
-| **Overhead** | Minimal (Lookup) | **Zero (Direct Invocation)** |
-| **Verbosity** | Moderate | Low |
+| **Routing** | Explicit `.routes(r -> ...)` lambdas | Annotations `@Get(...)` |
+| **Parameters** | Explicit `req.pathParam(...)` | Annotations `@PathParam` |
+| **JSON Serialization** | **Zero-Reflection `MediaCodec<T>`** | **Zero-Reflection `MediaCodec<T>` (Generated)** |
+| **Runtime Overhead** | **Zero (Direct Codec Call)** | **Zero (Generated Direct Codec Call)** |
+| **Verbosity** | Explicit | Low |

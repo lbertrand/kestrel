@@ -1,12 +1,25 @@
 package io.kestrel.helidon;
 
-import static org.mockito.Mockito.anyString;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+import io.kestrel.exception.MediaMappingException;
+import io.kestrel.http.HttpHeaderNames;
+import io.kestrel.media.MediaWriter;
+
 import io.helidon.http.Status;
-import io.helidon.http.media.MediaContext;
 import io.helidon.webserver.http.ServerResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,13 +32,11 @@ class HelidonKestrelResponseTest {
 
   @Mock private ServerResponse helidonResponse;
 
-  @Mock private MediaContext mediaContext;
-
   private HelidonKestrelResponse kestrelResponse;
 
   @BeforeEach
   void setUp() {
-    kestrelResponse = new HelidonKestrelResponse(helidonResponse, mediaContext);
+    kestrelResponse = new HelidonKestrelResponse(helidonResponse);
   }
 
   @Test
@@ -47,13 +58,6 @@ class HelidonKestrelResponseTest {
   }
 
   @Test
-  void testSendObject() {
-    var body = new Object();
-    kestrelResponse.send(body);
-    verify(helidonResponse, times(1)).send(body);
-  }
-
-  @Test
   void testOk() {
     when(helidonResponse.status(Status.OK_200)).thenReturn(helidonResponse);
     kestrelResponse.ok();
@@ -62,19 +66,11 @@ class HelidonKestrelResponseTest {
   }
 
   @Test
-  void testOk_withBody() {
+  void testOkWithBody() {
     when(helidonResponse.status(Status.OK_200)).thenReturn(helidonResponse);
     kestrelResponse.ok("body");
     verify(helidonResponse, times(1)).status(Status.OK_200);
     verify(helidonResponse, times(1)).send("body");
-  }
-
-  @Test
-  void testOk_withObject() {
-    var body = new Object();
-    kestrelResponse.ok(body);
-    verify(helidonResponse, times(1)).status(200);
-    verify(helidonResponse, times(1)).send(body);
   }
 
   @Test
@@ -83,25 +79,7 @@ class HelidonKestrelResponseTest {
     when(helidonResponse.header(anyString(), anyString())).thenReturn(helidonResponse);
     kestrelResponse.created("/loc");
     verify(helidonResponse).status(Status.CREATED_201);
-    verify(helidonResponse).header("Location", "/loc");
-  }
-
-  @Test
-  void testCreatedWithBody() {
-    var body = new Object();
-    kestrelResponse.created(body);
-    verify(helidonResponse).status(201);
-    verify(helidonResponse).send(body);
-  }
-
-  @Test
-  void testCreatedWithBodyAndLocation() {
-    var body = new Object();
-    when(helidonResponse.header(anyString(), anyString())).thenReturn(helidonResponse);
-    kestrelResponse.created(body, "/loc");
-    verify(helidonResponse).header("Location", "/loc");
-    verify(helidonResponse).status(201);
-    verify(helidonResponse).send(body);
+    verify(helidonResponse).header(HttpHeaderNames.LOCATION, "/loc");
   }
 
   @Test
@@ -133,11 +111,157 @@ class HelidonKestrelResponseTest {
   }
 
   @Test
-  void testOtherShortcuts() {
-    kestrelResponse.badRequest(new Object());
-    verify(helidonResponse).status(400);
+  void testSendWithMediaWriterSetsContentTypeWritesAndClosesStream() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(out);
 
-    kestrelResponse.notFound(new Object());
+    kestrelResponse.send("payload", writer("application/json"));
+
+    verify(helidonResponse).header(HttpHeaderNames.CONTENT_TYPE, "application/json");
+    verify(out).close();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("payload");
+  }
+
+  @Test
+  void testSendWithNullOrBlankContentTypeSkipsHeader() throws IOException {
+    ByteArrayOutputStream nullTypeOut = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(nullTypeOut);
+    kestrelResponse.send("a", writer(null));
+    verify(nullTypeOut).close();
+    assertThat(nullTypeOut.toString(StandardCharsets.UTF_8)).isEqualTo("a");
+
+    ByteArrayOutputStream blankTypeOut = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(blankTypeOut);
+    kestrelResponse.send("b", writer("   "));
+    verify(blankTypeOut).close();
+    assertThat(blankTypeOut.toString(StandardCharsets.UTF_8)).isEqualTo("b");
+
+    verify(helidonResponse, never()).header(anyString(), anyString());
+  }
+
+  @Test
+  void testSendWithNullMediaWriterThrows() {
+    assertThatThrownBy(() -> kestrelResponse.send("payload", null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("writer");
+  }
+
+  @Test
+  void testOkWithMediaWriter() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(out);
+
+    kestrelResponse.ok("ok-body", writer("application/json"));
+
+    verify(helidonResponse).status(200);
+    verify(helidonResponse).header(HttpHeaderNames.CONTENT_TYPE, "application/json");
+    verify(out).close();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("ok-body");
+  }
+
+  @Test
+  void testCreatedWithMediaWriter() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(out);
+
+    kestrelResponse.created("created-body", writer("application/json"));
+
+    verify(helidonResponse).status(201);
+    verify(helidonResponse).header(HttpHeaderNames.CONTENT_TYPE, "application/json");
+    verify(out).close();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("created-body");
+  }
+
+  @Test
+  void testCreatedWithMediaWriterAndLocation() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(out);
+
+    kestrelResponse.created("created-body", writer("application/json"), "/items/42");
+
+    verify(helidonResponse).header(HttpHeaderNames.LOCATION, "/items/42");
+    verify(helidonResponse).status(201);
+    verify(helidonResponse).header(HttpHeaderNames.CONTENT_TYPE, "application/json");
+    verify(out).close();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("created-body");
+  }
+
+  @Test
+  void testNotFoundWithMediaWriter() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(out);
+
+    kestrelResponse.notFound("missing", writer("application/problem+json"));
+
     verify(helidonResponse).status(404);
+    verify(helidonResponse).header(HttpHeaderNames.CONTENT_TYPE, "application/problem+json");
+    verify(out).close();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("missing");
+  }
+
+  @Test
+  void testBadRequestWithMediaWriter() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(out);
+
+    kestrelResponse.badRequest("bad", writer("application/problem+json"));
+
+    verify(helidonResponse).status(400);
+    verify(helidonResponse).header(HttpHeaderNames.CONTENT_TYPE, "application/problem+json");
+    verify(out).close();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("bad");
+  }
+
+  @Test
+  void testSendWithMediaWriterPropagatesRuntimeExceptionAndClosesStream() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    when(helidonResponse.outputStream()).thenReturn(out);
+    MediaWriter<String> failingWriter = new FailingWriter();
+
+    assertThatThrownBy(() -> kestrelResponse.send("x", failingWriter))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("write failed");
+    verify(out).close();
+  }
+
+  @Test
+  void testSendWithMediaWriterWrapsCloseIoException() throws IOException {
+    ByteArrayOutputStream out = spy(new ByteArrayOutputStream());
+    doThrow(new IOException("close error")).when(out).close();
+    when(helidonResponse.outputStream()).thenReturn(out);
+
+    assertThatThrownBy(() -> kestrelResponse.send("ok", writer("application/json")))
+        .isInstanceOf(MediaMappingException.class)
+        .hasMessageContaining("Failed to write response body")
+        .hasCauseInstanceOf(IOException.class);
+  }
+
+  private static MediaWriter<String> writer(String contentType) {
+    return new StringWriter(contentType);
+  }
+
+  private record StringWriter(String contentType) implements MediaWriter<String> {
+
+    @Override
+    public void write(String value, OutputStream out) {
+      try {
+        out.write(value.getBytes(StandardCharsets.UTF_8));
+      } catch (IOException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+  }
+
+  private static final class FailingWriter implements MediaWriter<String> {
+
+    @Override
+    public String contentType() {
+      return "application/json";
+    }
+
+    @Override
+    public void write(String value, OutputStream out) {
+      throw new IllegalStateException("write failed");
+    }
   }
 }

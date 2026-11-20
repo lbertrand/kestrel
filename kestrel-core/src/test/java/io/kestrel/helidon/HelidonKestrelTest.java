@@ -1,6 +1,7 @@
 package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -39,18 +40,10 @@ class HelidonKestrelTest {
     var filters = Collections.<KestrelFilter>emptyList();
     var components = List.of(component);
     var serverFeatures = Collections.<ServerFeature>emptyList();
-    var mediaSupports = Collections.<io.kestrel.media.MediaSupport>emptyList();
 
     kestrel =
         new HelidonKestrel(
-            port,
-            host,
-            shutdownTimeout,
-            routeProviders,
-            filters,
-            components,
-            serverFeatures,
-            mediaSupports);
+            port, host, shutdownTimeout, routeProviders, filters, components, serverFeatures);
   }
 
   @Test
@@ -78,14 +71,7 @@ class HelidonKestrelTest {
 
     HelidonKestrel k =
         new HelidonKestrel(
-            port,
-            host,
-            Optional.empty(),
-            List.of(routeProvider),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of());
+            port, host, Optional.empty(), List.of(routeProvider), List.of(), List.of(), List.of());
 
     k.start();
     assertThat(k.actualPort()).isGreaterThan(0);
@@ -103,14 +89,7 @@ class HelidonKestrelTest {
 
     HelidonKestrel k =
         new HelidonKestrel(
-            port,
-            host,
-            Optional.empty(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(mockFeature),
-            List.of());
+            port, host, Optional.empty(), List.of(), List.of(), List.of(), List.of(mockFeature));
 
     k.start();
     k.stop();
@@ -123,9 +102,8 @@ class HelidonKestrelTest {
     var host = Optional.of("localhost");
     var shutdownTimeout = Optional.<Duration>empty();
     var routeProviders = List.<RouteProvider>of();
-    var filters = List.<io.kestrel.KestrelFilter>of();
+    var filters = List.<KestrelFilter>of();
     var components = List.<LifecycleComponent>of();
-    var mediaSupports = List.<io.kestrel.media.MediaSupport>of();
 
     // Use a non-Helidon ServerFeature
     ServerFeature unknownFeature = new ServerFeature() {};
@@ -133,16 +111,9 @@ class HelidonKestrelTest {
 
     HelidonKestrel k =
         new HelidonKestrel(
-            port,
-            host,
-            shutdownTimeout,
-            routeProviders,
-            filters,
-            components,
-            serverFeatures,
-            mediaSupports);
+            port, host, shutdownTimeout, routeProviders, filters, components, serverFeatures);
 
-    org.assertj.core.api.Assertions.assertThatThrownBy(k::start)
+    assertThatThrownBy(k::start)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Unknown ServerFeature type");
   }

@@ -1,15 +1,29 @@
 package io.kestrel.example;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.kestrel.Kestrel;
+import io.kestrel.KestrelRequest;
+import io.kestrel.KestrelResponse;
 import io.kestrel.RouteProvider;
+import io.kestrel.json.Json;
+import io.kestrel.media.json.JsonCodec;
+import io.kestrel.media.json.JsonTypes;
 import io.kestrel.staticfiles.StaticFiles;
 
 public class ExampleApp {
+
+  public static final JsonCodec<Product> PRODUCT_CODEC = JsonCodec.of(Product.class);
+  public static final JsonCodec<List<Product>> PRODUCT_LIST_CODEC = JsonCodec.listOf(Product.class);
+  public static final JsonCodec<Map<String, List<Product>>> CATALOG_CODEC =
+      JsonCodec.mapOf(JsonTypes.listOf(Product.class));
+  public static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
 
   // In-memory "database" for products
   private static final Map<Long, Product> PRODUCTS_DB = new ConcurrentHashMap<>();
@@ -24,20 +38,18 @@ public class ExampleApp {
   }
 
   // Simple ErrorResponse POJO for consistent API error messages
+  @Json
   public record ErrorResponse(String message) {}
 
   // Simple Product POJO
+  @Json
   public record Product(Long id, String name, double price) {}
 
   private static RouteProvider productRoutes() {
     return router -> {
       router.get("/complex", ExampleApp::handleComplex);
       router.get(
-          "/",
-          (req, res) -> {
-            res.header("Content-Type", "application/json");
-            res.ok(new java.util.ArrayList<>(PRODUCTS_DB.values()));
-          });
+          "/", (req, res) -> res.ok(new ArrayList<>(PRODUCTS_DB.values()), PRODUCT_LIST_CODEC));
       router.get("/{id}", ExampleApp::handleGetProduct);
       router.post("/", ExampleApp::handleCreateProduct);
       router.put("/{id}", ExampleApp::handleUpdateProduct);
@@ -45,87 +57,78 @@ public class ExampleApp {
     };
   }
 
-  private static void handleComplex(io.kestrel.KestrelRequest req, io.kestrel.KestrelResponse res) {
-    var electronics = new java.util.ArrayList<Product>();
+  private static void handleComplex(KestrelRequest req, KestrelResponse res) {
+    var electronics = new ArrayList<Product>();
     electronics.add(new Product(101L, "Laptop", 999.99));
     electronics.add(new Product(102L, "Mouse", 25.50));
 
-    var books = new java.util.ArrayList<Product>();
+    var books = new ArrayList<Product>();
     books.add(new Product(201L, "Kestrel Guide", 40.00));
 
-    var catalog = new java.util.HashMap<String, java.util.List<Product>>();
+    var catalog = new HashMap<String, List<Product>>();
     catalog.put("electronics", electronics);
     catalog.put("books", books);
 
-    res.header("Content-Type", "application/json");
-    res.ok(catalog);
+    res.ok(catalog, CATALOG_CODEC);
   }
 
-  private static void handleGetProduct(
-      io.kestrel.KestrelRequest req, io.kestrel.KestrelResponse res) {
+  private static void handleGetProduct(KestrelRequest req, KestrelResponse res) {
     req.pathParam("id", Long.class)
         .ifPresentOrElse(
             id ->
                 Optional.ofNullable(PRODUCTS_DB.get(id))
                     .ifPresentOrElse(
-                        product -> {
-                          res.header("Content-Type", "application/json");
-                          res.ok(product);
-                        },
-                        () -> res.notFound(new ErrorResponse("Product not found"))),
-            () -> res.badRequest(new ErrorResponse("Invalid product ID")));
+                        product -> res.ok(product, PRODUCT_CODEC),
+                        () -> res.notFound(new ErrorResponse("Product not found"), ERROR_CODEC)),
+            () -> res.badRequest(new ErrorResponse("Invalid product ID"), ERROR_CODEC));
   }
 
-  private static void handleCreateProduct(
-      io.kestrel.KestrelRequest req, io.kestrel.KestrelResponse res) {
+  private static void handleCreateProduct(KestrelRequest req, KestrelResponse res) {
     try {
-      Product productRequest = req.body(Product.class);
+      Product productRequest = req.body(PRODUCT_CODEC);
       Product newProduct =
           new Product(
               ID_GENERATOR.incrementAndGet(), productRequest.name(), productRequest.price());
       PRODUCTS_DB.put(newProduct.id(), newProduct);
-      res.header("Content-Type", "application/json");
-      res.created(newProduct);
+      res.created(newProduct, PRODUCT_CODEC);
     } catch (Exception e) {
-      res.badRequest(new ErrorResponse("Invalid product data: " + e.getMessage()));
+      res.badRequest(new ErrorResponse("Invalid product data: " + e.getMessage()), ERROR_CODEC);
     }
   }
 
-  private static void handleUpdateProduct(
-      io.kestrel.KestrelRequest req, io.kestrel.KestrelResponse res) {
+  private static void handleUpdateProduct(KestrelRequest req, KestrelResponse res) {
     req.pathParam("id", Long.class)
         .ifPresentOrElse(
             id -> {
               if (!PRODUCTS_DB.containsKey(id)) {
-                res.notFound(new ErrorResponse("Product not found"));
+                res.notFound(new ErrorResponse("Product not found"), ERROR_CODEC);
                 return;
               }
               try {
-                Product productRequest = req.body(Product.class);
+                Product productRequest = req.body(PRODUCT_CODEC);
                 Product updatedProduct =
                     new Product(id, productRequest.name(), productRequest.price());
                 PRODUCTS_DB.put(id, updatedProduct);
-                res.header("Content-Type", "application/json");
-                res.ok(updatedProduct);
+                res.ok(updatedProduct, PRODUCT_CODEC);
               } catch (Exception e) {
-                res.badRequest(new ErrorResponse("Invalid product data: " + e.getMessage()));
+                res.badRequest(
+                    new ErrorResponse("Invalid product data: " + e.getMessage()), ERROR_CODEC);
               }
             },
-            () -> res.badRequest(new ErrorResponse("Invalid product ID")));
+            () -> res.badRequest(new ErrorResponse("Invalid product ID"), ERROR_CODEC));
   }
 
-  private static void handleDeleteProduct(
-      io.kestrel.KestrelRequest req, io.kestrel.KestrelResponse res) {
+  private static void handleDeleteProduct(KestrelRequest req, KestrelResponse res) {
     req.pathParam("id", Long.class)
         .ifPresentOrElse(
             id -> {
               if (PRODUCTS_DB.remove(id) != null) {
                 res.noContent();
               } else {
-                res.notFound(new ErrorResponse("Product not found"));
+                res.notFound(new ErrorResponse("Product not found"), ERROR_CODEC);
               }
             },
-            () -> res.badRequest(new ErrorResponse("Invalid product ID")));
+            () -> res.badRequest(new ErrorResponse("Invalid product ID"), ERROR_CODEC));
   }
 
   /**

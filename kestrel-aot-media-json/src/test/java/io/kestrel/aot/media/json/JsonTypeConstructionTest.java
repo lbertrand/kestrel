@@ -46,7 +46,7 @@ class JsonTypeConstructionTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.MapController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("Types.mapOf(Integer.class)");
+        .contains("JsonTypes.mapOf(Integer.class)");
   }
 
   @Test
@@ -78,7 +78,7 @@ class JsonTypeConstructionTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.GenericController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("Types.newParameterizedType(Result.class, String.class)");
+        .contains("JsonTypes.parameterized(Result.class, String.class)");
   }
 
   @Test
@@ -105,7 +105,7 @@ class JsonTypeConstructionTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.NestedController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("Types.listOf(Types.mapOf(Types.listOf(Integer.class)))");
+        .contains("JsonTypes.listOf(JsonTypes.mapOf(JsonTypes.listOf(Integer.class)))");
   }
 
   @Test
@@ -132,6 +132,32 @@ class JsonTypeConstructionTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.SetController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("Types.setOf(String.class)");
+        .contains("JsonTypes.setOf(String.class)");
+  }
+
+  @Test
+  void shouldSupportArrays() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.ArrayController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "import io.kestrel.json.Json;",
+            "public class ArrayController {",
+            "  @Get(\"/array\") @Json",
+            "  public String[] getArray() { return new String[0]; }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.ArrayController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("JsonTypes.arrayOf(String.class)");
   }
 }

@@ -82,11 +82,11 @@ class MediaResolutionAlgorithmTest {
             .compile(mockJsonAnnotation(), controller);
 
     assertThat(compilation).succeeded();
-    // MockJson generates req.body(Type.class)
+    // MockJson generates req.body(in -> (String) null)
     assertThat(compilation)
         .generatedSourceFile("com.example.ClassLevelController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("req.body(String.class)");
+        .contains("req.body(in -> (String) null)");
   }
 
   @Test
@@ -143,7 +143,7 @@ class MediaResolutionAlgorithmTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.ParamOverrideController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("req.body(String.class)");
+        .contains("req.body(in -> (String) null)");
   }
 
   // --- Ambiguity Tests ---

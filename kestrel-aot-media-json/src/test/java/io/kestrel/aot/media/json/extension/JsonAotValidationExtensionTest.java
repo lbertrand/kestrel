@@ -50,7 +50,6 @@ class JsonAotValidationExtensionTest {
 
     assertThat(compilation).succeeded();
 
-    // Verify generation of AvajeJsonImports
     assertThat(compilation)
         .generatedSourceFile("io.kestrel.generated.AvajeJsonImports")
         .contentsAsUtf8String()
@@ -90,7 +89,7 @@ class JsonAotValidationExtensionTest {
   }
 
   @Test
-  void shouldSupportJsonOnClassLevel() {
+  void shouldSupportJsonOnClassLevelWithoutImportingController() {
     JavaFileObject controller =
         JavaFileObjects.forSourceLines(
             "com.example.ClassJsonController",
@@ -118,5 +117,52 @@ class JsonAotValidationExtensionTest {
         .generatedSourceFile("io.kestrel.generated.AvajeJsonImports")
         .contentsAsUtf8String()
         .contains("@Json.Import({com.example.MyData.class})");
+    assertThat(compilation)
+        .generatedSourceFile("io.kestrel.generated.AvajeJsonImports")
+        .contentsAsUtf8String()
+        .doesNotContain("ClassJsonController");
+  }
+
+  @Test
+  void shouldImportStandaloneJsonDtosAndNestedRecords() {
+    JavaFileObject app =
+        JavaFileObjects.forSourceLines(
+            "com.example.StandaloneApp",
+            "package com.example;",
+            "import io.kestrel.json.Json;",
+            "public class StandaloneApp {",
+            "  @Json public record NestedDto(String value) {}",
+            "}");
+
+    JavaFileObject standalone =
+        JavaFileObjects.forSourceLines(
+            "com.example.StandaloneDto",
+            "package com.example;",
+            "import io.kestrel.json.Json;",
+            "@Json",
+            "public record StandaloneDto(String id) {}");
+
+    JavaFileObject pathController =
+        JavaFileObjects.forSourceLines(
+            "com.example.EmptyPathController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Path;",
+            "import io.kestrel.json.Json;",
+            "@Path(\"/empty\") @Json",
+            "public class EmptyPathController {}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(app, standalone, pathController);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("io.kestrel.generated.AvajeJsonImports")
+        .contentsAsUtf8String()
+        .contains(
+            "@Json.Import({com.example.StandaloneApp.NestedDto.class,"
+                + " com.example.StandaloneDto.class})");
   }
 }

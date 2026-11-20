@@ -1,5 +1,6 @@
 package io.kestrel.testing;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -11,12 +12,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
-import io.kestrel.media.MediaContext;
-
-import jakarta.json.bind.Jsonb;
-import jakarta.json.bind.JsonbBuilder;
+import io.kestrel.media.MediaWriter;
 
 /** Represents a client request that is ready to be sent. */
 public class KestrelClientRequest {
@@ -24,18 +23,15 @@ public class KestrelClientRequest {
   private final HttpClient httpClient;
   private final String method;
   private final URI baseUri;
-  private final MediaContext mediaContext;
   private final Map<String, List<String>> queryParams = new LinkedHashMap<>();
   private final Map<String, String> headers = new LinkedHashMap<>();
   private HttpRequest.BodyPublisher bodyPublisher = HttpRequest.BodyPublishers.noBody();
   private String contentType;
 
-  public KestrelClientRequest(
-      HttpClient httpClient, String method, URI uri, MediaContext mediaContext) {
+  public KestrelClientRequest(HttpClient httpClient, String method, URI uri) {
     this.httpClient = httpClient;
     this.method = method;
     this.baseUri = uri;
-    this.mediaContext = mediaContext;
   }
 
   public String httpMethod() {
@@ -44,10 +40,6 @@ public class KestrelClientRequest {
 
   public URI uri() {
     return buildUri();
-  }
-
-  public MediaContext mediaContext() {
-    return mediaContext;
   }
 
   /**
@@ -86,16 +78,23 @@ public class KestrelClientRequest {
   }
 
   /**
-   * Sets the request body by serializing a Plain Old Java Object (POJO) to JSON. This method also
-   * sets the `Content-Type` header to `application/json`.
+   * Sets the request body by serializing a value using an explicit zero-reflection {@link
+   * MediaWriter}. Sets {@code Content-Type} from {@link MediaWriter#contentType()} when present.
    *
-   * @param pojo The POJO to serialize and send.
+   * @param value The body value to serialize.
+   * @param writer The writer used to serialize the body.
+   * @param <T> The body type.
    * @return This builder instance for chaining.
    */
-  public KestrelClientRequest body(Object pojo) {
-    Jsonb jsonb = JsonbBuilder.create();
-    this.bodyPublisher = HttpRequest.BodyPublishers.ofString(jsonb.toJson(pojo));
-    this.contentType = "application/json";
+  public <T> KestrelClientRequest body(T value, MediaWriter<T> writer) {
+    Objects.requireNonNull(writer, "writer must not be null");
+    var out = new ByteArrayOutputStream();
+    writer.write(value, out);
+    this.bodyPublisher = HttpRequest.BodyPublishers.ofByteArray(out.toByteArray());
+    String writerContentType = writer.contentType();
+    if (writerContentType != null && !writerContentType.isBlank()) {
+      this.contentType = writerContentType;
+    }
     return this;
   }
 
@@ -132,7 +131,7 @@ public class KestrelClientRequest {
       var request = requestBuilder.build();
 
       var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-      return new KestrelClientResponse(response, mediaContext);
+      return new KestrelClientResponse(response);
     } catch (IOException | InterruptedException e) {
       throw new KestrelClientConnectionException(
           "Error sending HTTP request: " + e.getMessage(), e);

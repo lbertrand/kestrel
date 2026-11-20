@@ -4,9 +4,10 @@ import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.AnnotationMirror;
@@ -24,8 +25,10 @@ import io.kestrel.aot.annotations.Delete;
 import io.kestrel.aot.annotations.Get;
 import io.kestrel.aot.annotations.MediaMarker;
 import io.kestrel.aot.annotations.Patch;
+import io.kestrel.aot.annotations.Path;
 import io.kestrel.aot.annotations.Post;
 import io.kestrel.aot.annotations.Put;
+import io.kestrel.json.Json;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.AnnotationSpec;
@@ -34,18 +37,18 @@ import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.TypeSpec;
 
 /**
- * Kestrel AOT extension that automatically detects POJOs used in JSON routes and bridges them to
- * the underlying Avaje generator.
+ * Kestrel AOT extension that automatically detects POJOs/records used in JSON routes or marked with
+ * {@link Json} and bridges them to Avaje JsonB compile-time code generation.
  */
 @AutoService(KestrelAotExtension.class)
 public class JsonAotValidationExtension implements KestrelAotExtension {
 
-  private ProcessingEnvironment processingEnv;
-  private final Set<String> jsonTypesToImport = new HashSet<>();
-  private boolean initialGenerated;
-
   private static final List<Class<? extends Annotation>> VERBS =
       List.of(Get.class, Post.class, Put.class, Delete.class, Patch.class);
+
+  private ProcessingEnvironment processingEnv;
+  private final Set<String> jsonTypesToImport = new TreeSet<>();
+  private boolean initialGenerated;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -61,7 +64,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
         Delete.class.getName(),
         Patch.class.getName(),
         "io.kestrel.aot.annotations.Text",
-        "io.kestrel.json.Json");
+        Json.class.getName());
   }
 
   @Override
@@ -73,6 +76,24 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
         }
       }
     }
+    for (Element element : roundEnv.getElementsAnnotatedWith(Json.class)) {
+      if (element instanceof TypeElement typeElement && !isController(typeElement)) {
+        jsonTypesToImport.add(typeElement.getQualifiedName().toString());
+      }
+    }
+  }
+
+  private boolean isController(TypeElement typeElement) {
+    if (typeElement.getAnnotation(Path.class) != null) {
+      return true;
+    }
+    return typeElement.getEnclosedElements().stream()
+        .filter(ExecutableElement.class::isInstance)
+        .anyMatch(this::hasHttpVerbAnnotation);
+  }
+
+  private boolean hasHttpVerbAnnotation(Element element) {
+    return VERBS.stream().anyMatch(verb -> element.getAnnotation(verb) != null);
   }
 
   private void processExecutable(ExecutableElement exec) {
@@ -81,7 +102,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
     // Check return type
     List<AnnotationMirror> methodAggregated =
         getPrioritizedMediaAnnotations(null, exec, controller);
-    if (isJson(exec.getReturnType(), methodAggregated)) {
+    if (isJson(methodAggregated)) {
       collectJsonTypes(exec.getReturnType());
     }
 
@@ -98,14 +119,13 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
     List<AnnotationMirror> paramAggregated =
         getPrioritizedMediaAnnotations(param, exec, controller);
 
-    if (isJson(param.asType(), paramAggregated)) {
+    if (isJson(paramAggregated)) {
       collectJsonTypes(param.asType());
     }
   }
 
   private List<AnnotationMirror> getPrioritizedMediaAnnotations(
       VariableElement param, ExecutableElement method, TypeElement controller) {
-
     // Priority: Parameter > Method > Class
     List<Element> hierarchy = new ArrayList<>();
     if (param != null) {
@@ -166,12 +186,11 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
     return rawName.startsWith("java.") || rawName.startsWith("javax.");
   }
 
-  private boolean isJson(TypeMirror type, List<AnnotationMirror> annotations) {
+  private boolean isJson(List<AnnotationMirror> annotations) {
     if (!annotations.isEmpty()) {
       return annotations.stream()
-          .anyMatch(ann -> "io.kestrel.json.Json".equals(ann.getAnnotationType().toString()));
+          .anyMatch(ann -> Json.class.getName().equals(ann.getAnnotationType().toString()));
     }
-
     return false;
   }
 
@@ -199,9 +218,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
 
   private String formatImportsList() {
     return "{"
-        + jsonTypesToImport.stream()
-            .map(type -> type + ".class")
-            .collect(java.util.stream.Collectors.joining(", "))
+        + jsonTypesToImport.stream().map(type -> type + ".class").collect(Collectors.joining(", "))
         + "}";
   }
 

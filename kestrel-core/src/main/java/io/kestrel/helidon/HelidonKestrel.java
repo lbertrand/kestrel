@@ -15,7 +15,6 @@ import io.kestrel.RouteProvider;
 import io.kestrel.Router;
 import io.kestrel.ServerFeature;
 
-import io.helidon.http.media.MediaContext;
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.WebServerConfig;
 import io.helidon.webserver.http.HttpRouting;
@@ -32,7 +31,6 @@ public final class HelidonKestrel implements Kestrel {
   private final String host;
   private int port;
   private final Duration shutdownTimeout;
-  private final MediaContext mediaContext; // Add this field
 
   /**
    * Constructs a new HelidonKestrel server instance. This is intended for internal use by the
@@ -45,7 +43,6 @@ public final class HelidonKestrel implements Kestrel {
    * @param filters The list of global filters.
    * @param components The list of user-defined lifecycle components.
    * @param serverFeatures The list of user-defined server features.
-   * @param mediaSupports The list of media supports.
    */
   public HelidonKestrel(
       Optional<Integer> port,
@@ -54,22 +51,12 @@ public final class HelidonKestrel implements Kestrel {
       List<RouteProvider> routeProviders,
       List<KestrelFilter> filters,
       List<LifecycleComponent> components,
-      List<ServerFeature> serverFeatures,
-      List<io.kestrel.media.MediaSupport> mediaSupports) {
+      List<ServerFeature> serverFeatures) {
     this.routeProviders = routeProviders;
     this.filters = filters;
     this.components = components;
     this.serverFeatures = serverFeatures;
     this.config = loadConfig();
-
-    var mediaContextBuilder = MediaContext.builder();
-    mediaContextBuilder.registerDefaults(true);
-    mediaContextBuilder.mediaSupportsDiscoverServices(true);
-
-    for (io.kestrel.media.MediaSupport support : mediaSupports) {
-      mediaContextBuilder.addMediaSupport(new HelidonMediaSupportAdapter(support));
-    }
-    this.mediaContext = mediaContextBuilder.build();
 
     // Resolve host, giving priority to the builder's value, then config, then default
     this.host =
@@ -102,11 +89,7 @@ public final class HelidonKestrel implements Kestrel {
 
     // 4. Build Helidon Server
     var serverConfigBuilder =
-        WebServerConfig.builder()
-            .port(port)
-            .host(host)
-            .routing(helidonRouterBuilder)
-            .mediaContext(this.mediaContext);
+        WebServerConfig.builder().port(port).host(host).routing(helidonRouterBuilder);
 
     // 4.1 Process ServerFeatures and add them to the Helidon WebServer.Builder
     for (ServerFeature serverFeature : serverFeatures) {
@@ -127,7 +110,7 @@ public final class HelidonKestrel implements Kestrel {
   }
 
   private void buildHelidonRouting(Router kestrelRouter, HttpRouting.Builder helidonRouterBuilder) {
-    final var adapter = new HelidonKestrelHandlerAdapter(this.config, this.mediaContext);
+    final var adapter = new HelidonKestrelHandlerAdapter(this.config);
 
     for (final var route : kestrelRouter.getRoutes()) {
       final var helidonHandler = adapter.adapt(route);

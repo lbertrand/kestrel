@@ -1,7 +1,10 @@
 package io.kestrel;
 
+import java.io.InputStream;
 import java.util.List;
 import java.util.Optional;
+
+import io.kestrel.media.MediaReader;
 
 /**
  * Represents an incoming Kestrel HTTP request.
@@ -62,19 +65,18 @@ public interface KestrelRequest {
    * <p>This provides a direct "escape hatch" for advanced use cases where framework-managed
    * buffering or parsing is not desired.
    *
-   * @return The raw {@link java.io.InputStream} of the request.
+   * @return The raw {@link InputStream} of the request.
    */
-  java.io.InputStream inputStream();
+  InputStream inputStream();
 
   /**
-   * Deserializes the request body into an object of the specified type. This typically expects the
-   * request body to be in JSON format.
+   * Deserializes the request body using an explicit zero-reflection {@link MediaReader}.
    *
-   * @param type The class of the object to create.
-   * @param <T> The type of the object.
-   * @return An instance of the specified type.
+   * @param reader The reader used to deserialize the request body stream.
+   * @param <T> The target type.
+   * @return The deserialized instance.
    */
-  <T> T body(Class<T> type);
+  <T> T body(MediaReader<T> reader);
 
   /**
    * Gets the raw request body as a String.

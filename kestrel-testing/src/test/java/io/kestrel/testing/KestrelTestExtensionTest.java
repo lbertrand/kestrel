@@ -11,14 +11,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Parameter;
 import java.util.Optional;
 import java.util.ServiceLoader;
 
 import io.kestrel.Kestrel;
-import io.kestrel.media.MediaContext;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
@@ -38,8 +37,6 @@ class KestrelTestExtensionTest {
 
   @Mock private KestrelAppProvider appProvider;
 
-  @Mock private MediaContext mediaContext;
-
   @BeforeEach
   void setUp() {
     MockitoAnnotations.openMocks(this);
@@ -51,15 +48,11 @@ class KestrelTestExtensionTest {
     when(kestrel.actualPort()).thenReturn(8080);
   }
 
-  @Disabled // Disabling this test as requested
   @Test
   void beforeAll_shouldStartKestrelAndProvideClient() throws Exception {
-    try (MockedStatic<ServiceLoader> mockedServiceLoader = mockStatic(ServiceLoader.class);
-        MockedStatic<MediaContext> mockedMediaContext = mockStatic(MediaContext.class)) {
+    try (MockedStatic<ServiceLoader> mockedServiceLoader = mockStatic(ServiceLoader.class)) {
       ServiceLoader<KestrelAppProvider> mockAppProviderLoader = mock(ServiceLoader.class);
-
       when(mockAppProviderLoader.findFirst()).thenReturn(Optional.of(appProvider));
-      mockedMediaContext.when(MediaContext::create).thenReturn(mediaContext);
 
       mockedServiceLoader
           .when(() -> ServiceLoader.load(KestrelAppProvider.class))
@@ -181,10 +174,7 @@ class KestrelTestExtensionTest {
   }
 
   private static final class PrivateProvider implements KestrelAppProvider {
-    private PrivateProvider() {} // Private constructor makes instantiation fail via
-
-    // getConstructor().newInstance() if not handled, but usually it's just
-    // about access.
+    private PrivateProvider() {}
 
     @Override
     public Kestrel createApp() {
@@ -207,7 +197,7 @@ class KestrelTestExtensionTest {
     when(parameterContext.getParameter())
         .thenAnswer(
             invocation -> {
-              java.lang.reflect.Parameter param = mock(java.lang.reflect.Parameter.class);
+              Parameter param = mock(Parameter.class);
               doReturn(KestrelClient.class).when(param).getType();
               return param;
             });
@@ -221,7 +211,7 @@ class KestrelTestExtensionTest {
     when(parameterContext.getParameter())
         .thenAnswer(
             invocation -> {
-              java.lang.reflect.Parameter param = mock(java.lang.reflect.Parameter.class);
+              Parameter param = mock(Parameter.class);
               doReturn(String.class).when(param).getType();
               return param;
             });

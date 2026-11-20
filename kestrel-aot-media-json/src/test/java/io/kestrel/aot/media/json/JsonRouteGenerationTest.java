@@ -48,16 +48,23 @@ class JsonRouteGenerationTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.JsonController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("private static final JsonType<List<String>> LIST_STRING_ADAPTER");
+        .contains(
+            "private static final MediaCodec<List<String>> LIST_STRING_ADAPTER ="
+                + " JsonCodec.of(JsonTypes.listOf(String.class))");
 
     assertThat(compilation)
         .generatedSourceFile("com.example.JsonController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("LIST_STRING_ADAPTER.fromJson(req.inputStream())");
+        .contains("req.body(LIST_STRING_ADAPTER)");
 
     assertThat(compilation)
         .generatedSourceFile("com.example.JsonController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("LIST_STRING_ADAPTER.toJson(controller.create(input), res.outputStream())");
+        .contains("res.send(controller.create(input), LIST_STRING_ADAPTER)");
+
+    assertThat(compilation)
+        .generatedSourceFile("com.example.JsonController_RouteProvider")
+        .contentsAsUtf8String()
+        .doesNotContain("io.avaje");
   }
 }

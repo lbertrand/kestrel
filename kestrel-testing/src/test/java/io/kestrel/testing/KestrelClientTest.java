@@ -2,29 +2,32 @@ package io.kestrel.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.any;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 
-import io.kestrel.media.MediaContext;
+import io.kestrel.media.MediaWriter;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class KestrelClientTest {
 
   private KestrelClient kestrelClient;
-  private MediaContext mediaContext;
 
   @BeforeEach
   void setUp() {
-    mediaContext = mock(MediaContext.class);
-    kestrelClient = new KestrelClient(8080, mediaContext);
+    kestrelClient = new KestrelClient(8080);
   }
 
   @Test
@@ -43,8 +46,7 @@ class KestrelClientTest {
   @Test
   void testQueryParamsWithExistingQuery() {
     var request =
-        new KestrelClientRequest(
-                mock(HttpClient.class), "GET", URI.create("http://host/path?a=b"), mediaContext)
+        new KestrelClientRequest(mock(HttpClient.class), "GET", URI.create("http://host/path?a=b"))
             .queryParam("c", "d");
 
     assertThat(request.uri().toString()).isEqualTo("http://host/path?a=b&c=d");
@@ -54,7 +56,6 @@ class KestrelClientTest {
   void testHeadersAndContentType() {
     var request = kestrelClient.post("/data").header("X-Custom", "value").contentType("text/plain");
 
-    // Can't easily verify internal state without reflection, but we test exchange below.
     assertThat(request.uri()).isNotNull();
   }
 
@@ -65,39 +66,68 @@ class KestrelClientTest {
   }
 
   @Test
-  void testBodyObject() {
-    var request = kestrelClient.post("/data").body(new MyDto("test"));
-    assertThat(request).isNotNull();
+  void testBodyWithMediaWriterSetsContentTypeWhenNonBlank() throws Exception {
+    HttpClient mockClient = mock(HttpClient.class);
+    when(mockClient.send(any(), any())).thenReturn(mock(HttpResponse.class));
+
+    var request =
+        new KestrelClientRequest(mockClient, "POST", URI.create("http://host/data"))
+            .body(new MyDto("test"), new MyDtoWriter("application/json"));
+
+    request.exchange();
+
+    ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+    verify(mockClient).send(captor.capture(), any());
+    assertThat(captor.getValue().headers().firstValue("Content-Type")).hasValue("application/json");
   }
 
-  public static record MyDto(String name) {}
+  @Test
+  void testBodyWithMediaWriterSkipsBlankOrNullContentType() throws Exception {
+    HttpClient mockClient = mock(HttpClient.class);
+    when(mockClient.send(any(), any())).thenReturn(mock(HttpResponse.class));
+
+    new KestrelClientRequest(mockClient, "POST", URI.create("http://host/null"))
+        .body(new MyDto("a"), new MyDtoWriter(null))
+        .exchange();
+
+    new KestrelClientRequest(mockClient, "POST", URI.create("http://host/blank"))
+        .body(new MyDto("b"), new MyDtoWriter("  "))
+        .exchange();
+
+    ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
+    verify(mockClient, org.mockito.Mockito.times(2)).send(captor.capture(), any());
+    for (HttpRequest sent : captor.getAllValues()) {
+      assertThat(sent.headers().firstValue("Content-Type")).isEmpty();
+    }
+  }
+
+  @Test
+  void testBodyWithNullMediaWriterThrows() {
+    assertThatThrownBy(() -> kestrelClient.post("/data").body(new MyDto("x"), null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("writer");
+  }
 
   @Test
   void testExchange() throws Exception {
-
     HttpClient mockClient = mock(HttpClient.class);
-
     HttpResponse mockRes = mock(HttpResponse.class);
-
     when(mockClient.send(any(), any())).thenReturn(mockRes);
 
-    var request =
-        new KestrelClientRequest(mockClient, "GET", URI.create("http://host"), mediaContext);
+    var request = new KestrelClientRequest(mockClient, "GET", URI.create("http://host"));
 
     var response = request.exchange();
 
     assertThat(response).isNotNull();
-
     verify(mockClient).send(any(), any());
   }
 
   @Test
   void testExchangeFailure() throws Exception {
     HttpClient mockClient = mock(HttpClient.class);
-    when(mockClient.send(any(), any())).thenThrow(new java.io.IOException("boom"));
+    when(mockClient.send(any(), any())).thenThrow(new IOException("boom"));
 
-    var request =
-        new KestrelClientRequest(mockClient, "GET", URI.create("http://host"), mediaContext);
+    var request = new KestrelClientRequest(mockClient, "GET", URI.create("http://host"));
 
     assertThatThrownBy(request::exchange)
         .isInstanceOf(KestrelClientConnectionException.class)
@@ -105,47 +135,27 @@ class KestrelClientTest {
   }
 
   @Test
-  void testGet() {
-    var request = kestrelClient.get("/path");
-    assertThat(request).isNotNull();
-    assertThat(request.httpMethod()).isEqualTo("GET");
-    assertThat(request.uri()).isEqualTo(URI.create("http://localhost:8080/path"));
-    assertThat(request.mediaContext()).isEqualTo(mediaContext);
+  void testHttpMethodFactories() {
+    assertThat(kestrelClient.get("/path").httpMethod()).isEqualTo("GET");
+    assertThat(kestrelClient.post("/path").httpMethod()).isEqualTo("POST");
+    assertThat(kestrelClient.put("/path").httpMethod()).isEqualTo("PUT");
+    assertThat(kestrelClient.delete("/path").httpMethod()).isEqualTo("DELETE");
+    assertThat(kestrelClient.patch("/path").httpMethod()).isEqualTo("PATCH");
+    assertThat(kestrelClient.get("/path").uri())
+        .isEqualTo(URI.create("http://localhost:8080/path"));
   }
 
-  @Test
-  void testPost() {
-    var request = kestrelClient.post("/path");
-    assertThat(request).isNotNull();
-    assertThat(request.httpMethod()).isEqualTo("POST");
-    assertThat(request.uri()).isEqualTo(URI.create("http://localhost:8080/path"));
-    assertThat(request.mediaContext()).isEqualTo(mediaContext);
-  }
+  public record MyDto(String name) {}
 
-  @Test
-  void testPut() {
-    var request = kestrelClient.put("/path");
-    assertThat(request).isNotNull();
-    assertThat(request.httpMethod()).isEqualTo("PUT");
-    assertThat(request.uri()).isEqualTo(URI.create("http://localhost:8080/path"));
-    assertThat(request.mediaContext()).isEqualTo(mediaContext);
-  }
+  private record MyDtoWriter(String contentType) implements MediaWriter<MyDto> {
 
-  @Test
-  void testDelete() {
-    var request = kestrelClient.delete("/path");
-    assertThat(request).isNotNull();
-    assertThat(request.httpMethod()).isEqualTo("DELETE");
-    assertThat(request.uri()).isEqualTo(URI.create("http://localhost:8080/path"));
-    assertThat(request.mediaContext()).isEqualTo(mediaContext);
-  }
-
-  @Test
-  void testPatch() {
-    var request = kestrelClient.patch("/path");
-    assertThat(request).isNotNull();
-    assertThat(request.httpMethod()).isEqualTo("PATCH");
-    assertThat(request.uri()).isEqualTo(URI.create("http://localhost:8080/path"));
-    assertThat(request.mediaContext()).isEqualTo(mediaContext);
+    @Override
+    public void write(MyDto value, OutputStream out) {
+      try {
+        out.write(("{\"name\":\"" + value.name() + "\"}").getBytes(StandardCharsets.UTF_8));
+      } catch (IOException e) {
+        throw new IllegalStateException(e);
+      }
+    }
   }
 }

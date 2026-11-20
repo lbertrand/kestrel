@@ -17,17 +17,8 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.avaje</groupId>
-            <artifactId>avaje-jsonb</artifactId>
-        </dependency>
-
-        <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-core-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-media-json</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
@@ -36,6 +27,15 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-media-json</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-media-json</artifactId>
+            <scope>provided</scope>
         </dependency>
 
         <dependency>
