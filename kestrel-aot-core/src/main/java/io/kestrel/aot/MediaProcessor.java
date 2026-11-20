@@ -50,6 +50,20 @@ class MediaProcessor {
     return context;
   }
 
+  void collectReturnMediaTypes(
+      TypeSpec.Builder typeBuilder,
+      MediaContext context,
+      TypeElement owner,
+      List<ExecutableElement> methods) {
+    for (var method : methods) {
+      TypeMirror returnType = method.getReturnType();
+      if (returnType.getKind() != TypeKind.VOID && !hasKestrelResponseParam(method)) {
+        TypeMirror actual = unwrapOptional(returnType);
+        registerMediaType(typeBuilder, context, actual, null, method, owner);
+      }
+    }
+  }
+
   private void registerMediaType(
       TypeSpec.Builder typeBuilder,
       MediaContext context,

@@ -2,7 +2,10 @@ package io.kestrel;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -18,6 +21,9 @@ public abstract class KestrelBuilder {
   protected final List<KestrelFilter> filters = new ArrayList<>();
   protected final List<LifecycleComponent> components = new ArrayList<>();
   protected final List<ServerFeature> serverFeatures = new ArrayList<>();
+  protected final List<ExceptionMapper> exceptionMappers = new ArrayList<>();
+  protected final Map<Class<? extends Throwable>, ExceptionHandler<? extends Throwable>>
+      exceptionHandlers = new LinkedHashMap<>();
 
   /**
    * Adds a global filter to the server. Global filters are applied to all routes.
@@ -99,6 +105,37 @@ public abstract class KestrelBuilder {
    */
   public KestrelBuilder feature(ServerFeature feature) {
     this.serverFeatures.add(feature);
+    return this;
+  }
+
+  /**
+   * Registers a typed handler for exceptions matching {@code exceptionType} (including subtypes).
+   *
+   * <p>More specific subtypes automatically take precedence over superclasses regardless of
+   * registration order.
+   *
+   * @param exceptionType The exception class to handle.
+   * @param handler The handler invoked when a matching exception is thrown.
+   * @param <E> The exception type.
+   * @return This builder instance for chaining.
+   */
+  public <E extends Throwable> KestrelBuilder exception(
+      Class<E> exceptionType, ExceptionHandler<E> handler) {
+    Objects.requireNonNull(exceptionType, "exceptionType must not be null");
+    Objects.requireNonNull(handler, "handler must not be null");
+    this.exceptionHandlers.put(exceptionType, handler);
+    return this;
+  }
+
+  /**
+   * Registers a general-purpose {@link ExceptionMapper} (such as an AOT-generated mapper).
+   *
+   * @param mapper The exception mapper to add.
+   * @return This builder instance for chaining.
+   */
+  public KestrelBuilder exceptionMapper(ExceptionMapper mapper) {
+    Objects.requireNonNull(mapper, "mapper must not be null");
+    this.exceptionMappers.add(mapper);
     return this;
   }
 

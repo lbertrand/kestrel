@@ -314,4 +314,15 @@ class ExampleAppTest {
         .expectBody(ExampleApp.ERROR_CODEC)
         .satisfies(error -> assertThat(error.message()).isEqualTo("Product not found"));
   }
+
+  @Test
+  void getProductErrorMappedGlobally(KestrelClient client) {
+    client
+        .get("/products/error/999")
+        .exchange()
+        .expectStatus(404)
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(ExampleApp.ERROR_CODEC)
+        .satisfies(error -> assertThat(error.message()).isEqualTo("Product 999 not found"));
+  }
 }

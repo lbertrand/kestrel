@@ -45,9 +45,16 @@ public class ExampleApp {
   @Json
   public record Product(Long id, String name, double price) {}
 
+  public static final class ProductNotFoundException extends RuntimeException {
+    public ProductNotFoundException(long id) {
+      super("Product " + id + " not found");
+    }
+  }
+
   private static RouteProvider productRoutes() {
     return router -> {
       router.get("/complex", ExampleApp::handleComplex);
+      router.get("/error/{id}", ExampleApp::handleProductError);
       router.get(
           "/", (req, res) -> res.ok(new ArrayList<>(PRODUCTS_DB.values()), PRODUCT_LIST_CODEC));
       router.get("/{id}", ExampleApp::handleGetProduct);
@@ -55,6 +62,11 @@ public class ExampleApp {
       router.put("/{id}", ExampleApp::handleUpdateProduct);
       router.delete("/{id}", ExampleApp::handleDeleteProduct);
     };
+  }
+
+  private static void handleProductError(KestrelRequest req, KestrelResponse res) {
+    long id = req.pathParam("id", Long.class).orElseThrow();
+    throw new ProductNotFoundException(id);
   }
 
   private static void handleComplex(KestrelRequest req, KestrelResponse res) {
@@ -174,6 +186,9 @@ public class ExampleApp {
     return Kestrel.create()
         .port(8080)
         .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
+        .exception(
+            ProductNotFoundException.class,
+            (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
         .routes(
             r -> {
               // Group all the "hello" routes under a "/hello" prefix

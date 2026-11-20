@@ -1,87 +1,124 @@
-# Feature: Developer Ergonomics (Part 2) - Exceptions & Declarative AOT
+# Feature: Developer Ergonomics (Part 2) - Global Exceptions, Return Handlers & Declarative AOT
 
 ## Vision
-Once the foundation is solid, Kestrel must eliminate boilerplate in error handling and make AOT mode truly declarative. This phase simplifies the common "90% use cases" while strictly adhering to the Direct Invocation Rule.
+Once the zero-reflection `MediaCodec<T>` foundation is in place, Kestrel eliminates boilerplate in error handling, response construction, and AOT bootstrap while preserving **Rule 1 (No Runtime Reflection)**, **Rule 2 (Facade Integrity)**, **Rule 6 (Triple-Module Symmetry)**, and **Rule 7 (Direct Invocation Rule)**. Every AOT convenience compiles down cleanly to explicit programmatic calls.
 
 ## Technical Rationale
-Modern web frameworks should minimize low-level plumbing. Global exception mapping removes `try-catch` boilerplate from handlers, and "Return Style" handlers allow developers to write pure business logic. For AOT, these mappings must be resolved at build-time to avoid the performance penalty of runtime registries.
+Modern web frameworks minimize repetitive plumbing—`try-catch` blocks around handlers, verbose `res.ok(...)` mutations, and manual wiring of generated providers. In Kestrel:
+*   **Zero Runtime Lookup Maps**: Programmatic exception mappers pre-sort types by inheritance depth without reflection, while AOT global `@ExceptionHandler` methods compile into a single Java 25 pattern-matching `switch (throwable)` with compiler-enforced dominance ordering.
+*   **Explicit Codec Safety**: Return-style programmatic handlers avoid `MediaContext` and runtime reflection via an explicit-codec 3-argument `Router` overload and a `Response<T>` wrapper, while AOT unwraps `Response<T>` at compile time against the method's `@Json` / `@Text` media generator.
+*   **Decoupled Composable Features**: Feature annotations (starting with `@StaticFiles`) live in their own `-api` modules alongside `@Kestrel` rather than adding cross-module attributes to `@Kestrel`.
+
+---
 
 ## Specification
 
-### 1. Global Exception Mapping
-Allows mapping specific Java exceptions to HTTP status codes and bodies.
-```java
-Kestrel.create()
-    .exception(ProductNotFoundException.class, (ex, res) -> {
-        res.notFound(new ErrorResponse(ex.getMessage()));
-    });
-```
-> **Strict AOT Rule**: The generator must wrap the controller call in a `try-catch` block that **directly invokes** the mapper, bypassing runtime lookup maps.
+### 1. Global Exception Mapping (Workstream 1)
 
-### 2. "Return Style" Handlers & Flexible Responses
-Support for a more functional interface that returns objects directly.
-```java
-// Simple Return
-router.get("/products/{id}", (req) -> {
-    return service.findById(req.pathParam("id")); // Automatically wrapped in 200 OK
-});
+#### Programmatic API (`kestrel-core`)
+*   **`ExceptionHandler<E extends Throwable>`**: Functional interface `(E exception, KestrelRequest request, KestrelResponse response) -> void` (accepting `KestrelRequest` prepares for Phase 7 RFC 9457 `instance` URIs).
+*   **`ExceptionMapper`**: Low-level functional interface `boolean handle(Throwable throwable, KestrelRequest request, KestrelResponse response)`.
+*   **Builder registration**:
+    ```java
+    Kestrel.create()
+        .exception(ProductNotFoundException.class, (ex, req, res) ->
+            res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
+        .exceptionMapper(customMapper);
+    ```
+*   **Runtime semantics**: `HelidonKestrelHandlerAdapter` wraps `FilterChainImpl.next()` (covering both filters and route handlers) with a `CompositeExceptionMapper`. Custom `ExceptionMapper`s execute first in registration order, followed by typed `ExceptionHandler`s sorted by descending class hierarchy depth (subclasses before superclasses, zero reflection). Unhandled `Exception`/`Error` values propagate unmodified.
 
-// Flexible Response Wrapper (Status, Headers + Body)
-router.post("/products", (req) -> {
-    var product = service.create(req.body(Product.class));
-    return Response.status(202)
-                   .header("X-Job-ID", "123")
-                   .body(product); // AOT generator handles unwrapping and serialization
-});
-```
-
-### 3. Declarative Server Features (AOT)
-Enable feature configuration directly on the application entry point via annotations.
-```java
-@Kestrel(
-    staticFiles = @StaticFiles(path = "/static", mapping = "/"),
-    cors = @Cors(allowedOrigins = "*")
-)
-public class MyApp {}
-```
-
-### 4. Testing Ergonomics
-Simplify AOT test setup with a meta-annotation.
-```java
-@KestrelAotTest // Meta-annotation for @KestrelTest(AotAppProvider.class)
-class MyAppTest { ... }
-```
-
-### 5. Programmatic "Safe" Shortcuts
-Reduce verbosity for programmatic users while maintaining zero-reflection safety and Facade Integrity.
-```java
-// Before: ADAPTER.toJson(obj, res.outputStream());
-// After (via Kestrel's MediaWriter<T> / MediaCodec<T> facade, Phase 14):
-res.ok(obj, MY_OBJECT_CODEC);
-```
-> **Strict Parity Rule**: All AOT features—global exception mappers, return-style handlers, and declarative `@Kestrel` configuration—must compile down to calls against these exact public programmatic APIs, with zero runtime magic or hidden reflection.
-
-### 6. Unified AOT Startup
-Abstract away the generated `_AotApplication` suffix.
-```java
-public class MyApp {
-    public static void main(String[] args) {
-        // Automatically finds and starts MyApp_AotApplication
-        Kestrel.run(MyApp.class, args);
+#### AOT Annotation (`kestrel-aot-core-api` + `kestrel-aot-core` + `kestrel-aot-media-json`)
+*   **Global `@ExceptionHandler(status = 500)`** marks `public` methods taking **exactly one** `Throwable` subclass parameter plus optional `KestrelRequest` and/or `KestrelResponse` parameters.
+*   Supports `void` (manual `KestrelResponse` or status-only / `204` no-content) and non-`void` return types using `@Json`, `@Text`, primitives, and `String` (plus `Response<T>` once Workstream 2 lands).
+*   **Direct Java 25 Code Generation**: `ExceptionHandlerAotExtension` emits one `io.kestrel.generated.KestrelGeneratedExceptionMapper implements ExceptionMapper` registered via `META-INF/services/io.kestrel.ExceptionMapper` using a Java 25 pattern-matching `switch`:
+    ```java
+    @Override
+    public boolean handle(Throwable throwable, KestrelRequest req, KestrelResponse res) {
+      switch (throwable) {
+        case ProductNotFoundException ex -> {
+          res.status(404);
+          res.send(handler0.handleProductNotFound(ex), ERROR_RESPONSE_ADAPTER);
+          return true;
+        }
+        default -> {
+          return false;
+        }
+      }
     }
-}
-```
+    ```
+    Handlers are sorted by descending superclass depth so compile-time dominance checks pass cleanly.
 
-### 7. Consistent String Support
-Ensure `req.body()` (`String`) works consistently in both Programmatic and AOT (via `PlainMediaGenerator`, including primitive parsing like `Integer.parseInt(req.body())`) modes with zero reflection and without relying on dynamic media registries.
+*(Controller-scoped `@ExceptionHandler` overrides are deferred to Phase 15: `docs/features/15_CORS_AND_SCOPED_EXCEPTIONS.md`.)*
+
+---
+
+### 2. Return-Style Handlers & `Response<T>` (Workstream 2)
+*   **`Response<T>` (`kestrel-core`)**: Immutable value object holding `int status`, response headers, optional `T body`, and optional `MediaWriter<T>` (e.g., `Response.ok(body, codec)`, `Response.ok("text")`, `Response.noContent()`, `Response.status(202).header("X-Job-ID", "123").body(product, PRODUCT_CODEC)`).
+*   **Programmatic `Router`**:
+    *   Explicit-codec return handlers (`3-arg` overloads avoiding lambda ambiguity):
+        ```java
+        router.get("/products/{id}", PRODUCT_CODEC, req ->
+            service.findById(req.pathParam("id").orElseThrow()));
+        ```
+    *   `Response`-returning handlers (`1-arg` `ResponseHandler` overloads):
+        ```java
+        router.post("/products", req -> {
+            var product = service.create(req.body(CREATE_CODEC));
+            return Response.status(202)
+                .header("X-Job-ID", "123")
+                .body(product, PRODUCT_CODEC);
+        });
+        ```
+*   **AOT (`RouteAnnotationExtension`)**: Unwraps `Response<T>` return types at compile time alongside `@Json` / `@Text` and emits status, headers, and `res.send(body, CODEC)`.
+
+---
+
+### 3. Composable Declarative Features & Direct AOT Bootstrap (Workstream 3)
+*   **`KestrelApplication` SPI & Zero-Reflection `Kestrel.run()`**:
+    *   Introduce `io.kestrel.KestrelApplication` (`Kestrel createApp()`).
+    *   `CoreAotExtension` generates `<App>_AotApplication implements KestrelApplication` registered in `META-INF/services/io.kestrel.KestrelApplication` with `main(String[] args)` calling `createApp().start()`.
+    *   `Kestrel.run()` / `Kestrel.run(String[] args)` loads `KestrelApplication` via `ServiceLoader` and calls `createApp().start()`—eliminating reflective `Class.forName(appClass.getName() + "_AotApplication")` lookups.
+*   **Direct-Call `createApp()` Generation (Rule 7)**:
+    *   Extend `KestrelAotExtension` so route, exception, and feature extensions contribute direct builder statements (`builder.routes(new ...())`, `builder.exceptionMapper(new ...())`, `builder.feature(...)`) into `<App>_AotApplication.createApp()`.
+*   **Declarative `@StaticFiles`**:
+    *   Populate `kestrel-aot-features-static-files-api` (`@Repeatable @StaticFiles(location = ..., context = ...)`) and `kestrel-aot-features-static-files` (`StaticFilesAotExtension`), keeping `kestrel-aot-core-api` completely decoupled from individual features:
+        ```java
+        @Kestrel
+        @StaticFiles(location = "static", context = "/")
+        @StaticFiles(location = "static", context = "/assets")
+        public class ExampleAotApp {
+          public static void main(String[] args) {
+            Kestrel.run(args);
+          }
+        }
+        ```
+
+*(Declarative `@Cors` / `kestrel-features-cors` is deferred to Phase 15: `docs/features/15_CORS_AND_SCOPED_EXCEPTIONS.md`.)*
+
+---
+
+### 4. Testing Ergonomics (Workstream 4)
+*   **Meta-annotation support (`kestrel-testing`)**: Fix `KestrelTestExtension` to resolve `@KestrelTest` using JUnit Platform's `AnnotationSupport.findAnnotation(...)` instead of direct `getAnnotation(...)`.
+*   **`@KestrelAotTest` (`kestrel-aot-testing`)**: Add meta-annotation for `@KestrelTest(provider = AotAppProvider.class)` and update `AotAppProvider` to delegate to generated `KestrelApplication` via `ServiceLoader` when available (falling back to `RouteProvider` and `ExceptionMapper` services).
+
+---
+
+### 5. Already Completed in Phase 14
+*   **Programmatic `MediaWriter<T>` shortcuts**: `send`, `ok`, `created`, `badRequest`, and `notFound` overloads on `KestrelResponse`.
+*   **Native `String` & Primitive Bodies**: `req.body()` (`String`) and AOT primitive parsing via `PlainMediaGenerator`.
+
+---
 
 ## Implementation Plan
-1.  **Exception SPI**: Create `ExceptionMapper` registry in `KestrelBuilder`.
-2.  **Global Handler**: Implement a handler wrapper in the Helidon adapter that catches `Throwable` and delegates to the mapper.
-3.  **Result Interface**: Introduce `ResultHandler<T>` and `Response<T>` wrapper. Update `Router` to accept these functional interfaces.
-4.  **AOT Metadata**: Update the `@Kestrel` marker to support declarative feature configuration.
-5.  **Direct-Call Generation**: Refactor `RouteAnnotationExtension` to generate direct exception handling and result wrapping logic.
-6.  **Testing Enhancements**: Add `@KestrelAotTest` annotation to `kestrel-aot-testing`.
-7.  **Core Enhancements**: 
-    *   *(Done in Phase 14)* `MediaReader<T>` / `MediaWriter<T>` / `MediaCodec<T>` overloads on `KestrelRequest` and `KestrelResponse`.
-    *   Implement `Kestrel.run(Class<?> appClass)`.
+
+1.  **Workstream 1 — Global Exception Mapping**:
+    *   Add `ExceptionHandler<E>`, `ExceptionMapper`, `KestrelBuilder.exception` / `exceptionMapper`, `CompositeExceptionMapper`, and `HelidonKestrelHandlerAdapter` catch-and-map logic in `kestrel-core`.
+    *   Add `@ExceptionHandler` in `kestrel-aot-core-api`, `ExceptionHandlerAotExtension` (Java 25 `switch` mapper + `META-INF/services/io.kestrel.ExceptionMapper`) in `kestrel-aot-core`, `@Json` exception return collection in `JsonAotValidationExtension`, and `AotAppProvider` wiring in `kestrel-aot-testing`.
+    *   Add unit, compile-testing, and integration tests across `kestrel-core`, `kestrel-aot-core`, `kestrel-aot-media-json`, `kestrel-aot-testing`, `kestrel-example`, and `kestrel-aot-example`.
+2.  **Workstream 2 — Return-Style Handlers & `Response<T>`**:
+    *   Implement `Response<T>`, `ResultHandler<T>`, `ResponseHandler`, `Router` overloads, and `HelidonKestrelHandlerAdapter` dispatch in `kestrel-core`, plus `Response<T>` compile-time unwrapping in `RouteAnnotationExtension`.
+3.  **Workstream 3 — Composable Declarative Features & Direct AOT Bootstrap**:
+    *   Implement `KestrelApplication` and `Kestrel.run()` / `Kestrel.run(args)` in `kestrel-core`.
+    *   Refactor `CoreAotExtension` / `KestrelAotExtension` for direct `createApp()` builder generation and implement `@StaticFiles` in `kestrel-aot-features-static-files-api` and `kestrel-aot-features-static-files`.
+4.  **Workstream 4 — Testing Ergonomics**:
+    *   Update `KestrelTestExtension` to `AnnotationSupport.findAnnotation(...)`, add `@KestrelAotTest` in `kestrel-aot-testing`, and update `AotAppProvider` and `ExampleAotAppTest`.

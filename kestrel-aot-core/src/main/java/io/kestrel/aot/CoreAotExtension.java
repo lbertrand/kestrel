@@ -105,6 +105,7 @@ public class CoreAotExtension implements KestrelAotExtension {
     // Decoupled ClassNames to ensure generation works even if types aren't on processor path
     var kestrel = ClassName.get("io.kestrel", "Kestrel");
     var routeProvider = ClassName.get("io.kestrel", "RouteProvider");
+    var exceptionMapper = ClassName.get("io.kestrel", "ExceptionMapper");
     var serviceLoader = ClassName.get("java.util", "ServiceLoader");
 
     var mainMethod =
@@ -115,6 +116,10 @@ public class CoreAotExtension implements KestrelAotExtension {
             .beginControlFlow(
                 "for (var provider : $T.load($T.class))", serviceLoader, routeProvider)
             .addStatement("builder.routes(provider)")
+            .endControlFlow()
+            .beginControlFlow(
+                "for (var mapper : $T.load($T.class))", serviceLoader, exceptionMapper)
+            .addStatement("builder.exceptionMapper(mapper)")
             .endControlFlow()
             .addStatement("builder.build().start()")
             .build();

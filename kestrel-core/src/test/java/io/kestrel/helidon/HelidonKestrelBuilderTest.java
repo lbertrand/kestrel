@@ -1,11 +1,13 @@
 package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import java.time.Duration;
 
+import io.kestrel.ExceptionMapper;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelFilter;
 import io.kestrel.LifecycleComponent;
@@ -88,5 +90,24 @@ class HelidonKestrelBuilderTest {
 
     Kestrel kestrel = builder.start();
     verify(kestrel).start();
+  }
+
+  @Test
+  void testExceptionRegistrationAndNullValidation() {
+    var builder = new HelidonKestrelBuilder();
+    ExceptionMapper mapper = (t, req, res) -> false;
+
+    builder
+        .exception(IllegalStateException.class, (ex, req, res) -> res.status(409))
+        .exceptionMapper(mapper);
+
+    assertThat(builder.build()).isInstanceOf(HelidonKestrel.class);
+
+    assertThatThrownBy(() -> builder.exception(null, (ex, req, res) -> {}))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> builder.exception(IllegalStateException.class, null))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> builder.exceptionMapper(null))
+        .isInstanceOf(NullPointerException.class);
   }
 }

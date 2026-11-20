@@ -1,9 +1,11 @@
 package io.kestrel.helidon;
 
 import java.util.List;
+import java.util.Objects;
 
 import io.kestrel.Config;
 import io.kestrel.ConfigRequestHandler;
+import io.kestrel.ExceptionMapper;
 import io.kestrel.FilterChain;
 import io.kestrel.KestrelFilter;
 import io.kestrel.KestrelRequest;
@@ -19,9 +21,16 @@ import io.kestrel.Router;
 class HelidonKestrelHandlerAdapter {
 
   private final Config config;
+  private final ExceptionMapper exceptionMapper;
 
   HelidonKestrelHandlerAdapter(Config config) {
+    this(config, (throwable, request, response) -> false);
+  }
+
+  HelidonKestrelHandlerAdapter(Config config, ExceptionMapper exceptionMapper) {
     this.config = config;
+    this.exceptionMapper =
+        Objects.requireNonNull(exceptionMapper, "exceptionMapper must not be null");
   }
 
   /**
@@ -35,9 +44,25 @@ class HelidonKestrelHandlerAdapter {
       var kestrelReq = new HelidonKestrelRequest(helidonReq);
       var kestrelRes = new HelidonKestrelResponse(helidonRes);
 
-      new FilterChainImpl(route.filters(), route.handler(), kestrelReq, kestrelRes, this.config)
-          .next();
+      try {
+        new FilterChainImpl(route.filters(), route.handler(), kestrelReq, kestrelRes, this.config)
+            .next();
+      } catch (Throwable ex) {
+        if (!this.exceptionMapper.handle(ex, kestrelReq, kestrelRes)) {
+          rethrowUnhandled(ex);
+        }
+      }
     };
+  }
+
+  private static void rethrowUnhandled(Throwable ex) throws Exception {
+    if (ex instanceof Exception e) {
+      throw e;
+    }
+    if (ex instanceof Error err) {
+      throw err;
+    }
+    throw new RuntimeException(ex);
   }
 
   private static class FilterChainImpl implements FilterChain {

@@ -54,6 +54,12 @@ public class ApiRoutes {
     return Optional.ofNullable(PRODUCTS_DB.get(id));
   }
 
+  @Get("/error/{id}")
+  @Json
+  public Product getProductOrThrow(@PathParam("id") long id) {
+    throw new ProductNotFoundException(id);
+  }
+
   @Post
   @Json
   public Product createProduct(@Body CreateProductRequest productRequest) {

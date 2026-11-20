@@ -22,6 +22,7 @@ import javax.lang.model.type.TypeMirror;
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.Delete;
+import io.kestrel.aot.annotations.ExceptionHandler;
 import io.kestrel.aot.annotations.Get;
 import io.kestrel.aot.annotations.MediaMarker;
 import io.kestrel.aot.annotations.Patch;
@@ -63,6 +64,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
         Put.class.getName(),
         Delete.class.getName(),
         Patch.class.getName(),
+        ExceptionHandler.class.getName(),
         "io.kestrel.aot.annotations.Text",
         Json.class.getName());
   }
@@ -76,24 +78,30 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
         }
       }
     }
+    for (Element element : roundEnv.getElementsAnnotatedWith(ExceptionHandler.class)) {
+      if (element instanceof ExecutableElement exec) {
+        processExecutable(exec);
+      }
+    }
     for (Element element : roundEnv.getElementsAnnotatedWith(Json.class)) {
-      if (element instanceof TypeElement typeElement && !isController(typeElement)) {
+      if (element instanceof TypeElement typeElement && !isHandlerContainer(typeElement)) {
         jsonTypesToImport.add(typeElement.getQualifiedName().toString());
       }
     }
   }
 
-  private boolean isController(TypeElement typeElement) {
+  private boolean isHandlerContainer(TypeElement typeElement) {
     if (typeElement.getAnnotation(Path.class) != null) {
       return true;
     }
     return typeElement.getEnclosedElements().stream()
         .filter(ExecutableElement.class::isInstance)
-        .anyMatch(this::hasHttpVerbAnnotation);
+        .anyMatch(this::isRouteOrExceptionMethod);
   }
 
-  private boolean hasHttpVerbAnnotation(Element element) {
-    return VERBS.stream().anyMatch(verb -> element.getAnnotation(verb) != null);
+  private boolean isRouteOrExceptionMethod(Element element) {
+    return VERBS.stream().anyMatch(verb -> element.getAnnotation(verb) != null)
+        || element.getAnnotation(ExceptionHandler.class) != null;
   }
 
   private void processExecutable(ExecutableElement exec) {

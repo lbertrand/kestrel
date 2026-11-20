@@ -42,7 +42,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 ## Current Tasks & Roadmap
 
 ### Tier 1: Core Enhancements (Active)
-1.  **Phase 6 — Developer Ergonomics (Part 2)**: Global exception mapping, return-style handlers, `MediaWriter<T>` shortcuts, and declarative `@Kestrel` features (`docs/features/06_DEVELOPER_ERGONOMICS_P2.md`).
+1.  **Phase 6 — Developer Ergonomics (Part 2)**: Global exception mapping (`ExceptionMapper` + Java 25 `switch` `@ExceptionHandler`), `Response<T>` / explicit-codec return handlers, zero-reflection `Kestrel.run()` + direct AOT `@StaticFiles`, and `@KestrelAotTest` (`docs/features/06_DEVELOPER_ERGONOMICS_P2.md`).
 2.  **Phase 5 — Typesafe Configuration**: Zero-reflection `ConfigReader<T>` record binding in programmatic mode and `@ConfigPrefix` compile-time binding in AOT (`docs/features/05_TYPESAFE_CONFIGURATION.md`).
 
 ### Tier 2: IoC & Lifecycle (Planned)
@@ -82,7 +82,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
   *Goal: Zero-reflection `ConfigReader<T>` record binding in programmatic mode, `@ConfigPrefix` AOT generation, and optional Helidon Config bridge.*
 
 - **Phase 6: Developer Ergonomics (Part 2)** 👉 See [`06_DEVELOPER_ERGONOMICS_P2.md`](./docs/features/06_DEVELOPER_ERGONOMICS_P2.md)  
-  *Goal: Add global exception mapping (direct-call style), return-style handlers, `MediaWriter<T>` shortcuts, and declarative AOT features.*
+  *Goal: Add global exception mapping (`ExceptionMapper` + `@ExceptionHandler`), return-style handlers (`Response<T>`), zero-reflection `Kestrel.run()`, composable `@StaticFiles`, and `@KestrelAotTest`.*
 
 - **Phase 7: Resilience & Observability** 👉 See [`07_RESILIENCE_AND_OBSERVABILITY.md`](./docs/features/07_RESILIENCE_AND_OBSERVABILITY.md)  
   *Goal: Implement RFC 9457 Problem Details (via `MediaWriter<T>`), AOT validation stubs, and `ScopedValue`-backed observability.*
@@ -107,3 +107,6 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 
 - **Phase 14: Unified Zero-Reflection Media (`MediaCodec<T>`)** [DONE] 👉 See [`14_UNIFIED_ZERO_REFLECTION_MEDIA.md`](./docs/features/14_UNIFIED_ZERO_REFLECTION_MEDIA.md)  
   *Goal: Upgrade to Helidon `4.5.7` LTS + Avaje JsonB `3.16` and unify Programmatic & AOT media onto zero-reflection `MediaCodec<T>`, eliminating Yasson reflection.*
+
+- **Phase 15: CORS Feature & Scoped Exception Handlers** 👉 See [`15_CORS_AND_SCOPED_EXCEPTIONS.md`](./docs/features/15_CORS_AND_SCOPED_EXCEPTIONS.md)  
+  *Goal: Add CORS triple-module support (`@Cors` + `kestrel-features-cors`) and optional controller-scoped exception handlers.*

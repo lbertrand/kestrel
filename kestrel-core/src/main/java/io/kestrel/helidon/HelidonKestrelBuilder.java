@@ -1,5 +1,6 @@
 package io.kestrel.helidon;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 
 import io.kestrel.Kestrel;
@@ -20,6 +21,8 @@ public class HelidonKestrelBuilder extends KestrelBuilder {
         List.copyOf(this.routeProviders),
         List.copyOf(this.filters),
         List.copyOf(this.components),
-        List.copyOf(this.serverFeatures));
+        List.copyOf(this.serverFeatures),
+        List.copyOf(this.exceptionMappers),
+        new LinkedHashMap<>(this.exceptionHandlers));
   }
 }

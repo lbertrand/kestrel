@@ -45,6 +45,8 @@ class CoreAotExtensionTest {
     generatedSubject.contentsAsUtf8String().contains("import io.kestrel.Kestrel;");
     generatedSubject.contentsAsUtf8String().contains("public final class MyApp_AotApplication");
     generatedSubject.contentsAsUtf8String().contains("Kestrel.create()");
+    generatedSubject.contentsAsUtf8String().contains("builder.routes(provider)");
+    generatedSubject.contentsAsUtf8String().contains("builder.exceptionMapper(mapper)");
   }
 
   @Test
