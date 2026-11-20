@@ -268,4 +268,71 @@ class RouteAnnotationExtensionTest {
         .contentsAsUtf8String()
         .contains("var body = req.body();");
   }
+
+  @Test
+  void shouldHandleResponseReturnTypes() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.ReturnResponseController",
+            "package com.example;",
+            "import io.kestrel.Response;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class ReturnResponseController {",
+            "  @Get(\"/text\")",
+            "  public Response<String> text() { return Response.ok(\"hi\").header(\"X-Test\", \"1\"); }",
+            "  @Get(\"/empty\")",
+            "  public Response<Void> empty() { return Response.noContent(); }",
+            "  @Get(\"/wildcard\")",
+            "  public Response<?> wildcard() { return Response.status(202).build(); }",
+            "  @SuppressWarnings(\"rawtypes\")",
+            "  @Get(\"/raw\")",
+            "  public Response raw() { return Response.noContent(); }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+
+    var provider =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.ReturnResponseController_RouteProvider")
+            .contentsAsUtf8String();
+    provider.contains("var response = controller.text();");
+    provider.contains("res.status(response.status());");
+    provider.contains("response.headers().forEach(res::header);");
+    provider.contains("if (response.body() != null)");
+    provider.contains("res.send(String.valueOf(response.body()));");
+    provider.contains("res.send();");
+    provider.contains("Response<?> response = controller.empty();");
+    provider.contains("Response<?> response = controller.wildcard();");
+    provider.contains("Response<?> response = controller.raw();");
+  }
+
+  @Test
+  void shouldFailWhenResponseBodyHasNoMediaSupport() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.NoSupportResponseController",
+            "package com.example;",
+            "import io.kestrel.Response;",
+            "import io.kestrel.aot.annotations.*;",
+            "import java.util.Date;",
+            "public class NoSupportResponseController {",
+            "  @Get(\"/date\")",
+            "  public Response<Date> get() { return Response.ok(new Date()); }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).failed();
+    assertThat(compilation).hadErrorContaining("No media support found for java.util.Date");
+  }
 }

@@ -39,6 +39,11 @@ public class HelidonKestrelResponse implements KestrelResponse {
   }
 
   @Override
+  public void send() {
+    this.helidonResponse.send();
+  }
+
+  @Override
   public void send(String body) {
     this.helidonResponse.send(body);
   }

@@ -155,6 +155,8 @@ run_test_iteration() {
         simulation_class="io.kestrel.perf.simulations.StaticFileSimulation"
     elif [ "${simulation_profile}" == "exception" ]; then
         simulation_class="io.kestrel.perf.simulations.ExceptionSimulation"
+    elif [ "${simulation_profile}" == "response" ]; then
+        simulation_class="io.kestrel.perf.simulations.ResponseSimulation"
     elif [ "${simulation_profile}" == "all" ]; then
         echo "--- Running ALL profile ---"
         # Define simulations to iterate through

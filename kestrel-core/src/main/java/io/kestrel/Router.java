@@ -1,7 +1,9 @@
 package io.kestrel;
 
 import java.util.List;
+import java.util.Objects;
 
+import io.kestrel.media.MediaWriter;
 import io.kestrel.routing.RouterTree;
 
 /** Defines the programmatic routing API for the Kestrel server. */
@@ -36,6 +38,29 @@ public class Router {
     this.tree.addRoute(httpMethod, path, handler);
   }
 
+  private <T> void addResultRoute(
+      HttpMethod httpMethod,
+      String path,
+      int defaultStatus,
+      MediaWriter<T> writer,
+      ResultHandler<T> handler) {
+    Objects.requireNonNull(writer, "writer must not be null");
+    Objects.requireNonNull(handler, "handler must not be null");
+    addRoute(
+        httpMethod,
+        path,
+        (RequestHandler)
+            (req, res) -> {
+              T result = handler.handle(req);
+              if (result == null) {
+                res.notFound();
+              } else {
+                res.status(defaultStatus);
+                res.send(result, writer);
+              }
+            });
+  }
+
   /**
    * Registers a handler for an HTTP GET request.
    *
@@ -57,6 +82,34 @@ public class Router {
    */
   public Router get(String path, ConfigRequestHandler handler) {
     addRoute(HttpMethod.GET, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResponseHandler} for an HTTP GET request.
+   *
+   * @param path The path pattern for the route.
+   * @param handler The handler returning a {@link Response}.
+   * @return This router instance for chaining.
+   */
+  public Router get(String path, ResponseHandler handler) {
+    Objects.requireNonNull(handler, "handler must not be null");
+    addRoute(HttpMethod.GET, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResultHandler} for an HTTP GET request serialized with an
+   * explicit {@link MediaWriter}.
+   *
+   * @param path The path pattern for the route.
+   * @param writer The writer used to serialize non-null results.
+   * @param handler The handler returning a result value or {@code null} for 404.
+   * @param <T> The result type.
+   * @return This router instance for chaining.
+   */
+  public <T> Router get(String path, MediaWriter<T> writer, ResultHandler<T> handler) {
+    addResultRoute(HttpMethod.GET, path, 200, writer, handler);
     return this;
   }
 
@@ -85,6 +138,34 @@ public class Router {
   }
 
   /**
+   * Registers a return-style {@link ResponseHandler} for an HTTP POST request.
+   *
+   * @param path The path pattern for the route.
+   * @param handler The handler returning a {@link Response}.
+   * @return This router instance for chaining.
+   */
+  public Router post(String path, ResponseHandler handler) {
+    Objects.requireNonNull(handler, "handler must not be null");
+    addRoute(HttpMethod.POST, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResultHandler} for an HTTP POST request serialized with an
+   * explicit {@link MediaWriter} (responding with 201 Created for non-null results).
+   *
+   * @param path The path pattern for the route.
+   * @param writer The writer used to serialize non-null results.
+   * @param handler The handler returning a result value or {@code null} for 404.
+   * @param <T> The result type.
+   * @return This router instance for chaining.
+   */
+  public <T> Router post(String path, MediaWriter<T> writer, ResultHandler<T> handler) {
+    addResultRoute(HttpMethod.POST, path, 201, writer, handler);
+    return this;
+  }
+
+  /**
    * Registers a handler for an HTTP PUT request.
    *
    * @param path The path pattern for the route.
@@ -105,6 +186,34 @@ public class Router {
    */
   public Router put(String path, ConfigRequestHandler handler) {
     addRoute(HttpMethod.PUT, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResponseHandler} for an HTTP PUT request.
+   *
+   * @param path The path pattern for the route.
+   * @param handler The handler returning a {@link Response}.
+   * @return This router instance for chaining.
+   */
+  public Router put(String path, ResponseHandler handler) {
+    Objects.requireNonNull(handler, "handler must not be null");
+    addRoute(HttpMethod.PUT, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResultHandler} for an HTTP PUT request serialized with an
+   * explicit {@link MediaWriter}.
+   *
+   * @param path The path pattern for the route.
+   * @param writer The writer used to serialize non-null results.
+   * @param handler The handler returning a result value or {@code null} for 404.
+   * @param <T> The result type.
+   * @return This router instance for chaining.
+   */
+  public <T> Router put(String path, MediaWriter<T> writer, ResultHandler<T> handler) {
+    addResultRoute(HttpMethod.PUT, path, 200, writer, handler);
     return this;
   }
 
@@ -133,6 +242,34 @@ public class Router {
   }
 
   /**
+   * Registers a return-style {@link ResponseHandler} for an HTTP DELETE request.
+   *
+   * @param path The path pattern for the route.
+   * @param handler The handler returning a {@link Response}.
+   * @return This router instance for chaining.
+   */
+  public Router delete(String path, ResponseHandler handler) {
+    Objects.requireNonNull(handler, "handler must not be null");
+    addRoute(HttpMethod.DELETE, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResultHandler} for an HTTP DELETE request serialized with an
+   * explicit {@link MediaWriter}.
+   *
+   * @param path The path pattern for the route.
+   * @param writer The writer used to serialize non-null results.
+   * @param handler The handler returning a result value or {@code null} for 404.
+   * @param <T> The result type.
+   * @return This router instance for chaining.
+   */
+  public <T> Router delete(String path, MediaWriter<T> writer, ResultHandler<T> handler) {
+    addResultRoute(HttpMethod.DELETE, path, 200, writer, handler);
+    return this;
+  }
+
+  /**
    * Registers a handler for an HTTP PATCH request.
    *
    * @param path The path pattern for the route.
@@ -153,6 +290,34 @@ public class Router {
    */
   public Router patch(String path, ConfigRequestHandler handler) {
     addRoute(HttpMethod.PATCH, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResponseHandler} for an HTTP PATCH request.
+   *
+   * @param path The path pattern for the route.
+   * @param handler The handler returning a {@link Response}.
+   * @return This router instance for chaining.
+   */
+  public Router patch(String path, ResponseHandler handler) {
+    Objects.requireNonNull(handler, "handler must not be null");
+    addRoute(HttpMethod.PATCH, path, handler);
+    return this;
+  }
+
+  /**
+   * Registers a return-style {@link ResultHandler} for an HTTP PATCH request serialized with an
+   * explicit {@link MediaWriter}.
+   *
+   * @param path The path pattern for the route.
+   * @param writer The writer used to serialize non-null results.
+   * @param handler The handler returning a result value or {@code null} for 404.
+   * @param <T> The result type.
+   * @return This router instance for chaining.
+   */
+  public <T> Router patch(String path, MediaWriter<T> writer, ResultHandler<T> handler) {
+    addResultRoute(HttpMethod.PATCH, path, 200, writer, handler);
     return this;
   }
 

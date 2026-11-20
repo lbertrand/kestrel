@@ -7,7 +7,9 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -17,7 +19,10 @@ import io.kestrel.ConfigRequestHandler;
 import io.kestrel.ExceptionMapper;
 import io.kestrel.HttpMethod;
 import io.kestrel.RequestHandler;
+import io.kestrel.Response;
+import io.kestrel.ResponseHandler;
 import io.kestrel.Router;
+import io.kestrel.media.MediaWriter;
 
 import io.helidon.webserver.http.ServerRequest;
 import io.helidon.webserver.http.ServerResponse;
@@ -127,6 +132,65 @@ class HelidonKestrelHandlerAdapterTest {
   @SuppressWarnings("unchecked")
   private static <T extends Throwable> void sneakyThrow(Throwable throwable) throws T {
     throw (T) throwable;
+  }
+
+  @Test
+  void testAdaptResponseHandlerModes() throws Exception {
+    var helidonReq = mock(ServerRequest.class);
+    var helidonRes = mock(ServerResponse.class);
+    MediaWriter<String> writer = mock(MediaWriter.class);
+    var out = new ByteArrayOutputStream();
+    when(writer.contentType()).thenReturn("application/json");
+    when(helidonRes.outputStream()).thenReturn(out);
+
+    ResponseHandler writerHandler =
+        req -> Response.status(202).header("X-Id", "1").body("v", writer);
+    adapter
+        .adapt(new Router.Route(HttpMethod.POST, "/", writerHandler, List.of()))
+        .handle(helidonReq, helidonRes);
+    verify(helidonRes).status(202);
+    verify(helidonRes).header("X-Id", "1");
+    verify(writer).write("v", out);
+
+    var emptyRes = mock(ServerResponse.class);
+    ResponseHandler emptyHandler = req -> Response.noContent();
+    adapter
+        .adapt(new Router.Route(HttpMethod.DELETE, "/", emptyHandler, List.of()))
+        .handle(helidonReq, emptyRes);
+    verify(emptyRes).status(204);
+    verify(emptyRes).send();
+
+    var textRes = mock(ServerResponse.class);
+    ResponseHandler textHandler = req -> Response.ok("hi");
+    adapter
+        .adapt(new Router.Route(HttpMethod.GET, "/", textHandler, List.of()))
+        .handle(helidonReq, textRes);
+    verify(textRes).status(200);
+    verify(textRes).send("hi");
+  }
+
+  @Test
+  void testAdaptResponseHandlerRejectsNullAndUnmappedObjectBody() {
+    var helidonReq = mock(ServerRequest.class);
+    var helidonRes = mock(ServerResponse.class);
+
+    ResponseHandler nullHandler = req -> null;
+    assertThatThrownBy(
+            () ->
+                adapter
+                    .adapt(new Router.Route(HttpMethod.GET, "/", nullHandler, List.of()))
+                    .handle(helidonReq, helidonRes))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("returned null");
+
+    ResponseHandler pojoWithoutWriter = req -> Response.ok(new Object());
+    assertThatThrownBy(
+            () ->
+                adapter
+                    .adapt(new Router.Route(HttpMethod.GET, "/", pojoWithoutWriter, List.of()))
+                    .handle(helidonReq, helidonRes))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("requires a MediaWriter");
   }
 
   private static final class DirectThrowable extends Throwable {

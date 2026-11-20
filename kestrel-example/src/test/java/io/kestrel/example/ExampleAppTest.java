@@ -325,4 +325,67 @@ class ExampleAppTest {
         .expectBody(ExampleApp.ERROR_CODEC)
         .satisfies(error -> assertThat(error.message()).isEqualTo("Product 999 not found"));
   }
+
+  @Test
+  void postProductAcceptedWithResponseHandler(KestrelClient client) {
+    client
+        .post("/products/accepted")
+        .body(new Product(null, "Queued Widget", 15.00), ExampleApp.PRODUCT_CODEC)
+        .exchange()
+        .expectStatus(202)
+        .expectHeader("X-Job-ID", "job-1")
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(ExampleApp.PRODUCT_CODEC)
+        .satisfies(
+            product -> {
+              assertThat(product.id()).isEqualTo(1L);
+              assertThat(product.name()).isEqualTo("Queued Widget");
+              assertThat(product.price()).isEqualTo(15.00);
+            });
+  }
+
+  @Test
+  void getProductLookupWithResultHandler(KestrelClient client) {
+    Product created =
+        client
+            .post("/products")
+            .body(new Product(null, "Lookup Item", 33.00), ExampleApp.PRODUCT_CODEC)
+            .exchange()
+            .expectStatus(201)
+            .expectBody(ExampleApp.PRODUCT_CODEC)
+            .get();
+
+    client
+        .get("/products/lookup/" + created.id())
+        .exchange()
+        .expectStatus(200)
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(ExampleApp.PRODUCT_CODEC)
+        .isEqualTo(created);
+
+    client.get("/products/lookup/9999").exchange().expectStatus(404);
+  }
+
+  @Test
+  void getProductResponseFoundAndNotFound(KestrelClient client) {
+    Product created =
+        client
+            .post("/products")
+            .body(new Product(null, "Response Widget", 22.50), ExampleApp.PRODUCT_CODEC)
+            .exchange()
+            .expectStatus(201)
+            .expectBody(ExampleApp.PRODUCT_CODEC)
+            .get();
+
+    client
+        .get("/products/response/" + created.id())
+        .exchange()
+        .expectStatus(200)
+        .expectHeader("X-Source", "programmatic")
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(ExampleApp.PRODUCT_CODEC)
+        .isEqualTo(created);
+
+    client.get("/products/response/9999").exchange().expectStatus(404).expectBody().isEqualTo("");
+  }
 }

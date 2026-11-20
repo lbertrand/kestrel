@@ -221,6 +221,10 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       CodeBlock methodCall,
       MediaContext context) {
     TypeMirror returnType = method.getReturnType();
+    if (MediaProcessor.isResponseType(returnType)) {
+      MediaProcessor.generateResponseWrite(body, methodCall, returnType, context);
+      return;
+    }
     boolean isOptional = returnType.toString().startsWith("java.util.Optional");
     TypeMirror actualType = unwrapOptional(returnType);
     MediaGenerator gen = context.typeToGenerator.get(actualType.toString());

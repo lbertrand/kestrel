@@ -11,6 +11,8 @@ import io.kestrel.KestrelFilter;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
 import io.kestrel.RequestHandler;
+import io.kestrel.Response;
+import io.kestrel.ResponseHandler;
 import io.kestrel.RouteHandler;
 import io.kestrel.Router;
 
@@ -95,9 +97,34 @@ class HelidonKestrelHandlerAdapter {
         switch (handler) {
           case RequestHandler rh -> rh.handle(request, response);
           case ConfigRequestHandler crh -> crh.handle(request, response, config);
-          default -> throw new IllegalStateException("Unknown handler type: " + handler.getClass());
+          case ResponseHandler rsh -> writeResponse(rsh.handle(request), response);
         }
       }
     }
+  }
+
+  private static void writeResponse(Response<?> result, KestrelResponse res) {
+    if (result == null) {
+      throw new IllegalStateException("ResponseHandler returned null");
+    }
+    res.status(result.status());
+    result.headers().forEach(res::header);
+    Object body = result.body();
+    if (body == null) {
+      res.send();
+    } else if (result.writer() != null) {
+      sendWithWriter(result, res);
+    } else if (body instanceof String text) {
+      res.send(text);
+    } else {
+      throw new IllegalStateException(
+          "Response body of type "
+              + body.getClass().getName()
+              + " requires a MediaWriter in programmatic mode");
+    }
+  }
+
+  private static <T> void sendWithWriter(Response<T> response, KestrelResponse res) {
+    res.send(response.body(), response.writer());
   }
 }

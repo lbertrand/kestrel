@@ -52,6 +52,12 @@ class HelidonKestrelResponseTest {
   }
 
   @Test
+  void testSendEmpty() {
+    kestrelResponse.send();
+    verify(helidonResponse, times(1)).send();
+  }
+
+  @Test
   void testSend() {
     kestrelResponse.send("body");
     verify(helidonResponse, times(1)).send("body");

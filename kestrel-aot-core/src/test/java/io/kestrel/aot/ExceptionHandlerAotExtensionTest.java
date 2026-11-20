@@ -134,6 +134,45 @@ class ExceptionHandlerAotExtensionTest {
   }
 
   @Test
+  void shouldSupportResponseReturnTypesInExceptionHandlers() {
+    JavaFileObject handler =
+        JavaFileObjects.forSourceLines(
+            "com.example.ResponseExceptionHandlers",
+            "package com.example;",
+            "import io.kestrel.Response;",
+            "import io.kestrel.aot.annotations.ExceptionHandler;",
+            "public class ResponseExceptionHandlers {",
+            "  @ExceptionHandler",
+            "  public Response<String> onIllegalArgument(IllegalArgumentException ex) {",
+            "    return Response.status(400).header(\"X-Error\", \"bad\").body(ex.getMessage());",
+            "  }",
+            "  @ExceptionHandler",
+            "  public Response<Void> onIllegalState(IllegalStateException ex) {",
+            "    return Response.status(409).header(\"X-Conflict\", \"true\").build();",
+            "  }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(handler);
+
+    assertThat(compilation).succeeded();
+    var generated =
+        assertThat(compilation)
+            .generatedSourceFile("io.kestrel.generated.KestrelGeneratedExceptionMapper")
+            .contentsAsUtf8String();
+    generated.contains("var response = handler0.onIllegalArgument(ex);");
+    generated.contains("res.status(response.status());");
+    generated.contains("response.headers().forEach(res::header);");
+    generated.contains("if (response.body() != null)");
+    generated.contains("res.send(String.valueOf(response.body()));");
+    generated.contains("res.send();");
+    generated.contains("Response<?> response = handler0.onIllegalState(ex);");
+  }
+
+  @Test
   void shouldFailValidationOnInvalidSignaturesAndDuplicates() {
     Compilation missingParam =
         compileSingle(

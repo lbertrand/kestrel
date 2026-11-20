@@ -38,6 +38,9 @@ public interface KestrelResponse {
    */
   OutputStream outputStream();
 
+  /** Sends an empty response body using the currently configured status code and headers. */
+  void send();
+
   /**
    * Sends a string as the response body with a `Content-Type` of `text/plain`. If the status has
    * not been set, it will default to 200 (OK).

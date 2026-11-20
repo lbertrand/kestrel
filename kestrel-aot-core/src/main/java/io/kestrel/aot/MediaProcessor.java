@@ -3,6 +3,7 @@ package io.kestrel.aot;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
@@ -19,10 +20,14 @@ import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.MediaMarker;
 import io.kestrel.aot.api.MediaGenerator;
 
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
 class MediaProcessor {
+
+  private static final ClassName RESPONSE_CLASS = ClassName.get("io.kestrel", "Response");
 
   private final ProcessingEnvironment processingEnv;
   private final List<MediaGenerator> mediaGenerators;
@@ -41,11 +46,7 @@ class MediaProcessor {
           registerMediaType(typeBuilder, context, param.asType(), param, method, controller);
         }
       }
-      TypeMirror returnType = method.getReturnType();
-      if (returnType.getKind() != TypeKind.VOID && !hasKestrelResponseParam(method)) {
-        TypeMirror actual = unwrapOptional(returnType);
-        registerMediaType(typeBuilder, context, actual, null, method, controller);
-      }
+      registerReturnType(typeBuilder, context, controller, method);
     }
     return context;
   }
@@ -56,11 +57,69 @@ class MediaProcessor {
       TypeElement owner,
       List<ExecutableElement> methods) {
     for (var method : methods) {
-      TypeMirror returnType = method.getReturnType();
-      if (returnType.getKind() != TypeKind.VOID && !hasKestrelResponseParam(method)) {
-        TypeMirror actual = unwrapOptional(returnType);
-        registerMediaType(typeBuilder, context, actual, null, method, owner);
+      registerReturnType(typeBuilder, context, owner, method);
+    }
+  }
+
+  private void registerReturnType(
+      TypeSpec.Builder typeBuilder,
+      MediaContext context,
+      TypeElement owner,
+      ExecutableElement method) {
+    TypeMirror returnType = method.getReturnType();
+    if (returnType.getKind() == TypeKind.VOID || hasKestrelResponseParam(method)) {
+      return;
+    }
+    if (isResponseType(returnType)) {
+      unwrapResponseBodyType(returnType)
+          .ifPresent(
+              bodyType -> registerMediaType(typeBuilder, context, bodyType, null, method, owner));
+      return;
+    }
+    TypeMirror actual = unwrapOptional(returnType);
+    registerMediaType(typeBuilder, context, actual, null, method, owner);
+  }
+
+  static boolean isResponseType(TypeMirror type) {
+    return type instanceof DeclaredType dt
+        && dt.asElement() instanceof TypeElement te
+        && "io.kestrel.Response".equals(te.getQualifiedName().toString());
+  }
+
+  static Optional<TypeMirror> unwrapResponseBodyType(TypeMirror type) {
+    if (type instanceof DeclaredType dt && dt.getTypeArguments().size() == 1) {
+      TypeMirror arg = dt.getTypeArguments().get(0);
+      if (arg.getKind() != TypeKind.WILDCARD && !"java.lang.Void".equals(arg.toString())) {
+        return Optional.of(arg);
       }
+    }
+    return Optional.empty();
+  }
+
+  static void generateResponseWrite(
+      CodeBlock.Builder body,
+      CodeBlock valueExpression,
+      TypeMirror returnType,
+      MediaContext context) {
+    Optional<TypeMirror> bodyTypeOpt = unwrapResponseBodyType(returnType);
+    String typeKey = bodyTypeOpt.map(TypeMirror::toString).orElse(null);
+    MediaGenerator gen = typeKey == null ? null : context.typeToGenerator.get(typeKey);
+    if (gen != null) {
+      body.addStatement("var response = $L", valueExpression);
+    } else {
+      body.addStatement("$T<?> response = $L", RESPONSE_CLASS, valueExpression);
+    }
+    body.addStatement("res.status(response.status())");
+    body.addStatement("response.headers().forEach(res::header)");
+    if (gen != null) {
+      String fieldName = context.typeToField.get(typeKey);
+      body.beginControlFlow("if (response.body() != null)");
+      body.add(gen.generateWrite(fieldName, "res", CodeBlock.of("response.body()")));
+      body.nextControlFlow("else");
+      body.addStatement("res.send()");
+      body.endControlFlow();
+    } else {
+      body.addStatement("res.send()");
     }
   }
 

@@ -238,4 +238,57 @@ class ExampleAotAppTest {
         .expectBody(ERROR_CODEC)
         .satisfies(error -> assertThat(error.message()).isEqualTo("Product 999 not found"));
   }
+
+  @Test
+  void postProductAcceptedWithResponse(KestrelClient client) {
+    String jsonBody = "{\"name\":\"Queued Product\",\"price\":29.99}";
+    client
+        .post("/products/accepted")
+        .body(jsonBody)
+        .exchange()
+        .expectStatus(202)
+        .expectHeader("X-Job-ID", "job-1")
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(PRODUCT_CODEC)
+        .satisfies(
+            product -> {
+              assertThat(product.id()).isEqualTo(1L);
+              assertThat(product.name()).isEqualTo("Queued Product");
+              assertThat(product.price()).isEqualTo(29.99);
+            });
+  }
+
+  @Test
+  void getProductResponseFoundAndNotFound(KestrelClient client) {
+    Product createdProduct =
+        client
+            .post("/products")
+            .body("{\"name\":\"Response Item\",\"price\":12.50}")
+            .exchange()
+            .expectStatus(201)
+            .expectBody(PRODUCT_CODEC)
+            .get();
+
+    client
+        .get("/products/response/" + createdProduct.id())
+        .exchange()
+        .expectStatus(200)
+        .expectHeader("X-Source", "aot")
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(PRODUCT_CODEC)
+        .isEqualTo(createdProduct);
+
+    client.get("/products/response/9999").exchange().expectStatus(404).expectBody().isEqualTo("");
+  }
+
+  @Test
+  void getEmptyResponse(KestrelClient client) {
+    client
+        .get("/products/empty-response")
+        .exchange()
+        .expectStatus(202)
+        .expectHeader("X-Empty", "true")
+        .expectBody()
+        .isEqualTo("");
+  }
 }

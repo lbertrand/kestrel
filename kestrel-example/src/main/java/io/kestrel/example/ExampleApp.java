@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
+import io.kestrel.Response;
 import io.kestrel.RouteProvider;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
@@ -55,13 +56,37 @@ public class ExampleApp {
     return router -> {
       router.get("/complex", ExampleApp::handleComplex);
       router.get("/error/{id}", ExampleApp::handleProductError);
+      router.get("/lookup/{id}", PRODUCT_CODEC, ExampleApp::handleLookupProduct);
+      router.get("/response/{id}", ExampleApp::handleGetProductResponse);
       router.get(
           "/", (req, res) -> res.ok(new ArrayList<>(PRODUCTS_DB.values()), PRODUCT_LIST_CODEC));
       router.get("/{id}", ExampleApp::handleGetProduct);
       router.post("/", ExampleApp::handleCreateProduct);
+      router.post("/accepted", ExampleApp::handleAcceptedProduct);
       router.put("/{id}", ExampleApp::handleUpdateProduct);
       router.delete("/{id}", ExampleApp::handleDeleteProduct);
     };
+  }
+
+  private static Product handleLookupProduct(KestrelRequest req) {
+    return req.pathParam("id", Long.class).map(PRODUCTS_DB::get).orElse(null);
+  }
+
+  private static Response<Product> handleGetProductResponse(KestrelRequest req) {
+    return req.pathParam("id", Long.class)
+        .map(PRODUCTS_DB::get)
+        .map(product -> Response.ok(product, PRODUCT_CODEC).header("X-Source", "programmatic"))
+        .orElseGet(Response::notFound);
+  }
+
+  private static Response<Product> handleAcceptedProduct(KestrelRequest req) {
+    Product productRequest = req.body(PRODUCT_CODEC);
+    Product newProduct =
+        new Product(ID_GENERATOR.incrementAndGet(), productRequest.name(), productRequest.price());
+    PRODUCTS_DB.put(newProduct.id(), newProduct);
+    return Response.status(202)
+        .header("X-Job-ID", "job-" + newProduct.id())
+        .body(newProduct, PRODUCT_CODEC);
   }
 
   private static void handleProductError(KestrelRequest req, KestrelResponse res) {

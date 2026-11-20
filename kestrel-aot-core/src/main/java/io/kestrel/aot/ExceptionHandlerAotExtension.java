@@ -292,6 +292,10 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
 
     CodeBlock.Builder body = CodeBlock.builder();
     TypeMirror returnType = meta.method().getReturnType();
+    if (MediaProcessor.isResponseType(returnType)) {
+      MediaProcessor.generateResponseWrite(body, call, returnType, mediaContext);
+      return body.build();
+    }
     if (returnType.getKind() == TypeKind.VOID) {
       body.addStatement("$L", call);
       if (!meta.hasResponseParam()) {

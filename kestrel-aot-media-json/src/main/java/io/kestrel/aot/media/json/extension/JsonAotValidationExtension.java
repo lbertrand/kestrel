@@ -165,7 +165,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
     DeclaredType declaredType = (DeclaredType) typeMirror;
     String rawName = declaredType.asElement().toString();
 
-    if (isCollectionOrOptional(rawName)) {
+    if (isWrapperOrCollection(rawName)) {
       unwrapAndCollect(declaredType);
       return;
     }
@@ -177,11 +177,12 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
     jsonTypesToImport.add(rawName);
   }
 
-  private boolean isCollectionOrOptional(String rawName) {
+  private boolean isWrapperOrCollection(String rawName) {
     return rawName.startsWith("java.util.List")
         || rawName.startsWith("java.util.Set")
         || rawName.startsWith("java.util.Map")
-        || rawName.startsWith("java.util.Optional");
+        || rawName.startsWith("java.util.Optional")
+        || "io.kestrel.Response".equals(rawName);
   }
 
   private void unwrapAndCollect(DeclaredType declaredType) {

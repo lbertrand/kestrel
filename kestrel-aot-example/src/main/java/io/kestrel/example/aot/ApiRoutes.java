@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.kestrel.KestrelResponse;
+import io.kestrel.Response;
 import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.Delete;
 import io.kestrel.aot.annotations.Get;
@@ -67,6 +68,30 @@ public class ApiRoutes {
         new Product(ID_GENERATOR.incrementAndGet(), productRequest.name(), productRequest.price());
     PRODUCTS_DB.put(newProduct.id(), newProduct);
     return newProduct;
+  }
+
+  @Post("/accepted")
+  @Json
+  public Response<Product> createAccepted(@Body CreateProductRequest productRequest) {
+    Product newProduct =
+        new Product(ID_GENERATOR.incrementAndGet(), productRequest.name(), productRequest.price());
+    PRODUCTS_DB.put(newProduct.id(), newProduct);
+    return Response.status(202).header("X-Job-ID", "job-" + newProduct.id()).body(newProduct);
+  }
+
+  @Get("/response/{id}")
+  @Json
+  public Response<Product> getProductResponse(@PathParam("id") long id) {
+    Product product = PRODUCTS_DB.get(id);
+    if (product == null) {
+      return Response.notFound();
+    }
+    return Response.ok(product).header("X-Source", "aot");
+  }
+
+  @Get("/empty-response")
+  public Response<Void> emptyResponse() {
+    return Response.status(202).header("X-Empty", "true").build();
   }
 
   @Post("/legacy") // New endpoint for legacy product
