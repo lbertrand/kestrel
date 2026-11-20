@@ -105,9 +105,11 @@ run_test_iteration() {
 
     kill_process_on_port "${KESTREL_PORT}"
 
-    echo "Starting Kestrel application (${mode}) on port ${KESTREL_PORT} with JFR..."
-    java -Dkestrel.port="${KESTREL_PORT}" \
-         -XX:StartFlightRecording=filename="${jfr_file}",jdk.VirtualThreadStart#enabled=true,jdk.VirtualThreadEnd#enabled=true,jdk.GCHeapMemoryUsage#enabled=true,jdk.CPULoad#enabled=true,jdk.GCPhasePause#enabled=true,jdk.GarbageCollection#enabled=true,jdk.ThreadCPULoad#enabled=true \
+    local jvm_opts="${KESTREL_JVM_OPTS:--Xms256m -Xmx256m}"
+    echo "Starting Kestrel application (${mode}) on port ${KESTREL_PORT} with JFR (${jvm_opts})..."
+    java ${jvm_opts} \
+         -Dkestrel.port="${KESTREL_PORT}" \
+         -XX:StartFlightRecording=filename="${jfr_file}",jdk.VirtualThreadStart#enabled=true,jdk.VirtualThreadEnd#enabled=true,jdk.GCHeapMemoryUsage#enabled=true,jdk.GCHeapSummary#enabled=true,jdk.CPULoad#enabled=true,jdk.GCPhasePause#enabled=true,jdk.GarbageCollection#enabled=true,jdk.ThreadCPULoad#enabled=true \
          -jar "${jar_path}" > "${output_dir}/kestrel-app-${mode}-stdout.log" 2>&1 &
     KESTREL_PID=$!
     echo "Kestrel application started with PID: ${KESTREL_PID}"
@@ -161,20 +163,27 @@ run_test_iteration() {
             local sim_class="io.kestrel.perf.simulations.${sim}Simulation"
             local sim_lower=$(echo "$sim" | tr '[:upper:]' '[:lower:]')
             local current_sim_output="${output_dir}/${sim_lower}"
-            local current_sim_log="${output_dir}/gatling_${sim_lower}_console_output.log"
 
             mkdir -p "${current_sim_output}"
 
             mvn gatling:test -pl "${PERF_TESTS_MODULE}" \
                 -Dgatling.simulationToRun="${sim_class}" \
                 -Dgatling.results.directory="${output_dir}/${sim_lower}/gatling" > "${output_dir}/gatling_${sim_lower}_console_output.log" 2>&1
-
-            # RUN THE ANALYZER FOR THIS SPECIFIC SIMULATION
-            if [ -f "${SCRIPT_DIR}/report-analyzer.py" ]; then
-                echo "--- Analyzing ${sim} results ---"
-                python3 "${SCRIPT_DIR}/report-analyzer.py" "${current_sim_output}" "${current_sim_log}"
-            fi
         done
+
+        echo "Dumping JFR recording from Kestrel application (PID: ${KESTREL_PID})..."
+        jcmd "${KESTREL_PID}" JFR.dump filename="${jfr_file}"
+
+        if [ -f "${SCRIPT_DIR}/report-analyzer.py" ]; then
+            for sim in "${sims[@]}"; do
+                local sim_lower=$(echo "$sim" | tr '[:upper:]' '[:lower:]')
+                local current_sim_output="${output_dir}/${sim_lower}"
+                local current_sim_log="${output_dir}/gatling_${sim_lower}_console_output.log"
+
+                echo "--- Analyzing ${sim} results ---"
+                python3 "${SCRIPT_DIR}/report-analyzer.py" "${current_sim_output}" "${current_sim_log}" "${jfr_file}"
+            done
+        fi
     else
         simulation_class="io.kestrel.perf.simulations.JsonSimulation"
     fi
@@ -184,15 +193,15 @@ run_test_iteration() {
             -Dgatling.simulationToRun="${simulation_class}" \
             -Dgatling.results.directory="${output_dir}/gatling" > "${output_dir}/gatling_console_output.log" 2>&1
 
+        echo "Dumping JFR recording from Kestrel application (PID: ${KESTREL_PID})..."
+        jcmd "${KESTREL_PID}" JFR.dump filename="${jfr_file}"
+
         # RUN THE ANALYZER FOR THIS SPECIFIC SIMULATION
         echo "--- Generating local analysis for ${mode} ---"
         if [ -f "${SCRIPT_DIR}/report-analyzer.py" ]; then
-            python3 "${SCRIPT_DIR}/report-analyzer.py" "${output_dir}" "${output_dir}/gatling_console_output.log"
+            python3 "${SCRIPT_DIR}/report-analyzer.py" "${output_dir}" "${output_dir}/gatling_console_output.log" "${jfr_file}"
         fi
     fi
-
-    echo "Dumping JFR recording from Kestrel application (PID: ${KESTREL_PID})..."
-    jcmd "${KESTREL_PID}" JFR.dump filename="${jfr_file}"
 
     echo "--- Test iteration for MODE=${mode} complete. Reports in ${output_dir} ---"
 }
