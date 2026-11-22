@@ -25,14 +25,14 @@ The core philosophy is **"Write Blocking, Run Async."**
 
 Kestrel is built with a strict symmetrical modularity standard:
 
-*   **`kestrel-core`**: The programmatic engine with zero-reflection `MediaCodec<T>` SPI and built-in typesafe configuration.
-*   **`kestrel-aot-core-api`**: Core AOT annotations like `@Path`, `@Get`, and `@Post`.
-*   **`kestrel-aot-core`**: The central AOT orchestrator logic.
+*   **`kestrel-core`**: The programmatic engine with zero-reflection `MediaCodec<T>` SPI, global `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, and built-in typesafe configuration.
+*   **`kestrel-aot-core-api`**: Core AOT annotations (`@Kestrel`, `@Path`, `@Get`, `@Post`, `@ExceptionHandler`, etc.) and extension SPI.
+*   **`kestrel-aot-core`**: The central AOT orchestrator generating direct `*_RouteProvider`, Java 25 `switch` `KestrelGeneratedExceptionMapper`, and direct `<App>_AotApplication implements KestrelApplication` bootstraps.
 *   **`kestrel-aot-media-json-api`**: Generic JSON metadata annotations (`@io.kestrel.json.Json`).
-*   **`kestrel-aot-media-json`**: Compile-time AOT processor bridging `@Json` DTOs and routes to Avaje JsonB adapters and `MediaCodec<T>` route generation.
+*   **`kestrel-aot-media-json`**: Compile-time AOT processor bridging `@Json` DTOs and routes/exception handlers to Avaje JsonB adapters and `MediaCodec<T>` code generation.
 *   **`kestrel-media-json`**: Zero-reflection JSON codec (`JsonCodec<T>` / `JsonTypes`) backed by Avaje JsonB `3.16`, shared by both Programmatic and AOT modes.
-*   **`kestrel-features-static-files`**: High-performance programmatic asset serving.
-*   **`kestrel-testing` / `kestrel-aot-testing`**: Zero-reflection integration testing primitives.
+*   **`kestrel-features-static-files`** / **`kestrel-aot-features-static-files(-api)`**: Composable programmatic and declarative (`@StaticFiles`) classpath asset serving.
+*   **`kestrel-testing` / `kestrel-aot-testing`**: Zero-reflection integration testing primitives (`@KestrelTest`, `@KestrelAotTest`, and `KestrelClient`).
 
 * **Examples & Performance**
     *   **`kestrel-example`**: Demonstrates usage of the core programmatic API.
@@ -53,23 +53,38 @@ For developers who prefer explicit control without annotation processing boilerp
 
 ```java
 import io.kestrel.Kestrel;
+import io.kestrel.Response;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
+import io.kestrel.staticfiles.StaticFiles;
 
 public class MyApp {
     private static final JsonCodec<MyRecord> MY_RECORD_CODEC = JsonCodec.of(MyRecord.class);
+    private static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
 
     @Json
     public record MyRecord(String val) {}
 
+    @Json
+    public record ErrorResponse(String message) {}
+
     public static void main(String[] args) {
         Kestrel.create()
             .port(8080)
+            .feature(StaticFiles.fromClasspath("static").at("/"))
+            .exception(
+                IllegalArgumentException.class,
+                (ex, req, res) -> res.badRequest(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
             .routes(r -> {
                 r.get("/hello", (req, res) -> res.ok("World"));
-                r.post("/data", (req, res) -> {
+                // Explicit-codec return handler (200 JSON or 404 when null)
+                r.get("/item/{val}", MY_RECORD_CODEC, req -> new MyRecord(req.pathParam("val").orElse("default")));
+                // Return-style Response<T> handler with custom status & headers
+                r.post("/data", req -> {
                     var input = req.body(MY_RECORD_CODEC);
-                    res.ok(new MyRecord(input.val() + " processed"), MY_RECORD_CODEC);
+                    return Response.status(202)
+                        .header("X-Processed", "true")
+                        .body(new MyRecord(input.val() + " processed"), MY_RECORD_CODEC);
                 });
             })
             .build()
@@ -80,9 +95,24 @@ public class MyApp {
 
 ## AOT Controller Example
 
-Kestrel also supports an annotation-driven model where routing and `MediaCodec<T>` serialization wiring are generated at compile time, emitting the exact same zero-reflection programmatic code.
+Kestrel also supports an annotation-driven model where static features, routing, Java 25 pattern-matching `@ExceptionHandler` mappers, and `MediaCodec<T>` serialization wiring are generated at compile time, emitting the exact same zero-reflection programmatic code:
 
 ```java
+import static io.kestrel.Kestrel.run;
+
+import io.kestrel.Response;
+import io.kestrel.aot.annotations.*;
+import io.kestrel.aot.staticfiles.StaticFiles;
+import io.kestrel.json.Json;
+
+@Kestrel
+@StaticFiles(location = "static", context = "/")
+public class MyApp {
+    public static void main(String[] args) {
+        run(args); // Loads generated MyApp_AotApplication directly
+    }
+}
+
 @Path("/api")
 public class MyRoutes {
 
@@ -93,13 +123,36 @@ public class MyRoutes {
 
     @Post("/data")
     @Json
-    public MyRecord process(@Body MyRecord input) {
-        return new MyRecord(input.val() + " processed");
+    public Response<MyRecord> process(@Body MyRecord input) {
+        return Response.status(202)
+            .header("X-Processed", "true")
+            .body(new MyRecord(input.val() + " processed"));
     }
 }
 
-@Json
+public class GlobalErrors {
+
+    @ExceptionHandler(status = 400)
+    @Json
+    public ErrorResponse onBadRequest(IllegalArgumentException ex) {
+        return new ErrorResponse(ex.getMessage());
+    }
+}
+
 public record MyRecord(String val) {}
+public record ErrorResponse(String message) {}
+```
+
+Integration tests can use `@KestrelAotTest` (`@KestrelTest(provider = AotAppProvider.class)`) to boot the generated `KestrelApplication` directly:
+
+```java
+@KestrelAotTest
+class MyAppTest {
+    @Test
+    void greetWorks(KestrelClient client) {
+        client.get("/api/greet/Kestrel").exchange().expectStatus(200).expectBody().isEqualTo("Hello, Kestrel!");
+    }
+}
 ```
 
 ## IDE Setup (IntelliJ IDEA)

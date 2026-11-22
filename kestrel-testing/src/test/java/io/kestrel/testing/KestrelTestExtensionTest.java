@@ -11,6 +11,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.lang.reflect.Parameter;
 import java.util.Optional;
 import java.util.ServiceLoader;
@@ -159,6 +163,28 @@ class KestrelTestExtensionTest {
 
     verify(mockKestrel).start(0);
   }
+
+  @Test
+  void shouldStartKestrelFromMetaAnnotatedKestrelTest() throws Exception {
+    Kestrel mockKestrel = mock(Kestrel.class);
+    when(mockKestrel.actualPort()).thenReturn(6789);
+    TestProvider.lastKestrel = mockKestrel;
+
+    @ComposedKestrelTest
+    class MetaAnnotatedTest {}
+
+    when(context.getElement()).thenReturn(Optional.of(MetaAnnotatedTest.class));
+    when(context.getRequiredTestClass()).thenReturn((Class) MetaAnnotatedTest.class);
+
+    extension.beforeAll(context);
+
+    verify(mockKestrel).start(0);
+  }
+
+  @Retention(RetentionPolicy.RUNTIME)
+  @Target(ElementType.TYPE)
+  @KestrelTest(provider = TestProvider.class)
+  private @interface ComposedKestrelTest {}
 
   @Test
   void shouldThrowIfProviderCannotBeInstantiated() {

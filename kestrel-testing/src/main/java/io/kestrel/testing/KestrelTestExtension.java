@@ -11,6 +11,7 @@ import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
+import org.junit.platform.commons.support.AnnotationSupport;
 
 /** The JUnit 5 extension that implements the logic for the @KestrelTest annotation. */
 public class KestrelTestExtension
@@ -54,7 +55,7 @@ public class KestrelTestExtension
 
   private KestrelAppProvider getProvider(ExtensionContext context) throws Exception {
     Optional<KestrelTest> annotation =
-        context.getElement().map(el -> el.getAnnotation(KestrelTest.class));
+        AnnotationSupport.findAnnotation(context.getElement(), KestrelTest.class);
     if (annotation.isPresent() && annotation.get().provider() != KestrelTest.None.class) {
       try {
         // Use the explicitly defined provider
