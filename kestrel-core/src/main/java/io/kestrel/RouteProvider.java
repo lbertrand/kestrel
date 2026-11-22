@@ -13,4 +13,15 @@ public interface RouteProvider {
    * @param router The router to configure.
    */
   void configure(Router router);
+
+  /**
+   * Configures routes on the given router with access to startup {@link Config}. By default
+   * delegates to {@link #configure(Router)}.
+   *
+   * @param router The router to configure.
+   * @param config The resolved startup configuration.
+   */
+  default void configure(Router router, Config config) {
+    configure(router);
+  }
 }

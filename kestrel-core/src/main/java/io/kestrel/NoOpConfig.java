@@ -12,14 +12,4 @@ public class NoOpConfig implements Config {
   public Optional<String> getString(String key) {
     return Optional.empty();
   }
-
-  @Override
-  public Optional<Integer> getInt(String key) {
-    return Optional.empty();
-  }
-
-  @Override
-  public Optional<Long> getLong(String key) {
-    return Optional.empty();
-  }
 }

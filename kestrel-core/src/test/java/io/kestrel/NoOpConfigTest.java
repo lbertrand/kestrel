@@ -9,17 +9,13 @@ class NoOpConfigTest {
   private final NoOpConfig config = new NoOpConfig();
 
   @Test
-  void getString() {
+  void returnsEmptyForAllTypedAccessors() {
     assertThat(config.getString("any.key")).isEmpty();
-  }
-
-  @Test
-  void getInt() {
     assertThat(config.getInt("any.key")).isEmpty();
-  }
-
-  @Test
-  void getLong() {
     assertThat(config.getLong("any.key")).isEmpty();
+    assertThat(config.getDouble("any.key")).isEmpty();
+    assertThat(config.getBoolean("any.key")).isEmpty();
+    assertThat(config.getDuration("any.key")).isEmpty();
+    assertThat(config.getList("any.key")).isEmpty();
   }
 }

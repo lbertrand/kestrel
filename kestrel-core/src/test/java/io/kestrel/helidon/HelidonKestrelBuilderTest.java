@@ -6,12 +6,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import java.time.Duration;
+import java.util.Map;
 
+import io.kestrel.Config;
+import io.kestrel.ConfigRouteProvider;
 import io.kestrel.ExceptionMapper;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelFilter;
 import io.kestrel.LifecycleComponent;
 import io.kestrel.RouteProvider;
+import io.kestrel.Router;
 
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +65,14 @@ class HelidonKestrelBuilderTest {
       assertThat(components).hasSize(expectedComponents);
       assertThat(serverFeatures).hasSize(expectedFeatures);
     }
+
+    int routeProviderCount() {
+      return routeProviders.size();
+    }
+
+    RouteProvider firstRouteProvider() {
+      return routeProviders.getFirst();
+    }
   }
 
   @Test
@@ -108,6 +120,31 @@ class HelidonKestrelBuilderTest {
     assertThatThrownBy(() -> builder.exception(IllegalStateException.class, null))
         .isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> builder.exceptionMapper(null))
+        .isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void testConfigAndConfigRouteProvider() {
+    var builder = new TestBuilder();
+    Config customConfig = Config.fromMap(Map.of("app.name", "kestrel"));
+    builder
+        .config(customConfig)
+        .routes(
+            (router, cfg) ->
+                router.get("/name", (req, res) -> res.ok(cfg.getString("app.name").orElse(""))));
+
+    assertThat(builder.build()).isInstanceOf(HelidonKestrel.class);
+    assertThat(builder.routeProviderCount()).isEqualTo(1);
+
+    // Exercise default configure(Router) fallback on the ConfigRouteProvider adapter
+    Router fallbackRouter = new Router();
+    builder.firstRouteProvider().configure(fallbackRouter);
+    assertThat(fallbackRouter.getRoutes()).hasSize(1);
+
+    assertThatThrownBy(() -> builder.config(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> builder.routes((ConfigRouteProvider) null))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> builder.routes((RouteProvider) null))
         .isInstanceOf(NullPointerException.class);
   }
 }

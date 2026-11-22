@@ -23,6 +23,7 @@ public class HelidonKestrelBuilder extends KestrelBuilder {
         List.copyOf(this.components),
         List.copyOf(this.serverFeatures),
         List.copyOf(this.exceptionMappers),
-        new LinkedHashMap<>(this.exceptionHandlers));
+        new LinkedHashMap<>(this.exceptionHandlers),
+        this.config);
   }
 }

@@ -3,8 +3,8 @@ package io.kestrel.helidon;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.ServiceLoader;
 
 import io.kestrel.Config;
 import io.kestrel.Defaults;
@@ -13,7 +13,6 @@ import io.kestrel.ExceptionMapper;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelFilter;
 import io.kestrel.LifecycleComponent;
-import io.kestrel.NoOpConfig;
 import io.kestrel.RouteProvider;
 import io.kestrel.Router;
 import io.kestrel.ServerFeature;
@@ -91,24 +90,63 @@ public final class HelidonKestrel implements Kestrel {
       List<ServerFeature> serverFeatures,
       List<ExceptionMapper> exceptionMappers,
       Map<Class<? extends Throwable>, ExceptionHandler<? extends Throwable>> exceptionHandlers) {
+    this(
+        port,
+        host,
+        shutdownTimeout,
+        routeProviders,
+        filters,
+        components,
+        serverFeatures,
+        exceptionMappers,
+        exceptionHandlers,
+        Optional.empty());
+  }
+
+  /**
+   * Constructs a new HelidonKestrel server instance with exception mappings and explicit config.
+   *
+   * @param port The port configured programmatically in the builder.
+   * @param host The host configured programmatically in the builder.
+   * @param shutdownTimeout The shutdown timeout configured programmatically in the builder.
+   * @param routeProviders The list of user-defined route providers.
+   * @param filters The list of global filters.
+   * @param components The list of user-defined lifecycle components.
+   * @param serverFeatures The list of user-defined server features.
+   * @param exceptionMappers General-purpose exception mappers.
+   * @param exceptionHandlers Typed exception handlers.
+   * @param config Optional explicit configuration overriding service discovery.
+   */
+  public HelidonKestrel(
+      Optional<Integer> port,
+      Optional<String> host,
+      Optional<Duration> shutdownTimeout,
+      List<RouteProvider> routeProviders,
+      List<KestrelFilter> filters,
+      List<LifecycleComponent> components,
+      List<ServerFeature> serverFeatures,
+      List<ExceptionMapper> exceptionMappers,
+      Map<Class<? extends Throwable>, ExceptionHandler<? extends Throwable>> exceptionHandlers,
+      Optional<Config> config) {
     this.routeProviders = routeProviders;
     this.filters = filters;
     this.components = components;
     this.serverFeatures = serverFeatures;
     this.exceptionMapper = new CompositeExceptionMapper(exceptionMappers, exceptionHandlers);
-    this.config = loadConfig();
+    this.config = Objects.requireNonNull(config, "config must not be null").orElseGet(Config::load);
 
     // Resolve host, giving priority to the builder's value, then config, then default
     this.host =
-        host.orElse(config.getString(Defaults.SERVER_HOST_KEY).orElse(Defaults.DEFAULT_HOST));
+        host.orElse(this.config.getString(Defaults.SERVER_HOST_KEY).orElse(Defaults.DEFAULT_HOST));
 
     // Resolve port, giving priority to the builder's value, then config, then default
-    this.port = port.orElse(config.getInt(Defaults.SERVER_PORT_KEY).orElse(Defaults.DEFAULT_PORT));
+    this.port =
+        port.orElse(this.config.getInt(Defaults.SERVER_PORT_KEY).orElse(Defaults.DEFAULT_PORT));
 
     // Resolve shutdown timeout, giving priority to the builder's value, then config, then default
     this.shutdownTimeout =
         shutdownTimeout.orElse(
-            config
+            this.config
                 .getLong(Defaults.SERVER_SHUTDOWN_TIMEOUT_KEY)
                 .map(Duration::ofSeconds)
                 .orElse(Duration.ofSeconds(Defaults.DEFAULT_SHUTDOWN_TIMEOUT_SECONDS)));
@@ -121,7 +159,7 @@ public final class HelidonKestrel implements Kestrel {
     // 2. Create and configure the router from all providers
     final var router = new Router();
     filters.forEach(router::filter);
-    routeProviders.forEach(provider -> provider.configure(router));
+    routeProviders.forEach(provider -> provider.configure(router, this.config));
 
     // 3. Build Helidon routing from Kestrel's router
     var helidonRouterBuilder = HttpRouting.builder();
@@ -167,10 +205,6 @@ public final class HelidonKestrel implements Kestrel {
                 "Unsupported HTTP method: " + route.httpMethod());
       }
     }
-  }
-
-  private static Config loadConfig() {
-    return ServiceLoader.load(Config.class).findFirst().orElse(new NoOpConfig());
   }
 
   @Override

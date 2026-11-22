@@ -17,6 +17,7 @@ public abstract class KestrelBuilder {
   protected Optional<Integer> port = Optional.empty();
   protected Optional<String> host = Optional.empty();
   protected Optional<Duration> shutdownTimeout = Optional.empty();
+  protected Optional<Config> config = Optional.empty();
   protected final List<RouteProvider> routeProviders = new ArrayList<>();
   protected final List<KestrelFilter> filters = new ArrayList<>();
   protected final List<LifecycleComponent> components = new ArrayList<>();
@@ -76,14 +77,36 @@ public abstract class KestrelBuilder {
   }
 
   /**
+   * Sets the {@link Config} instance used by the server and startup route configuration.
+   *
+   * @param config The configuration instance to use.
+   * @return This builder instance for chaining.
+   */
+  public KestrelBuilder config(Config config) {
+    this.config = Optional.of(Objects.requireNonNull(config, "config must not be null"));
+    return this;
+  }
+
+  /**
    * Adds a route provider to the server configuration. Multiple providers can be added.
    *
    * @param provider A {@link RouteProvider} that defines a set of routes.
    * @return This builder instance for chaining.
    */
   public KestrelBuilder routes(RouteProvider provider) {
-    this.routeProviders.add(provider);
+    this.routeProviders.add(Objects.requireNonNull(provider, "provider must not be null"));
     return this;
+  }
+
+  /**
+   * Adds a configuration-aware route provider bound with startup {@link Config}.
+   *
+   * @param provider A {@link ConfigRouteProvider} receiving both router and startup config.
+   * @return This builder instance for chaining.
+   */
+  public KestrelBuilder routes(ConfigRouteProvider provider) {
+    Objects.requireNonNull(provider, "provider must not be null");
+    return routes(new ConfigRouteProviderAdapter(provider));
   }
 
   /**
@@ -155,5 +178,24 @@ public abstract class KestrelBuilder {
     var kestrelServer = build();
     kestrelServer.start();
     return kestrelServer;
+  }
+
+  private static final class ConfigRouteProviderAdapter implements RouteProvider {
+
+    private final ConfigRouteProvider delegate;
+
+    private ConfigRouteProviderAdapter(ConfigRouteProvider delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public void configure(Router router) {
+      delegate.configure(router, Config.load());
+    }
+
+    @Override
+    public void configure(Router router, Config resolvedConfig) {
+      delegate.configure(router, resolvedConfig);
+    }
   }
 }

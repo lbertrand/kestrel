@@ -4,8 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class DefaultConfigTest {
 
@@ -81,5 +88,63 @@ class DefaultConfigTest {
   void testNotFound() {
     DefaultConfig config = new DefaultConfig();
     assertThat(config.getString("kestrel.unknown")).isEmpty();
+  }
+
+  @Test
+  void enforcesFourTierPrecedenceAndHyphenEnvNormalization(@TempDir Path tempDir) throws Exception {
+    Files.writeString(
+        tempDir.resolve("application.properties"),
+        "app.only-base=base\napp.profiled=base\napp.env-only=base\napp.sys-prop=base\n",
+        StandardCharsets.UTF_8);
+    Files.writeString(
+        tempDir.resolve("application-dev.properties"),
+        "app.profiled=dev\napp.multi=dev\napp.env-only=dev\napp.sys-prop=dev\n",
+        StandardCharsets.UTF_8);
+    Files.writeString(
+        tempDir.resolve("application-local.properties"),
+        "app.multi=local\n",
+        StandardCharsets.UTF_8);
+
+    Map<String, String> sysProps =
+        Map.of(Defaults.PROFILE_KEY, "dev, , local", "app.sys-prop", "fromSys");
+    Map<String, String> envVars = Map.of("APP_ENV_ONLY", "fromEnv", "APP_SYS_PROP", "fromEnv");
+
+    try (var loader = new URLClassLoader(new URL[] {tempDir.toUri().toURL()}, null)) {
+      DefaultConfig config = new DefaultConfig(sysProps::get, envVars::get, loader);
+      assertThat(config.getString("app.only-base")).hasValue("base");
+      assertThat(config.getString("app.profiled")).hasValue("dev");
+      assertThat(config.getString("app.multi")).hasValue("local");
+      assertThat(config.getString("app.env-only")).hasValue("fromEnv");
+      assertThat(config.getString("app.sys-prop")).hasValue("fromSys");
+    }
+  }
+
+  @Test
+  void resolvesActiveProfileFromEnvOrBasePropertiesAndIgnoresMissingProfile(@TempDir Path tempDir)
+      throws Exception {
+    Files.writeString(
+        tempDir.resolve("application.properties"),
+        "kestrel.profile=baseprof\napp.key=base\n",
+        StandardCharsets.UTF_8);
+    Files.writeString(
+        tempDir.resolve("application-baseprof.properties"),
+        "app.key=fromBaseProfile\n",
+        StandardCharsets.UTF_8);
+    Files.writeString(
+        tempDir.resolve("application-envprof.properties"),
+        "app.key=fromEnvProfile\n",
+        StandardCharsets.UTF_8);
+
+    try (var loader = new URLClassLoader(new URL[] {tempDir.toUri().toURL()}, null)) {
+      var fromBase = new DefaultConfig(k -> null, k -> null, loader);
+      assertThat(fromBase.getString("app.key")).hasValue("fromBaseProfile");
+
+      var fromEnv =
+          new DefaultConfig(k -> null, Map.of("KESTREL_PROFILE", "envprof,missing")::get, loader);
+      assertThat(fromEnv.getString("app.key")).hasValue("fromEnvProfile");
+
+      var nullLoader = new DefaultConfig(k -> null, k -> null, null);
+      assertThat(nullLoader.getString("app.key")).isEmpty();
+    }
   }
 }
