@@ -25,9 +25,9 @@ The core philosophy is **"Write Blocking, Run Async."**
 
 Kestrel is built with a strict symmetrical modularity standard:
 
-*   **`kestrel-core`**: The programmatic engine with zero-reflection `MediaCodec<T>` SPI, global `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, and built-in typesafe configuration.
-*   **`kestrel-aot-core-api`**: Core AOT annotations (`@Kestrel`, `@Path`, `@Get`, `@Post`, `@ExceptionHandler`, etc.) and extension SPI.
-*   **`kestrel-aot-core`**: The central AOT orchestrator generating direct `*_RouteProvider`, Java 25 `switch` `KestrelGeneratedExceptionMapper`, and direct `<App>_AotApplication implements KestrelApplication` bootstraps.
+*   **`kestrel-core`**: The programmatic engine with zero-reflection `MediaCodec<T>` SPI, global `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, and typesafe `Config` / `ConfigReader<T>` / profile-aware `DefaultConfig`.
+*   **`kestrel-aot-core-api`**: Core AOT annotations (`@Kestrel`, `@Path`, `@Get`, `@Post`, `@ExceptionHandler`, `@ConfigPrefix`, `@DefaultValue`, `@Value`, etc.) and extension SPI.
+*   **`kestrel-aot-core`**: The central AOT orchestrator generating direct `*_RouteProvider`, `<Record>_ConfigReader` with startup config injection, Java 25 `switch` `KestrelGeneratedExceptionMapper`, and direct `<App>_AotApplication implements KestrelApplication` bootstraps.
 *   **`kestrel-aot-media-json-api`**: Generic JSON metadata annotations (`@io.kestrel.json.Json`).
 *   **`kestrel-aot-media-json`**: Compile-time AOT processor bridging `@Json` DTOs and routes/exception handlers to Avaje JsonB adapters and `MediaCodec<T>` code generation.
 *   **`kestrel-media-json`**: Zero-reflection JSON codec (`JsonCodec<T>` / `JsonTypes`) backed by Avaje JsonB `3.16`, shared by both Programmatic and AOT modes.
@@ -151,6 +151,48 @@ class MyAppTest {
     @Test
     void greetWorks(KestrelClient client) {
         client.get("/api/greet/Kestrel").exchange().expectStatus(200).expectBody().isEqualTo("Hello, Kestrel!");
+    }
+}
+```
+
+## Typesafe Configuration
+
+Kestrel binds typed configuration records with zero runtime reflection across both modes (`System properties -> Env vars -> application-{profile}.properties -> application.properties`):
+
+```java
+// Programmatic: explicit ConfigReader<T> bound once at startup via routes(ConfigRouteProvider)
+public record DbConfig(String url, int poolSize) {
+    static DbConfig read(Config config, String prefix) {
+        var db = config.prefixed(prefix);
+        return new DbConfig(db.getString("url").orElseThrow(), db.getInt("pool-size").orElse(16));
+    }
+}
+
+Kestrel.create()
+    .routes((r, config) -> {
+        DbConfig db = config.read("app.db", DbConfig::read);
+        r.get("/db", (req, res) -> res.ok(db, DB_CODEC));
+    })
+    .start();
+```
+
+```java
+// AOT: @ConfigPrefix generates DbConfig_ConfigReader and binds once in constructor at startup
+@ConfigPrefix("app.db")
+public record DbConfig(String url, @DefaultValue("16") int poolSize) {}
+
+@Path("/db")
+public class DbRoutes {
+    private final DbConfig db;
+
+    public DbRoutes(DbConfig db) {
+        this.db = db;
+    }
+
+    @Get
+    @Json
+    public DbConfig info() {
+        return db;
     }
 }
 ```

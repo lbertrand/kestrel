@@ -388,4 +388,23 @@ class ExampleAppTest {
 
     client.get("/products/response/9999").exchange().expectStatus(404).expectBody().isEqualTo("");
   }
+
+  @Test
+  void getConfigInfo(KestrelClient client) {
+    client
+        .get("/config/info")
+        .exchange()
+        .expectStatus(200)
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(ExampleApp.APP_INFO_CODEC)
+        .satisfies(
+            info -> {
+              assertThat(info.name()).isEqualTo("Kestrel Example");
+              assertThat(info.maxConnections()).isEqualTo(32);
+              assertThat(info.debug()).isTrue();
+              assertThat(info.timeoutMillis()).isEqualTo(500L);
+              assertThat(info.tags()).containsExactly("core", "json", "static");
+              assertThat(info.region()).isEqualTo("default");
+            });
+  }
 }

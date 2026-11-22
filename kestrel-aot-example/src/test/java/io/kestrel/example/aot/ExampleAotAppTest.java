@@ -7,6 +7,7 @@ import java.util.ServiceLoader;
 
 import io.kestrel.KestrelApplication;
 import io.kestrel.aot.testing.KestrelAotTest;
+import io.kestrel.example.aot.ConfigRoutes.AppInfoView;
 import io.kestrel.media.json.JsonCodec;
 import io.kestrel.testing.KestrelClient;
 
@@ -20,6 +21,7 @@ class ExampleAotAppTest {
   private static final JsonCodec<List<Product>> PRODUCT_LIST_CODEC =
       JsonCodec.listOf(Product.class);
   private static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
+  private static final JsonCodec<AppInfoView> APP_INFO_CODEC = JsonCodec.of(AppInfoView.class);
 
   @BeforeEach
   void clearState() {
@@ -328,5 +330,26 @@ class ExampleAotAppTest {
             .toList();
     assertThat(apps).hasSize(1);
     assertThat(apps.getFirst()).isInstanceOf(ExampleAotApp_AotApplication.class);
+  }
+
+  @Test
+  void getTypesafeConfigInfoAndExtendedValueTypes(KestrelClient client) {
+    client
+        .get("/config/info")
+        .exchange()
+        .expectStatus(200)
+        .expectHeader("Content-Type", "application/json")
+        .expectBody(APP_INFO_CODEC)
+        .satisfies(
+            info -> {
+              assertThat(info.name()).isEqualTo("Kestrel AOT Example");
+              assertThat(info.maxConnections()).isEqualTo(32);
+              assertThat(info.debug()).isTrue();
+              assertThat(info.timeoutMillis()).isEqualTo(500L);
+              assertThat(info.tags()).containsExactly("aot", "zero-reflection", "java25");
+              assertThat(info.region()).isEqualTo("default");
+            });
+
+    client.get("/config/value").exchange().expectStatus(200).expectBody().isEqualTo("true|500");
   }
 }

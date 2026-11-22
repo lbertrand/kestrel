@@ -1,5 +1,6 @@
 package io.kestrel.example;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+import io.kestrel.Config;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
@@ -25,6 +27,7 @@ public class ExampleApp {
   public static final JsonCodec<Map<String, List<Product>>> CATALOG_CODEC =
       JsonCodec.mapOf(JsonTypes.listOf(Product.class));
   public static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
+  public static final JsonCodec<AppInfo> APP_INFO_CODEC = JsonCodec.of(AppInfo.class);
 
   // In-memory "database" for products
   private static final Map<Long, Product> PRODUCTS_DB = new ConcurrentHashMap<>();
@@ -45,6 +48,27 @@ public class ExampleApp {
   // Simple Product POJO
   @Json
   public record Product(Long id, String name, double price) {}
+
+  // Typesafe startup-bound configuration DTO
+  @Json
+  public record AppInfo(
+      String name,
+      int maxConnections,
+      boolean debug,
+      long timeoutMillis,
+      List<String> tags,
+      String region) {
+    static AppInfo read(Config config, String prefix) {
+      Config info = config.prefixed(prefix);
+      return new AppInfo(
+          info.getString("name").orElseThrow(),
+          info.getInt("max-connections").orElse(16),
+          info.getBoolean("debug").orElse(false),
+          info.getDuration("timeout").orElse(Duration.ofSeconds(5)).toMillis(),
+          info.getList("tags").orElse(List.of()),
+          info.getString("region").orElse("default"));
+    }
+  }
 
   public static final class ProductNotFoundException extends RuntimeException {
     public ProductNotFoundException(long id) {
@@ -215,7 +239,11 @@ public class ExampleApp {
             ProductNotFoundException.class,
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
         .routes(
-            r -> {
+            (r, startupConfig) -> {
+              // Bind typesafe configuration once at startup
+              AppInfo appInfo = startupConfig.read("app.info", AppInfo::read);
+              r.get("/config/info", (req, res) -> res.ok(appInfo, APP_INFO_CODEC));
+
               // Group all the "hello" routes under a "/hello" prefix
               r.group("/hello", helloRoutes());
 

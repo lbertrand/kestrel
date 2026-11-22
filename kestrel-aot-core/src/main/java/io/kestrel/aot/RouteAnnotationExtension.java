@@ -28,6 +28,7 @@ import javax.tools.Diagnostic;
 import javax.tools.StandardLocation;
 
 import io.kestrel.aot.annotations.Body;
+import io.kestrel.aot.annotations.ConfigPrefix;
 import io.kestrel.aot.annotations.Delete;
 import io.kestrel.aot.annotations.Get;
 import io.kestrel.aot.annotations.Patch;
@@ -84,6 +85,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         QueryParam.class.getName(),
         Body.class.getName(),
         Value.class.getName(),
+        ConfigPrefix.class.getName(),
         Text.class.getName(),
         "io.kestrel.json.Json");
   }
@@ -140,6 +142,13 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
   private void writeRouteProvider(
       TypeElement controller, List<ExecutableElement> methods, String pkg, String cls)
       throws IOException {
+    Optional<List<? extends VariableElement>> ctorParamsOpt =
+        ConfigCodegen.resolveControllerConstructor(controller, processingEnv);
+    if (ctorParamsOpt.isEmpty()) {
+      return;
+    }
+    List<? extends VariableElement> ctorParams = ctorParamsOpt.get();
+
     ClassName routerClass = ClassName.get("io.kestrel", "Router");
     ClassName routeProvider = ClassName.get("io.kestrel", "RouteProvider");
 
@@ -148,24 +157,73 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(routeProvider);
 
-    MediaContext mediaContext = mediaProcessor.collectMediaTypes(typeBuilder, controller, methods);
+    List<VariableElement> routeConfigParams = collectStartupRouteConfigParams(methods);
+    boolean needsStartupConfig = !ctorParams.isEmpty() || !routeConfigParams.isEmpty();
+
+    if (needsStartupConfig) {
+      typeBuilder.addMethod(
+          MethodSpec.methodBuilder("configure")
+              .addAnnotation(Override.class)
+              .addModifiers(Modifier.PUBLIC)
+              .addParameter(routerClass, "router")
+              .addStatement("configure(router, $T.load())", ConfigCodegen.CONFIG_CLASS)
+              .build());
+    }
 
     MethodSpec.Builder configureMethod =
         MethodSpec.methodBuilder("configure")
             .addAnnotation(Override.class)
             .addModifiers(Modifier.PUBLIC)
-            .addParameter(routerClass, "router")
-            .addStatement("var controller = new $T()", controller);
+            .addParameter(routerClass, "router");
+    if (needsStartupConfig) {
+      configureMethod.addParameter(ConfigCodegen.CONFIG_CLASS, "startupConfig");
+    }
 
+    ConfigCodegen.emitControllerInstantiation(
+        configureMethod, controller, ctorParams, "startupConfig", processingEnv);
+
+    Map<VariableElement, String> startupRouteVars =
+        bindStartupRouteConfigParams(configureMethod, routeConfigParams);
+
+    MediaContext mediaContext = mediaProcessor.collectMediaTypes(typeBuilder, controller, methods);
     String basePath =
         Optional.ofNullable(controller.getAnnotation(Path.class)).map(Path::value).orElse("");
 
     for (var method : methods) {
-      generateRoute(configureMethod, controller, method, basePath, mediaContext);
+      generateRoute(configureMethod, controller, method, basePath, mediaContext, startupRouteVars);
     }
 
     typeBuilder.addMethod(configureMethod.build());
     JavaFile.builder(pkg, typeBuilder.build()).build().writeTo(processingEnv.getFiler());
+  }
+
+  private List<VariableElement> collectStartupRouteConfigParams(List<ExecutableElement> methods) {
+    List<VariableElement> params = new ArrayList<>();
+    for (ExecutableElement method : methods) {
+      for (VariableElement param : method.getParameters()) {
+        if (ConfigCodegen.isConfigRecordParam(param)) {
+          params.add(param);
+        }
+      }
+    }
+    return params;
+  }
+
+  private Map<VariableElement, String> bindStartupRouteConfigParams(
+      MethodSpec.Builder configureMethod, List<VariableElement> routeConfigParams) {
+    Map<VariableElement, String> bound = new HashMap<>();
+    if (routeConfigParams.isEmpty()) {
+      return bound;
+    }
+    CodeBlock.Builder body = CodeBlock.builder();
+    for (int i = 0; i < routeConfigParams.size(); i++) {
+      VariableElement param = routeConfigParams.get(i);
+      String varName = "routeCfg" + i;
+      ConfigCodegen.emitRecordRead(body, varName, "startupConfig", param, processingEnv);
+      bound.put(param, varName);
+    }
+    configureMethod.addCode(body.build());
+    return bound;
   }
 
   private void generateRoute(
@@ -173,13 +231,15 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       TypeElement controller,
       ExecutableElement method,
       String basePath,
-      MediaContext mediaContext) {
+      MediaContext mediaContext,
+      Map<VariableElement, String> startupRouteVars) {
     String fullPath = basePath + getSubPath(method);
     validatePathParams(fullPath, method);
 
     CodeBlock.Builder lambdaBody = CodeBlock.builder();
     List<String> args = new ArrayList<>();
-    boolean methodNeedsConfig = processParameters(lambdaBody, args, method, mediaContext);
+    boolean methodNeedsConfig =
+        processParameters(lambdaBody, args, method, mediaContext, startupRouteVars);
 
     CodeBlock methodCall =
         CodeBlock.of("controller.$L($L)", method.getSimpleName(), String.join(", ", args));
@@ -198,7 +258,11 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
   }
 
   private boolean processParameters(
-      CodeBlock.Builder body, List<String> args, ExecutableElement method, MediaContext context) {
+      CodeBlock.Builder body,
+      List<String> args,
+      ExecutableElement method,
+      MediaContext context,
+      Map<VariableElement, String> startupRouteVars) {
     boolean needsConfig = false;
     for (VariableElement param : method.getParameters()) {
       String argName = param.getSimpleName().toString();
@@ -209,9 +273,11 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       QueryParam queryAnno = param.getAnnotation(QueryParam.class);
       Body bodyAnno = param.getAnnotation(Body.class);
 
-      if (valueAnno != null) {
+      if (startupRouteVars.containsKey(param)) {
+        argName = startupRouteVars.get(param);
+      } else if (valueAnno != null) {
         needsConfig = true;
-        generateConfigInjection(body, param, valueAnno);
+        ConfigCodegen.emitValueInjection(body, argName, "config", param, valueAnno, processingEnv);
       } else if (pathAnno != null) {
         generateLookup(body, "pathParam", pathAnno.value(), argName, type, false);
       } else if (queryAnno != null) {
@@ -289,27 +355,6 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       int status = method.getAnnotation(Post.class) != null ? 201 : 200;
       body.addStatement("res.status($L)", status);
       body.add(gen.generateWrite(fieldName, "res", value));
-    }
-  }
-
-  private void generateConfigInjection(CodeBlock.Builder body, Element element, Value v) {
-    String name = element.getSimpleName().toString();
-    TypeName type = TypeName.get(element.asType());
-    String defaultValue = v.defaultValue();
-    if (type.equals(TypeName.INT) || type.box().equals(ClassName.get(Integer.class))) {
-      body.add(
-          "var $L = config.getInt($S).orElse($L);\n",
-          name,
-          v.value(),
-          defaultValue.isEmpty() ? "0" : defaultValue);
-    } else if (type.equals(TypeName.LONG) || type.box().equals(ClassName.get(Long.class))) {
-      body.add(
-          "var $L = config.getLong($S).orElse($L);\n",
-          name,
-          v.value(),
-          defaultValue.isEmpty() ? "0L" : defaultValue + "L");
-    } else {
-      body.add("var $L = config.getString($S).orElse($S);\n", name, v.value(), defaultValue);
     }
   }
 
