@@ -22,6 +22,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-static-files-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-media-json-api</artifactId>
         </dependency>
         <dependency>
@@ -30,7 +34,16 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-static-files</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-media-json</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-static-files</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
@@ -71,7 +84,7 @@
                         <configuration>
                             <archive>
                                 <manifest>
-                                    <mainClass>io.kestrel.example.aot.ExampleAotApp_AotApplication</mainClass>
+                                    <mainClass>io.kestrel.example.aot.ExampleAotApp</mainClass>
                                 </manifest>
                             </archive>
                             <descriptorRefs>
@@ -101,6 +114,11 @@
                         <path>
                             <groupId>io.kestrel</groupId>
                             <artifactId>kestrel-aot-core</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.kestrel</groupId>
+                            <artifactId>kestrel-aot-features-static-files</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>

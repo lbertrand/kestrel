@@ -3,6 +3,7 @@ package io.kestrel.aot;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -53,6 +54,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
 
   private ProcessingEnvironment processingEnv;
   private final Map<TypeElement, List<ExecutableElement>> routesToProcess = new HashMap<>();
+  private final List<ClassName> generatedProviderClasses = new ArrayList<>();
   private List<MediaGenerator> mediaGenerators;
   private MediaProcessor mediaProcessor;
 
@@ -107,17 +109,32 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       return;
     }
 
+    List<Map.Entry<TypeElement, List<ExecutableElement>>> sortedEntries =
+        routesToProcess.entrySet().stream()
+            .sorted(Comparator.comparing(e -> e.getKey().getQualifiedName().toString()))
+            .toList();
+
     List<String> generatedProviders = new ArrayList<>();
-    for (var entry : routesToProcess.entrySet()) {
+    for (var entry : sortedEntries) {
       TypeElement controller = entry.getKey();
       String pkg =
           processingEnv.getElementUtils().getPackageOf(controller).getQualifiedName().toString();
       String cls = controller.getSimpleName() + "_RouteProvider";
 
       writeRouteProvider(controller, entry.getValue(), pkg, cls);
+      generatedProviderClasses.add(ClassName.get(pkg, cls));
       generatedProviders.add(pkg + "." + cls);
     }
     writeServiceFile(generatedProviders);
+  }
+
+  @Override
+  public List<CodeBlock> contributeToApplication(String builderVar) {
+    List<CodeBlock> contributions = new ArrayList<>();
+    for (ClassName providerClass : generatedProviderClasses) {
+      contributions.add(CodeBlock.of("$L.routes(new $T());\n", builderVar, providerClass));
+    }
+    return contributions;
   }
 
   private void writeRouteProvider(

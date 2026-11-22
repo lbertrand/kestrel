@@ -1,6 +1,22 @@
 package io.kestrel.example.aot;
 
-import io.kestrel.aot.annotations.Kestrel;
+import static io.kestrel.Kestrel.run;
 
-@Kestrel // Mark this as the Kestrel application entry point for AOT
-public class ExampleAotApp {}
+import io.kestrel.aot.annotations.Kestrel;
+import io.kestrel.aot.staticfiles.StaticFiles;
+
+/** AOT example application entry point. */
+@Kestrel
+@StaticFiles(location = "static", context = "/")
+@StaticFiles(location = "static", context = "/assets")
+public class ExampleAotApp {
+
+  /**
+   * Starts the AOT-compiled Kestrel example application.
+   *
+   * @param args Command-line arguments.
+   */
+  public static void main(String[] args) {
+    run(args);
+  }
+}

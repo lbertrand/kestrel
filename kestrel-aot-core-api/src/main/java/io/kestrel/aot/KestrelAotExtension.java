@@ -1,9 +1,12 @@
 package io.kestrel.aot;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
+
+import com.palantir.javapoet.CodeBlock;
 
 /**
  * Service Provider Interface (SPI) for Kestrel AOT extensions. *
@@ -48,4 +51,17 @@ public interface KestrelAotExtension {
    * @throws IOException If an I/O error occurs during file writing.
    */
   default void generateInitial() throws IOException {}
+
+  /**
+   * Returns direct programmatic builder statements contributed to the generated {@code createApp()}
+   * method of the {@code @Kestrel} application bootstrap (e.g., {@code builder.routes(...)} or
+   * {@code builder.feature(...)}).
+   *
+   * @param builderVar The variable name of the {@code KestrelBuilder} inside {@code createApp()}.
+   * @return Ordered list of JavaPoet {@link CodeBlock} statements to emit inside {@code
+   *     createApp()}.
+   */
+  default List<CodeBlock> contributeToApplication(String builderVar) {
+    return List.of();
+  }
 }

@@ -1,7 +1,9 @@
 package io.kestrel.aot;
 
 import java.io.IOException;
+import java.io.Writer;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -10,27 +12,29 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
+import javax.tools.StandardLocation;
 
 import io.kestrel.aot.annotations.Kestrel;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 
 /**
- * The core AOT extension for Kestrel applications. *
+ * The core AOT extension for Kestrel applications.
  *
- * <p>This extension is responsible for processing the {@link Kestrel} annotation and generating the
- * main application bootstrap class. It orchestrates the discovery of {@code RouteProvider}
- * implementations at runtime using the {@code ServiceLoader} pattern.
+ * <p>This extension processes the {@link Kestrel} annotation and generates the main application
+ * bootstrap class implementing {@code KestrelApplication} with direct programmatic wiring.
  */
 @AutoService(KestrelAotExtension.class)
 public class CoreAotExtension implements KestrelAotExtension {
 
   private ProcessingEnvironment processingEnv;
   private TypeElement kestrelAppElement;
+  private boolean hasErrors;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -55,6 +59,7 @@ public class CoreAotExtension implements KestrelAotExtension {
 
         // Enforce singleton application class constraint
         if (this.kestrelAppElement != null && !this.kestrelAppElement.equals(kestrelAppClass)) {
+          hasErrors = true;
           processingEnv
               .getMessager()
               .printMessage(
@@ -77,13 +82,20 @@ public class CoreAotExtension implements KestrelAotExtension {
   }
 
   /**
-   * Generates the AOT bootstrap class for the Kestrel application. *
+   * Generates the AOT bootstrap class for the Kestrel application.
    *
-   * <p>The generated class includes a {@code main} method that initializes the Kestrel runtime,
-   * loads all registered {@code RouteProvider} instances, and starts the server.
+   * <p>The generated class implements {@code KestrelApplication} and delegates directly to any
+   * AOT-contributed builders before exposing a {@code main} entry point.
    */
   @Override
   public void generate() throws IOException {
+    generateApplication(List.of());
+  }
+
+  void generateApplication(List<CodeBlock> contributions) throws IOException {
+    if (hasErrors) {
+      return;
+    }
     if (kestrelAppElement == null) {
       processingEnv
           .getMessager()
@@ -102,35 +114,41 @@ public class CoreAotExtension implements KestrelAotExtension {
     var appClassName = kestrelAppElement.getSimpleName().toString();
     var generatedClassName = appClassName + "_AotApplication";
 
-    // Decoupled ClassNames to ensure generation works even if types aren't on processor path
     var kestrel = ClassName.get("io.kestrel", "Kestrel");
-    var routeProvider = ClassName.get("io.kestrel", "RouteProvider");
-    var exceptionMapper = ClassName.get("io.kestrel", "ExceptionMapper");
-    var serviceLoader = ClassName.get("java.util", "ServiceLoader");
+    var kestrelApplication = ClassName.get("io.kestrel", "KestrelApplication");
+    var generatedType = ClassName.get(packageName, generatedClassName);
+
+    var createAppBody = CodeBlock.builder().addStatement("var builder = $T.create()", kestrel);
+    for (CodeBlock contribution : contributions) {
+      createAppBody.add(contribution);
+    }
+    createAppBody.addStatement("return builder.build()");
+
+    var createAppMethod =
+        MethodSpec.methodBuilder("createApp")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .returns(kestrel)
+            .addCode(createAppBody.build())
+            .build();
 
     var mainMethod =
         MethodSpec.methodBuilder("main")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .addParameter(String[].class, "args")
-            .addStatement("var builder = $T.create()", kestrel)
-            .beginControlFlow(
-                "for (var provider : $T.load($T.class))", serviceLoader, routeProvider)
-            .addStatement("builder.routes(provider)")
-            .endControlFlow()
-            .beginControlFlow(
-                "for (var mapper : $T.load($T.class))", serviceLoader, exceptionMapper)
-            .addStatement("builder.exceptionMapper(mapper)")
-            .endControlFlow()
-            .addStatement("builder.build().start()")
+            .addStatement("new $T().createApp().start()", generatedType)
             .build();
 
     var mainApplicationClass =
         TypeSpec.classBuilder(generatedClassName)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+            .addSuperinterface(kestrelApplication)
+            .addMethod(createAppMethod)
             .addMethod(mainMethod)
             .build();
 
     JavaFile.builder(packageName, mainApplicationClass).build().writeTo(processingEnv.getFiler());
+    writeApplicationServiceFile(packageName + "." + generatedClassName);
 
     processingEnv
         .getMessager()
@@ -140,6 +158,19 @@ public class CoreAotExtension implements KestrelAotExtension {
                 + packageName
                 + "."
                 + generatedClassName);
+  }
+
+  private void writeApplicationServiceFile(String implementationClass) throws IOException {
+    var file =
+        processingEnv
+            .getFiler()
+            .createResource(
+                StandardLocation.CLASS_OUTPUT,
+                "",
+                "META-INF/services/io.kestrel.KestrelApplication");
+    try (Writer writer = file.openWriter()) {
+      writer.write(implementationClass + "\n");
+    }
   }
 
   /**

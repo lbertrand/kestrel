@@ -56,6 +56,7 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
   private final List<HandlerMeta> handlers = new ArrayList<>();
   private final Set<String> seenExceptionTypes = new HashSet<>();
   private boolean hasErrors;
+  private boolean generated;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -211,6 +212,16 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
         .build()
         .writeTo(processingEnv.getFiler());
     writeServiceFile();
+    generated = true;
+  }
+
+  @Override
+  public List<CodeBlock> contributeToApplication(String builderVar) {
+    if (!generated) {
+      return List.of();
+    }
+    ClassName mapperClass = ClassName.get(GENERATED_PACKAGE, GENERATED_CLASS);
+    return List.of(CodeBlock.of("$L.exceptionMapper(new $T());\n", builderVar, mapperClass));
   }
 
   private Map<TypeElement, List<ExecutableElement>> groupMethodsByOwner() {

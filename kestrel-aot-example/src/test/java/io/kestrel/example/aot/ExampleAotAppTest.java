@@ -3,7 +3,10 @@ package io.kestrel.example.aot;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.ServiceLoader;
 
+import io.kestrel.Kestrel;
+import io.kestrel.KestrelApplication;
 import io.kestrel.aot.testing.AotAppProvider;
 import io.kestrel.media.json.JsonCodec;
 import io.kestrel.testing.KestrelClient;
@@ -290,5 +293,55 @@ class ExampleAotAppTest {
         .expectHeader("X-Empty", "true")
         .expectBody()
         .isEqualTo("");
+  }
+
+  @Test
+  void generatedKestrelApplicationServesStaticFilesRoutesAndErrors() {
+    List<KestrelApplication> apps =
+        ServiceLoader.load(KestrelApplication.class).stream()
+            .map(ServiceLoader.Provider::get)
+            .toList();
+    assertThat(apps).hasSize(1);
+    assertThat(apps.getFirst()).isInstanceOf(ExampleAotApp_AotApplication.class);
+
+    Kestrel app = apps.getFirst().createApp();
+    app.start(0);
+    try {
+      KestrelClient directClient = new KestrelClient(app.actualPort());
+      directClient
+          .get("/index.html")
+          .exchange()
+          .expectStatus(200)
+          .expectHeader("Content-Type", "text/html")
+          .expectBody()
+          .contains("<h1>Welcome to Kestrel!</h1>");
+      directClient
+          .get("/assets/index.html")
+          .exchange()
+          .expectStatus(200)
+          .expectHeader("Content-Type", "text/html")
+          .expectBody()
+          .contains("<h1>Welcome to Kestrel!</h1>");
+      directClient
+          .get("/test.txt")
+          .exchange()
+          .expectStatus(200)
+          .expectBody()
+          .isEqualTo("hello world");
+      directClient
+          .get("/hello")
+          .exchange()
+          .expectStatus(200)
+          .expectBody()
+          .isEqualTo("Hello, World!");
+      directClient
+          .get("/products/error/999")
+          .exchange()
+          .expectStatus(404)
+          .expectBody(ERROR_CODEC)
+          .satisfies(error -> assertThat(error.message()).isEqualTo("Product 999 not found"));
+    } finally {
+      app.stop();
+    }
   }
 }

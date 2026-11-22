@@ -2,6 +2,7 @@ package io.kestrel.aot;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.ServiceLoader;
@@ -15,6 +16,7 @@ import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 
 import com.google.auto.service.AutoService;
+import com.palantir.javapoet.CodeBlock;
 
 /**
  * The central orchestrator for the Kestrel Ahead-Of-Time (AOT) build process.
@@ -47,6 +49,7 @@ public class KestrelAotProcessor extends AbstractProcessor {
                       Diagnostic.Kind.NOTE,
                       "Kestrel AOT: Loaded extension [" + ext.getClass().getSimpleName() + "]");
             });
+    extensions.sort(Comparator.comparing(ext -> ext.getClass().getName()));
   }
 
   /**
@@ -84,18 +87,46 @@ public class KestrelAotProcessor extends AbstractProcessor {
       processingEnv
           .getMessager()
           .printMessage(Diagnostic.Kind.NOTE, "Kestrel AOT: Processing Over reached");
-      for (KestrelAotExtension ext : extensions) {
-        try {
-          ext.generate();
-        } catch (IOException e) {
-          processingEnv
-              .getMessager()
-              .printMessage(
-                  Diagnostic.Kind.ERROR, "Kestrel AOT: Generation failed: " + e.getMessage());
-        }
-      }
+      runFinalGeneration();
     }
     return false;
+  }
+
+  private void runFinalGeneration() {
+    CoreAotExtension coreExtension = null;
+    for (KestrelAotExtension ext : extensions) {
+      if (ext instanceof CoreAotExtension core) {
+        coreExtension = core;
+        continue;
+      }
+      generateExtension(ext);
+    }
+    if (coreExtension == null) {
+      return;
+    }
+    List<CodeBlock> contributions = new ArrayList<>();
+    for (KestrelAotExtension ext : extensions) {
+      if (ext != coreExtension) {
+        contributions.addAll(ext.contributeToApplication("builder"));
+      }
+    }
+    try {
+      coreExtension.generateApplication(contributions);
+    } catch (IOException e) {
+      processingEnv
+          .getMessager()
+          .printMessage(Diagnostic.Kind.ERROR, "Kestrel AOT: Generation failed: " + e.getMessage());
+    }
+  }
+
+  private void generateExtension(KestrelAotExtension ext) {
+    try {
+      ext.generate();
+    } catch (IOException e) {
+      processingEnv
+          .getMessager()
+          .printMessage(Diagnostic.Kind.ERROR, "Kestrel AOT: Generation failed: " + e.getMessage());
+    }
   }
 
   /** Returns the aggregate of all annotation types supported by the loaded extensions. */

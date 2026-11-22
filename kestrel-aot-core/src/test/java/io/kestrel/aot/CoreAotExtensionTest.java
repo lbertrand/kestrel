@@ -8,6 +8,7 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 import javax.tools.JavaFileObject;
+import javax.tools.StandardLocation;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -43,10 +44,79 @@ class CoreAotExtensionTest {
 
     generatedSubject.contentsAsUtf8String().contains("package com.example;");
     generatedSubject.contentsAsUtf8String().contains("import io.kestrel.Kestrel;");
-    generatedSubject.contentsAsUtf8String().contains("public final class MyApp_AotApplication");
-    generatedSubject.contentsAsUtf8String().contains("Kestrel.create()");
-    generatedSubject.contentsAsUtf8String().contains("builder.routes(provider)");
-    generatedSubject.contentsAsUtf8String().contains("builder.exceptionMapper(mapper)");
+    generatedSubject.contentsAsUtf8String().contains("import io.kestrel.KestrelApplication;");
+    generatedSubject
+        .contentsAsUtf8String()
+        .contains("public final class MyApp_AotApplication implements KestrelApplication");
+    generatedSubject.contentsAsUtf8String().contains("public Kestrel createApp()");
+    generatedSubject.contentsAsUtf8String().contains("var builder = Kestrel.create();");
+    generatedSubject.contentsAsUtf8String().contains("return builder.build();");
+    generatedSubject
+        .contentsAsUtf8String()
+        .contains("new MyApp_AotApplication().createApp().start();");
+    generatedSubject.contentsAsUtf8String().doesNotContain("ServiceLoader");
+
+    assertThat(compilation)
+        .generatedFile(
+            StandardLocation.CLASS_OUTPUT, "META-INF/services/io.kestrel.KestrelApplication")
+        .contentsAsUtf8String()
+        .contains("com.example.MyApp_AotApplication");
+  }
+
+  @Test
+  void shouldWireRoutesAndExceptionMapperDirectlyIntoCreateApp() {
+    JavaFileObject appClass =
+        JavaFileObjects.forSourceLines(
+            "com.example.WiredApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "@Kestrel",
+            "public class WiredApp {}");
+
+    JavaFileObject routesClass =
+        JavaFileObjects.forSourceLines(
+            "com.example.HiRoutes",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Get;",
+            "public class HiRoutes {",
+            "  @Get(\"/hi\") public String hi() { return \"hi\"; }",
+            "}");
+
+    JavaFileObject exceptionHandlers =
+        JavaFileObjects.forSourceLines(
+            "com.example.GlobalErrors",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.ExceptionHandler;",
+            "public class GlobalErrors {",
+            "  @ExceptionHandler(status = 400)",
+            "  public String onBad(IllegalArgumentException ex) { return ex.getMessage(); }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(
+                Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+                    .map(File::new)
+                    .collect(Collectors.toList()))
+            .compile(appClass, routesClass, exceptionHandlers);
+
+    assertThat(compilation).succeeded();
+
+    var generated =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.WiredApp_AotApplication")
+            .contentsAsUtf8String();
+    generated.contains("implements KestrelApplication");
+    generated.contains("builder.routes(new HiRoutes_RouteProvider());");
+    generated.contains("builder.exceptionMapper(new KestrelGeneratedExceptionMapper());");
+    generated.doesNotContain("ServiceLoader");
+
+    assertThat(compilation)
+        .generatedFile(
+            StandardLocation.CLASS_OUTPUT, "META-INF/services/io.kestrel.KestrelApplication")
+        .contentsAsUtf8String()
+        .contains("com.example.WiredApp_AotApplication");
   }
 
   @Test
