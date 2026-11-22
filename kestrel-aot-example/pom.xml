@@ -22,6 +22,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-config-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-static-files-api</artifactId>
         </dependency>
         <dependency>
@@ -34,11 +38,20 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-config</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-static-files</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-media-json</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-config</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
@@ -114,6 +127,11 @@
                         <path>
                             <groupId>io.kestrel</groupId>
                             <artifactId>kestrel-aot-core</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.kestrel</groupId>
+                            <artifactId>kestrel-aot-features-config</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>

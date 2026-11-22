@@ -36,7 +36,9 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-media-json`: Zero-reflection JSON runtime (`JsonCodec<T>` / `JsonTypes`) implementing `MediaCodec<T>` backed by Avaje JsonB `3.16`, shared by both Programmatic and AOT modes (Yasson and dynamic `MediaSupport`/`MediaContext` removed).
 * **Feature Ecosystem**:
     *   `kestrel-features-static-files`: High-performance programmatic asset serving (`StaticFiles`).
-    *   `kestrel-features-config`: Library-agnostic dynamic configuration provider (`DynamicConfig` / `DynamicConfigBuilder`) backed internally by Helidon Config `4.5.7` + YAML with file watching, polling, Kubernetes directory support, and `ServiceLoader` discovery.
+    *   `kestrel-features-config`: Library-agnostic dynamic configuration provider (`DynamicConfig` / `DynamicConfigBuilder`) backed internally by Helidon Config `4.5.7` + YAML with file watching, polling, and Kubernetes directory support.
+    *   `kestrel-aot-features-config-api`: Repeatable `@ConfigSource` metadata annotation (`@io.kestrel.aot.config.ConfigSource`).
+    *   `kestrel-aot-features-config`: Compile-time `@ConfigSource` validation and direct `DynamicConfig.builder()` wiring (`ConfigAotExtension`, eliminating runtime `ServiceLoader` lookups).
     *   `kestrel-aot-features-static-files-api`: Repeatable `@StaticFiles` metadata annotation (`@io.kestrel.aot.staticfiles.StaticFiles`).
     *   `kestrel-aot-features-static-files`: AOT validation and direct builder contribution (`StaticFilesAotExtension`).
 * **Testing**: `kestrel-testing` (meta-annotation-aware `@KestrelTest` via JUnit `AnnotationSupport.findAnnotation`) and `kestrel-aot-testing` (`@KestrelAotTest` and `AotAppProvider` delegating directly to generated `KestrelApplication`) provide zero-reflection integration testing utilities using `MediaReader<T>` / `MediaWriter<T>`.

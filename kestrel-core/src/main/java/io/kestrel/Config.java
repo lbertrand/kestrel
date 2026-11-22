@@ -2,13 +2,11 @@ package io.kestrel;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.ServiceLoader;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -16,8 +14,8 @@ import java.util.function.Consumer;
 import io.kestrel.exception.ConfigException;
 
 /**
- * Service Provider Interface (SPI) for accessing configuration values with zero-reflection typed
- * conversions, live refresh subscriptions, and record binding.
+ * Abstraction for accessing configuration values with zero-reflection typed conversions, live
+ * refresh subscriptions, and record binding.
  */
 @FunctionalInterface
 public interface Config {
@@ -29,16 +27,6 @@ public interface Config {
     /** Unregisters the associated configuration change listener. */
     @Override
     void close();
-  }
-
-  /**
-   * Returns the discovery priority used by {@link #load()} when multiple {@link Config} service
-   * providers are on the classpath. Higher values take precedence.
-   *
-   * @return The provider priority (defaults to {@code 0}).
-   */
-  default int priority() {
-    return 0;
   }
 
   /**
@@ -236,16 +224,13 @@ public interface Config {
   }
 
   /**
-   * Discovers and loads the highest-priority {@link Config} provider via {@link ServiceLoader},
-   * falling back to {@link NoOpConfig} if none is registered.
+   * Creates and loads a {@link DefaultConfig} resolved from system properties, environment
+   * variables, and classpath properties files.
    *
-   * @return The loaded {@link Config} instance.
+   * @return A newly loaded {@link DefaultConfig} instance.
    */
   static Config load() {
-    return ServiceLoader.load(Config.class).stream()
-        .map(ServiceLoader.Provider::get)
-        .max(Comparator.comparingInt(Config::priority))
-        .orElseGet(NoOpConfig::new);
+    return new DefaultConfig();
   }
 
   /**

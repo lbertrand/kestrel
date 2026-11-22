@@ -5,10 +5,12 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Function;
@@ -16,13 +18,18 @@ import java.util.function.Supplier;
 
 import io.kestrel.exception.ConfigException;
 
+import io.helidon.common.media.type.MediaType;
 import io.helidon.config.ConfigSources;
 import io.helidon.config.DirectoryConfigSource;
 import io.helidon.config.FileConfigSource;
 import io.helidon.config.FileSystemWatcher;
 import io.helidon.config.PollingStrategies;
 import io.helidon.config.UrlConfigSource;
+import io.helidon.config.spi.ConfigContext;
+import io.helidon.config.spi.ConfigParser;
 import io.helidon.config.spi.ConfigSource;
+import io.helidon.config.spi.ParsableSource;
+import io.helidon.config.spi.PollableSource;
 import io.helidon.config.spi.PollingStrategy;
 
 /**
@@ -136,6 +143,21 @@ public final class DynamicConfigBuilder {
    * @return This builder.
    */
   public DynamicConfigBuilder url(URI uri) {
+    return addUrlSource(uri, false);
+  }
+
+  /**
+   * Adds an optional URL/URI configuration source (for example {@code file:///...} or {@code
+   * http://...}).
+   *
+   * @param uri Configuration URI.
+   * @return This builder.
+   */
+  public DynamicConfigBuilder optionalUrl(URI uri) {
+    return addUrlSource(uri, true);
+  }
+
+  private DynamicConfigBuilder addUrlSource(URI uri, boolean optional) {
     Objects.requireNonNull(uri, "uri must not be null");
     URL resolvedUrl;
     try {
@@ -145,12 +167,15 @@ public final class DynamicConfigBuilder {
     }
     sourceFactories.add(
         (scheduler, hooks) -> {
-          UrlConfigSource.Builder builder = ConfigSources.url(resolvedUrl);
+          UrlConfigSource.Builder builder = ConfigSources.url(resolvedUrl).optional(optional);
           if (scheduler != null && pollInterval != null) {
             PollingStrategy strategy = createPollingStrategy(scheduler, hooks);
             builder.pollingStrategy(strategy);
           }
-          return builder;
+          if (!optional) {
+            return builder;
+          }
+          return () -> new OptionalUrlConfigSource(builder.build());
         });
     return this;
   }
@@ -320,5 +345,59 @@ public final class DynamicConfigBuilder {
     FileSystemWatcher watcher = FileSystemWatcher.builder().executor(scheduler).build();
     hooks.add(watcher::stop);
     return watcher;
+  }
+
+  private static final class OptionalUrlConfigSource
+      implements ConfigSource, ParsableSource, PollableSource<Instant> {
+
+    private final UrlConfigSource delegate;
+
+    private OptionalUrlConfigSource(UrlConfigSource delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public boolean optional() {
+      return true;
+    }
+
+    @Override
+    public String description() {
+      return delegate.description();
+    }
+
+    @Override
+    public void init(ConfigContext context) {
+      delegate.init(context);
+    }
+
+    @Override
+    public Optional<ConfigParser.Content> load() {
+      try {
+        return delegate.load();
+      } catch (io.helidon.config.ConfigException e) {
+        return Optional.empty();
+      }
+    }
+
+    @Override
+    public Optional<ConfigParser> parser() {
+      return delegate.parser();
+    }
+
+    @Override
+    public Optional<MediaType> mediaType() {
+      return delegate.mediaType();
+    }
+
+    @Override
+    public boolean isModified(Instant stamp) {
+      return delegate.isModified(stamp);
+    }
+
+    @Override
+    public Optional<PollingStrategy> pollingStrategy() {
+      return delegate.pollingStrategy();
+    }
   }
 }

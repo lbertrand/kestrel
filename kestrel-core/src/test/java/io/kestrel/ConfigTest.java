@@ -3,11 +3,6 @@ package io.kestrel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +14,6 @@ import java.util.function.Consumer;
 import io.kestrel.exception.ConfigException;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class ConfigTest {
 
@@ -48,18 +42,6 @@ class ConfigTest {
       for (Consumer<Config> listener : listeners) {
         listener.accept(snapshot);
       }
-    }
-  }
-
-  public static final class HighPriorityConfig implements Config {
-    @Override
-    public int priority() {
-      return 50;
-    }
-
-    @Override
-    public Optional<String> getString(String key) {
-      return "priority.source".equals(key) ? Optional.of("high") : Optional.empty();
     }
   }
 
@@ -175,36 +157,8 @@ class ConfigTest {
   }
 
   @Test
-  void loadDiscoversDefaultConfigAndFallsBackToNoOp() throws Exception {
+  void loadReturnsDefaultConfigDirectly() {
     assertThat(Config.load()).isInstanceOf(DefaultConfig.class);
-
-    ClassLoader previous = Thread.currentThread().getContextClassLoader();
-    try (var emptyLoader = new URLClassLoader(new URL[0], null)) {
-      Thread.currentThread().setContextClassLoader(emptyLoader);
-      assertThat(Config.load()).isInstanceOf(NoOpConfig.class);
-    } finally {
-      Thread.currentThread().setContextClassLoader(previous);
-    }
-  }
-
-  @Test
-  void loadSelectsHighestPriorityServiceProvider(@TempDir Path tempDir) throws Exception {
-    assertThat(Config.fromMap(Map.of()).priority()).isZero();
-    Path servicesFile = tempDir.resolve("META-INF/services/io.kestrel.Config");
-    Files.createDirectories(servicesFile.getParent());
-    Files.writeString(
-        servicesFile, HighPriorityConfig.class.getName() + "\n", StandardCharsets.UTF_8);
-
-    ClassLoader previous = Thread.currentThread().getContextClassLoader();
-    try (var loader = new URLClassLoader(new URL[] {tempDir.toUri().toURL()}, previous)) {
-      Thread.currentThread().setContextClassLoader(loader);
-      Config loaded = Config.load();
-      assertThat(loaded).isInstanceOf(HighPriorityConfig.class);
-      assertThat(loaded.priority()).isEqualTo(50);
-      assertThat(loaded.getString("priority.source")).hasValue("high");
-    } finally {
-      Thread.currentThread().setContextClassLoader(previous);
-    }
   }
 
   @Test

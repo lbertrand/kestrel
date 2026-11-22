@@ -26,8 +26,8 @@ import io.helidon.config.ConfigSources;
  * YAML/properties sources, and live reloading without application restarts.
  *
  * <p>Backed internally by Helidon Config while exposing zero Helidon types on the Kestrel API.
- * Discovered automatically by {@link Config#load()} via {@link java.util.ServiceLoader} with higher
- * priority than {@link io.kestrel.DefaultConfig}.
+ * Enable explicitly via {@link #create()}, {@link #builder()}, or {@code @ConfigSource} in AOT
+ * mode.
  */
 public final class DynamicConfig implements Config, AutoCloseable {
 
@@ -36,8 +36,6 @@ public final class DynamicConfig implements Config, AutoCloseable {
 
   /** Configuration key specifying the polling interval for external reloadable config sources. */
   public static final String POLL_INTERVAL_KEY = "kestrel.config.poll-interval";
-
-  static final int PROVIDER_PRIORITY = 100;
 
   private final AtomicReference<SnapshotState> current;
   private final Supplier<io.helidon.config.Config> snapshotSupplier;
@@ -81,6 +79,16 @@ public final class DynamicConfig implements Config, AutoCloseable {
   }
 
   /**
+   * Creates a default {@link DynamicConfig} resolved from system properties, environment variables,
+   * optional {@link #LOCATION_KEY} external paths, active profiles, and classpath config files.
+   *
+   * @return A ready-to-use default {@link DynamicConfig}.
+   */
+  public static DynamicConfig create() {
+    return new DynamicConfig();
+  }
+
+  /**
    * Creates a fluent builder for programmatic construction of a {@link DynamicConfig}.
    *
    * @return A new {@link DynamicConfigBuilder}.
@@ -92,11 +100,6 @@ public final class DynamicConfig implements Config, AutoCloseable {
   static DynamicConfig createDefault(
       Function<String, String> systemPropertyLookup, Function<String, String> envLookup) {
     return new DynamicConfig(createDefaultState(systemPropertyLookup, envLookup));
-  }
-
-  @Override
-  public int priority() {
-    return PROVIDER_PRIORITY;
   }
 
   @Override

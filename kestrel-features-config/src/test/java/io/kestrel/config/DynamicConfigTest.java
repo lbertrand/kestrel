@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.kestrel.Config;
 import io.kestrel.ConfigRef;
+import io.kestrel.DefaultConfig;
 import io.kestrel.Defaults;
 import io.kestrel.Kestrel;
 import io.kestrel.exception.ConfigException;
@@ -59,7 +60,6 @@ class DynamicConfigTest {
         StandardCharsets.UTF_8);
 
     try (DynamicConfig config = DynamicConfig.builder().file(yamlFile).build()) {
-      assertThat(config.priority()).isEqualTo(100);
       assertThat(config.getString("app.info.name")).hasValue("Kestrel Dynamic");
       assertThat(config.getInt("app.info.max-connections")).hasValue(64);
       assertThat(config.getList("app.info.tags"))
@@ -100,6 +100,10 @@ class DynamicConfigTest {
     Path urlFile = tempDir.resolve("remote.properties");
     Files.writeString(urlFile, "k.from-url=urlVal\n", StandardCharsets.UTF_8);
 
+    Path presentOptionalUrl = tempDir.resolve("optional-present.properties");
+    Files.writeString(
+        presentOptionalUrl, "k.from-optional-url=optUrlVal\n", StandardCharsets.UTF_8);
+
     Path configDir = tempDir.resolve("cm");
     Files.createDirectories(configDir);
     Files.writeString(configDir.resolve("dir.key"), "mounted-secret", StandardCharsets.UTF_8);
@@ -117,6 +121,8 @@ class DynamicConfigTest {
                     })
             .file(file)
             .url(urlFile.toUri())
+            .optionalUrl(presentOptionalUrl.toUri())
+            .optionalUrl(tempDir.resolve("missing-url.properties").toUri())
             .directory(configDir)
             .optionalDirectory(tempDir.resolve("missing-dir"))
             .optionalFile(tempDir.resolve("missing.yaml"))
@@ -130,6 +136,7 @@ class DynamicConfigTest {
       assertThat(config.getString("k.from-env")).hasValue("envVal");
       assertThat(config.getString("k.from-file")).hasValue("fileVal");
       assertThat(config.getString("k.from-url")).hasValue("urlVal");
+      assertThat(config.getString("k.from-optional-url")).hasValue("optUrlVal");
       assertThat(config.getString("dir.key")).hasValue("mounted-secret");
       assertThat(config.getString("k.from-map")).hasValue("mapVal");
       assertThat(config.getString("k.from-classpath")).hasValue("classpathVal");
@@ -300,9 +307,12 @@ class DynamicConfigTest {
   }
 
   @Test
-  void serviceLoaderDiscoversDynamicConfigAndSupportsLocationsAndProfiles(@TempDir Path tempDir)
-      throws Exception {
-    assertThat(Config.load()).isInstanceOf(DynamicConfig.class);
+  void createUsesDefaultsWithoutOverridingCoreConfigLoadAndSupportsLocationsAndProfiles(
+      @TempDir Path tempDir) throws Exception {
+    assertThat(Config.load()).isInstanceOf(DefaultConfig.class);
+    try (DynamicConfig created = DynamicConfig.create()) {
+      assertThat(created.getString("k.from-classpath")).hasValue("appYamlVal");
+    }
 
     Path externalYaml = tempDir.resolve("external.yaml");
     Files.writeString(externalYaml, "service.key: externalOverride\n", StandardCharsets.UTF_8);

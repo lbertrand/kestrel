@@ -14,7 +14,7 @@ Standard configuration management often involves error-prone string keys and man
 
 *   **Typed `Config` SPI (`@FunctionalInterface`)**:
     *   Single abstract method `Optional<String> getString(String key)` plus non-throwing `Optional` typed default accessors: `getInt`, `getLong`, `getDouble`, `getBoolean`, `getDuration` (ISO-8601 `PT...` and `ms`/`s`/`m`/`h`/`d` suffixes), and `getList` (comma-separated trimmed values). Invalid formats throw an unchecked `ConfigException` with key and value context.
-    *   Scoped views and binding helpers: `prefixed(String prefix)`, `read(String prefix, ConfigReader<T> reader)`, plus factories `Config.load()` (`ServiceLoader` with `NoOpConfig` fallback) and `Config.fromMap(Map<String, String>)`.
+    *   Scoped views and binding helpers: `prefixed(String prefix)`, `read(String prefix, ConfigReader<T> reader)`, plus factories `Config.load()` (`DefaultConfig`) and `Config.fromMap(Map<String, String>)`.
 *   **Explicit `ConfigReader<T>` & Startup Binding**:
     ```java
     public record DbConfig(String url, String user, int poolSize) {

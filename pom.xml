@@ -23,6 +23,8 @@
         <module>kestrel-aot-core</module>
         <module>kestrel-aot-media-json-api</module>
         <module>kestrel-aot-media-json</module>
+        <module>kestrel-aot-features-config-api</module>
+        <module>kestrel-aot-features-config</module>
         <module>kestrel-aot-features-static-files-api</module>
         <module>kestrel-aot-features-static-files</module>
         <module>kestrel-aot-testing</module>
@@ -180,6 +182,16 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-example</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-config</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-config-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
