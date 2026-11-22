@@ -159,6 +159,8 @@ run_test_iteration() {
         simulation_class="io.kestrel.perf.simulations.ResponseSimulation"
     elif [ "${simulation_profile}" == "config" ]; then
         simulation_class="io.kestrel.perf.simulations.ConfigSimulation"
+    elif [ "${simulation_profile}" == "config-live" ]; then
+        simulation_class="io.kestrel.perf.simulations.LiveConfigSimulation"
     elif [ "${simulation_profile}" == "all" ]; then
         echo "--- Running ALL profile ---"
         # Define simulations to iterate through

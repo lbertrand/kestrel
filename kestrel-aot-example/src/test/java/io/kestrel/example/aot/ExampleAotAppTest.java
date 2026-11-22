@@ -334,8 +334,15 @@ class ExampleAotAppTest {
 
   @Test
   void getTypesafeConfigInfoAndExtendedValueTypes(KestrelClient client) {
+    assertAppInfo(client, "/config/info");
+    assertAppInfo(client, "/config/live");
+
+    client.get("/config/value").exchange().expectStatus(200).expectBody().isEqualTo("true|500");
+  }
+
+  private void assertAppInfo(KestrelClient client, String path) {
     client
-        .get("/config/info")
+        .get(path)
         .exchange()
         .expectStatus(200)
         .expectHeader("Content-Type", "application/json")
@@ -349,7 +356,5 @@ class ExampleAotAppTest {
               assertThat(info.tags()).containsExactly("aot", "zero-reflection", "java25");
               assertThat(info.region()).isEqualTo("default");
             });
-
-    client.get("/config/value").exchange().expectStatus(200).expectBody().isEqualTo("true|500");
   }
 }

@@ -391,8 +391,13 @@ class ExampleAppTest {
 
   @Test
   void getConfigInfo(KestrelClient client) {
+    assertAppInfo(client, "/config/info");
+    assertAppInfo(client, "/config/live");
+  }
+
+  private void assertAppInfo(KestrelClient client, String path) {
     client
-        .get("/config/info")
+        .get(path)
         .exchange()
         .expectStatus(200)
         .expectHeader("Content-Type", "application/json")

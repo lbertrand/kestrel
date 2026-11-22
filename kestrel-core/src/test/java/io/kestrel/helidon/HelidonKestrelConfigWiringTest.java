@@ -8,6 +8,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.kestrel.Config;
 import io.kestrel.Kestrel;
@@ -82,6 +84,54 @@ class HelidonKestrelConfigWiringTest {
       assertThat(greetingRes.body()).isEqualTo("Hello Typesafe");
     } finally {
       server.stop();
+    }
+  }
+
+  @Test
+  void stopClosesAutoCloseableConfigSafely() {
+    AtomicBoolean closed = new AtomicBoolean(false);
+    AutoCloseableConfig closeable =
+        new AutoCloseableConfig(
+            () -> {
+              closed.set(true);
+            });
+    Kestrel server =
+        Kestrel.create()
+            .port(0)
+            .config(closeable)
+            .routes(r -> r.get("/ping", (req, res) -> res.ok("pong")))
+            .start();
+    server.stop();
+    assertThat(closed).isTrue();
+
+    Kestrel throwingCloseServer =
+        Kestrel.create()
+            .port(0)
+            .config(
+                new AutoCloseableConfig(
+                    () -> {
+                      throw new IllegalStateException("close failure");
+                    }))
+            .routes(r -> r.get("/ping", (req, res) -> res.ok("pong")))
+            .start();
+    throwingCloseServer.stop();
+  }
+
+  private static final class AutoCloseableConfig implements Config, AutoCloseable {
+    private final Runnable onClose;
+
+    private AutoCloseableConfig(Runnable onClose) {
+      this.onClose = onClose;
+    }
+
+    @Override
+    public Optional<String> getString(String key) {
+      return Optional.empty();
+    }
+
+    @Override
+    public void close() {
+      onClose.run();
     }
   }
 }

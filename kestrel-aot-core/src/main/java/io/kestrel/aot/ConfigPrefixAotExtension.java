@@ -85,9 +85,13 @@ public class ConfigPrefixAotExtension implements KestrelAotExtension {
   }
 
   private void analyzeParamAnnotatedRecord(VariableElement param) {
-    TypeElement recordType = ConfigCodegen.asRecordTypeElement(param.asType());
+    TypeElement recordType = ConfigCodegen.targetRecordType(param.asType());
     if (recordType == null || !ConfigCodegen.isAccessibleRecord(recordType)) {
-      reportError("@ConfigPrefix parameter must be a public record type: " + param.asType(), param);
+      String message =
+          ConfigCodegen.isConfigRefType(param.asType())
+              ? "@ConfigPrefix ConfigRef parameter must target a public record type: "
+              : "@ConfigPrefix parameter must be a public record type: ";
+      reportError(message + param.asType(), param);
       hasErrors = true;
       return;
     }

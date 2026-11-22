@@ -32,6 +32,7 @@ Kestrel is built with a strict symmetrical modularity standard:
 *   **`kestrel-aot-media-json`**: Compile-time AOT processor bridging `@Json` DTOs and routes/exception handlers to Avaje JsonB adapters and `MediaCodec<T>` code generation.
 *   **`kestrel-media-json`**: Zero-reflection JSON codec (`JsonCodec<T>` / `JsonTypes`) backed by Avaje JsonB `3.16`, shared by both Programmatic and AOT modes.
 *   **`kestrel-features-static-files`** / **`kestrel-aot-features-static-files(-api)`**: Composable programmatic and declarative (`@StaticFiles`) classpath asset serving.
+*   **`kestrel-features-config`**: Library-agnostic external, YAML, Kubernetes ConfigMap/Secret, and live-reloading configuration provider (`DynamicConfig` / `DynamicConfigBuilder`, discovered via `ServiceLoader`).
 *   **`kestrel-testing` / `kestrel-aot-testing`**: Zero-reflection integration testing primitives (`@KestrelTest`, `@KestrelAotTest`, and `KestrelClient`).
 
 * **Examples & Performance**
@@ -195,6 +196,18 @@ public class DbRoutes {
         return db;
     }
 }
+```
+
+For live-reloading external files or YAML without restarts, add `kestrel-features-config` (`DynamicConfig.builder().file(...).pollEvery(...)`) and inject `ConfigRef<DbConfig>` in constructors (or `config.watch("app.db", DbConfig::read)` programmatically) so `dbRef.get()` updates atomically off the request thread:
+
+```java
+// Dynamic AOT / Programmatic live reload — hot path is a single AtomicReference.get()
+DynamicConfig liveConfig = DynamicConfig.builder()
+    .file(Path.of("/etc/app/config.yaml"))
+    .pollEvery(Duration.ofSeconds(2))
+    .build();
+
+ConfigRef<DbConfig> liveDb = liveConfig.watch("app.db", DbConfig::read); // Or inject ConfigRef<DbConfig> in @Path ctor
 ```
 
 ## IDE Setup (IntelliJ IDEA)

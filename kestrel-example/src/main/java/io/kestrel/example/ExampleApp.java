@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.kestrel.Config;
+import io.kestrel.ConfigRef;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
@@ -240,9 +241,11 @@ public class ExampleApp {
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
         .routes(
             (r, startupConfig) -> {
-              // Bind typesafe configuration once at startup
+              // Bind typesafe configuration once at startup (static + live-refreshing reference)
               AppInfo appInfo = startupConfig.read("app.info", AppInfo::read);
+              ConfigRef<AppInfo> liveAppInfo = startupConfig.watch("app.info", AppInfo::read);
               r.get("/config/info", (req, res) -> res.ok(appInfo, APP_INFO_CODEC));
+              r.get("/config/live", (req, res) -> res.ok(liveAppInfo.get(), APP_INFO_CODEC));
 
               // Group all the "hello" routes under a "/hello" prefix
               r.group("/hello", helloRoutes());

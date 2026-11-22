@@ -15,6 +15,7 @@
         <module>kestrel-core</module>
         <module>kestrel-media-json</module>
         <module>kestrel-features-static-files</module>
+        <module>kestrel-features-config</module>
         <module>kestrel-testing</module>
 
         <!-- AOT Stack -->
@@ -214,6 +215,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-example</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-config</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

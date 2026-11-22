@@ -2,21 +2,56 @@ package io.kestrel;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import io.kestrel.exception.ConfigException;
 
 /**
  * Service Provider Interface (SPI) for accessing configuration values with zero-reflection typed
- * conversions and record binding.
+ * conversions, live refresh subscriptions, and record binding.
  */
 @FunctionalInterface
 public interface Config {
+
+  /** Handle returned when subscribing to configuration changes so listeners can unsubscribe. */
+  @FunctionalInterface
+  interface Subscription extends AutoCloseable {
+
+    /** Unregisters the associated configuration change listener. */
+    @Override
+    void close();
+  }
+
+  /**
+   * Returns the discovery priority used by {@link #load()} when multiple {@link Config} service
+   * providers are on the classpath. Higher values take precedence.
+   *
+   * @return The provider priority (defaults to {@code 0}).
+   */
+  default int priority() {
+    return 0;
+  }
+
+  /**
+   * Registers a listener notified when a backing configuration reload completes. Static
+   * implementations return a no-op subscription.
+   *
+   * @param listener Callback receiving the refreshed {@link Config} snapshot.
+   * @return A {@link Subscription} that unregisters {@code listener} when closed.
+   */
+  default Subscription onChange(Consumer<Config> listener) {
+    Objects.requireNonNull(listener, "listener must not be null");
+    return () -> {};
+  }
 
   /**
    * Gets a configuration value as a String.
@@ -106,7 +141,24 @@ public interface Config {
       return this;
     }
     String base = normalized.endsWith(".") ? normalized : normalized + ".";
-    return key -> getString(base + Objects.requireNonNull(key, "key must not be null"));
+    Config parent = this;
+    return new Config() {
+      @Override
+      public Optional<String> getString(String key) {
+        return parent.getString(base + Objects.requireNonNull(key, "key must not be null"));
+      }
+
+      @Override
+      public Optional<List<String>> getList(String key) {
+        return parent.getList(base + Objects.requireNonNull(key, "key must not be null"));
+      }
+
+      @Override
+      public Subscription onChange(Consumer<Config> listener) {
+        Objects.requireNonNull(listener, "listener must not be null");
+        return parent.onChange(updated -> listener.accept(updated.prefixed(normalized)));
+      }
+    };
   }
 
   /**
@@ -124,13 +176,76 @@ public interface Config {
   }
 
   /**
-   * Discovers and loads the default {@link Config} provider via {@link ServiceLoader}, falling back
-   * to {@link NoOpConfig} if none is registered.
+   * Binds a typed configuration record eagerly and keeps it updated atomically when this {@link
+   * Config} refreshes. If a reload produces invalid configuration, the previous valid snapshot is
+   * preserved.
+   *
+   * @param prefix The configuration key prefix.
+   * @param reader The zero-reflection reader function.
+   * @param <T> The bound target type.
+   * @return A live {@link ConfigRef} holding the latest valid configuration snapshot.
+   */
+  default <T> ConfigRef<T> watch(String prefix, ConfigReader<T> reader) {
+    Objects.requireNonNull(prefix, "prefix must not be null");
+    Objects.requireNonNull(reader, "reader must not be null");
+    T initial = read(prefix, reader);
+    AtomicReference<T> current = new AtomicReference<>(initial);
+    CopyOnWriteArrayList<Consumer<T>> listeners = new CopyOnWriteArrayList<>();
+    Subscription subscription =
+        onChange(
+            updated -> {
+              T next;
+              try {
+                next = updated.read(prefix, reader);
+              } catch (RuntimeException e) {
+                System.getLogger(Config.class.getName())
+                    .log(
+                        System.Logger.Level.WARNING,
+                        "Failed to re-bind configuration prefix '"
+                            + prefix
+                            + "'; keeping previous value",
+                        e);
+                return;
+              }
+              T prev = current.getAndSet(next);
+              if (!Objects.equals(prev, next)) {
+                for (Consumer<T> listener : listeners) {
+                  listener.accept(next);
+                }
+              }
+            });
+    return new ConfigRef<>() {
+      @Override
+      public T get() {
+        return current.get();
+      }
+
+      @Override
+      public Subscription onUpdate(Consumer<T> listener) {
+        Objects.requireNonNull(listener, "listener must not be null");
+        listeners.add(listener);
+        return () -> listeners.remove(listener);
+      }
+
+      @Override
+      public void close() {
+        subscription.close();
+        listeners.clear();
+      }
+    };
+  }
+
+  /**
+   * Discovers and loads the highest-priority {@link Config} provider via {@link ServiceLoader},
+   * falling back to {@link NoOpConfig} if none is registered.
    *
    * @return The loaded {@link Config} instance.
    */
   static Config load() {
-    return ServiceLoader.load(Config.class).findFirst().orElseGet(NoOpConfig::new);
+    return ServiceLoader.load(Config.class).stream()
+        .map(ServiceLoader.Provider::get)
+        .max(Comparator.comparingInt(Config::priority))
+        .orElseGet(NoOpConfig::new);
   }
 
   /**

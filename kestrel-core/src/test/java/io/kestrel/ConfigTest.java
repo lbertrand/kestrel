@@ -5,14 +5,63 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import io.kestrel.exception.ConfigException;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ConfigTest {
+
+  private static final class ReloadableMapConfig implements Config {
+    private final AtomicReference<Map<String, String>> entries;
+    private final CopyOnWriteArrayList<Consumer<Config>> listeners = new CopyOnWriteArrayList<>();
+
+    private ReloadableMapConfig(Map<String, String> initial) {
+      this.entries = new AtomicReference<>(Map.copyOf(initial));
+    }
+
+    @Override
+    public Optional<String> getString(String key) {
+      return Optional.ofNullable(entries.get().get(key));
+    }
+
+    @Override
+    public Subscription onChange(Consumer<Config> listener) {
+      listeners.add(listener);
+      return () -> listeners.remove(listener);
+    }
+
+    void update(Map<String, String> next) {
+      entries.set(Map.copyOf(next));
+      Config snapshot = Config.fromMap(next);
+      for (Consumer<Config> listener : listeners) {
+        listener.accept(snapshot);
+      }
+    }
+  }
+
+  public static final class HighPriorityConfig implements Config {
+    @Override
+    public int priority() {
+      return 50;
+    }
+
+    @Override
+    public Optional<String> getString(String key) {
+      return "priority.source".equals(key) ? Optional.of("high") : Optional.empty();
+    }
+  }
 
   private record SampleConfig(String host, int port, Duration timeout) {
     static SampleConfig read(Config config, String prefix) {
@@ -135,6 +184,115 @@ class ConfigTest {
       assertThat(Config.load()).isInstanceOf(NoOpConfig.class);
     } finally {
       Thread.currentThread().setContextClassLoader(previous);
+    }
+  }
+
+  @Test
+  void loadSelectsHighestPriorityServiceProvider(@TempDir Path tempDir) throws Exception {
+    assertThat(Config.fromMap(Map.of()).priority()).isZero();
+    Path servicesFile = tempDir.resolve("META-INF/services/io.kestrel.Config");
+    Files.createDirectories(servicesFile.getParent());
+    Files.writeString(
+        servicesFile, HighPriorityConfig.class.getName() + "\n", StandardCharsets.UTF_8);
+
+    ClassLoader previous = Thread.currentThread().getContextClassLoader();
+    try (var loader = new URLClassLoader(new URL[] {tempDir.toUri().toURL()}, previous)) {
+      Thread.currentThread().setContextClassLoader(loader);
+      Config loaded = Config.load();
+      assertThat(loaded).isInstanceOf(HighPriorityConfig.class);
+      assertThat(loaded.priority()).isEqualTo(50);
+      assertThat(loaded.getString("priority.source")).hasValue("high");
+    } finally {
+      Thread.currentThread().setContextClassLoader(previous);
+    }
+  }
+
+  @Test
+  void staticConfigRefSupportsNoOpListenersCloseAndValidation() {
+    ConfigRef<String> ref = ConfigRef.of("constant");
+    assertThat(ref.get()).isEqualTo("constant");
+    try (Config.Subscription sub = ref.onUpdate(v -> {})) {
+      assertThat(sub).isNotNull();
+    }
+    ref.close();
+
+    assertThatThrownBy(() -> ConfigRef.of(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> ref.onUpdate(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> Config.fromMap(Map.of()).onChange(null))
+        .isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void watchSupportsAtomicRefreshFailSafeRetentionUnsubscribeAndClose() {
+    assertThatThrownBy(
+            () -> Config.fromMap(Map.of("app.db.port", "bad")).watch("app.db", SampleConfig::read))
+        .isInstanceOf(ConfigException.class);
+
+    ReloadableMapConfig config =
+        new ReloadableMapConfig(Map.of("app.db.host", "db1", "app.db.port", "5432"));
+    ConfigRef<SampleConfig> ref = config.watch("app.db", SampleConfig::read);
+    assertThat(ref.get()).isEqualTo(new SampleConfig("db1", 5432, Duration.ofSeconds(5)));
+
+    List<SampleConfig> updates = new CopyOnWriteArrayList<>();
+    Config.Subscription listenerSub = ref.onUpdate(updates::add);
+
+    // Same effective values should not fire onUpdate
+    config.update(Map.of("app.db.host", "db1", "app.db.port", "5432"));
+    assertThat(updates).isEmpty();
+
+    // Changed valid values update ref and notify listeners
+    config.update(Map.of("app.db.host", "db2", "app.db.port", "5433"));
+    assertThat(ref.get()).isEqualTo(new SampleConfig("db2", 5433, Duration.ofSeconds(5)));
+    assertThat(updates).containsExactly(new SampleConfig("db2", 5433, Duration.ofSeconds(5)));
+
+    // Invalid reload retains previous valid snapshot without notifying
+    config.update(Map.of("app.db.host", "db3", "app.db.port", "not-a-number"));
+    assertThat(ref.get()).isEqualTo(new SampleConfig("db2", 5433, Duration.ofSeconds(5)));
+    assertThat(updates).hasSize(1);
+
+    // Unsubscribing stops listener callbacks while ref continues updating
+    listenerSub.close();
+    config.update(Map.of("app.db.host", "db4", "app.db.port", "5434"));
+    assertThat(ref.get()).isEqualTo(new SampleConfig("db4", 5434, Duration.ofSeconds(5)));
+    assertThat(updates).hasSize(1);
+
+    // Closing ConfigRef detaches underlying onChange subscription
+    ref.close();
+    config.update(Map.of("app.db.host", "db5", "app.db.port", "5435"));
+    assertThat(ref.get()).isEqualTo(new SampleConfig("db4", 5434, Duration.ofSeconds(5)));
+  }
+
+  @Test
+  void prefixedForwardsCustomListLookupAndOnChange() {
+    ReloadableMapConfig base = new ReloadableMapConfig(Map.of("app.name", "one"));
+    Config withCustomList =
+        new Config() {
+          @Override
+          public Optional<String> getString(String key) {
+            return base.getString(key);
+          }
+
+          @Override
+          public Optional<List<String>> getList(String key) {
+            return "app.tags".equals(key)
+                ? Optional.of(List.of("yaml-a", "yaml-b"))
+                : Optional.empty();
+          }
+
+          @Override
+          public Subscription onChange(Consumer<Config> listener) {
+            return base.onChange(listener);
+          }
+        };
+
+    Config scoped = withCustomList.prefixed("app");
+    assertThat(scoped.getList("tags")).hasValue(List.of("yaml-a", "yaml-b"));
+
+    AtomicReference<String> observed = new AtomicReference<>();
+    try (Config.Subscription sub =
+        scoped.onChange(updated -> observed.set(updated.getString("name").orElse("")))) {
+      base.update(Map.of("app.name", "two"));
+      assertThat(observed.get()).isEqualTo("two");
     }
   }
 }

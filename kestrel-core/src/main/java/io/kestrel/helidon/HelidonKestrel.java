@@ -240,6 +240,13 @@ public final class HelidonKestrel implements Kestrel {
     for (LifecycleComponent component : components) {
       component.stop(componentShutdownTimeout);
     }
+    if (this.config instanceof AutoCloseable closeableConfig) {
+      try {
+        closeableConfig.close();
+      } catch (Exception e) {
+        System.err.println("Error closing Kestrel config: " + e.getMessage());
+      }
+    }
     System.out.println("Kestrel server shut down.");
   }
 

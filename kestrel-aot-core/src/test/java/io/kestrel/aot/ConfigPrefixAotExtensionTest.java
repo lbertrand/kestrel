@@ -430,6 +430,88 @@ class ConfigPrefixAotExtensionTest {
     assertThat(ambiguousCtors).hadErrorContaining("Ambiguous public constructors");
   }
 
+  @Test
+  void shouldInjectLiveConfigRefInConstructorsAndRouteParametersAndValidateInvalidRefs() {
+    JavaFileObject appCfg =
+        JavaFileObjects.forSourceLines(
+            "com.example.FeatureCfg",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.ConfigPrefix;",
+            "import io.kestrel.aot.annotations.DefaultValue;",
+            "@ConfigPrefix(\"app.feature\")",
+            "public record FeatureCfg(@DefaultValue(\"false\") boolean enabled) {}");
+
+    JavaFileObject extraCfg =
+        JavaFileObjects.forSourceLines(
+            "com.example.LimitsCfg",
+            "package com.example;",
+            "public record LimitsCfg(int maxItems) {}");
+
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.DynamicController",
+            "package com.example;",
+            "import io.kestrel.ConfigRef;",
+            "import io.kestrel.aot.annotations.ConfigPrefix;",
+            "import io.kestrel.aot.annotations.Get;",
+            "public class DynamicController {",
+            "  private final ConfigRef<FeatureCfg> feature;",
+            "  public DynamicController(ConfigRef<FeatureCfg> feature) {",
+            "    this.feature = feature;",
+            "  }",
+            "  @Get(\"/status\")",
+            "  public String status(@ConfigPrefix(\"limits\") ConfigRef<LimitsCfg> limits) {",
+            "    return feature.get().enabled() + \":\" + limits.get().maxItems();",
+            "  }",
+            "}");
+
+    Compilation compilation = compileSources(appCfg, extraCfg, controller);
+    assertThat(compilation).succeeded();
+
+    var provider =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.DynamicController_RouteProvider")
+            .contentsAsUtf8String();
+    provider.contains("startupConfig.watch(\"app.feature\", FeatureCfg_ConfigReader.INSTANCE)");
+    provider.contains("startupConfig.watch(\"limits\", LimitsCfg_ConfigReader.INSTANCE)");
+
+    var limitsReader =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.LimitsCfg_ConfigReader")
+            .contentsAsUtf8String();
+    limitsReader.contains("implements ConfigReader<LimitsCfg>");
+
+    Compilation badRefTarget =
+        compileSources(
+            JavaFileObjects.forSourceLines(
+                "com.example.BadRefCtrl",
+                "package com.example;",
+                "import io.kestrel.ConfigRef;",
+                "import io.kestrel.aot.annotations.Get;",
+                "public class BadRefCtrl {",
+                "  public BadRefCtrl(ConfigRef<String> bad) {}",
+                "  @Get(\"/x\") public String x() { return \"x\"; }",
+                "}"));
+    assertThat(badRefTarget).failed();
+    assertThat(badRefTarget)
+        .hadErrorContaining("ConfigRef parameter must target a public @ConfigPrefix record");
+
+    Compilation rawAnnotatedRef =
+        compileSources(
+            JavaFileObjects.forSourceLines(
+                "com.example.RawAnnotatedRefCtrl",
+                "package com.example;",
+                "import io.kestrel.ConfigRef;",
+                "import io.kestrel.aot.annotations.ConfigPrefix;",
+                "import io.kestrel.aot.annotations.Get;",
+                "public class RawAnnotatedRefCtrl {",
+                "  @Get(\"/x\") public String x(@ConfigPrefix(\"x\") ConfigRef raw) { return \"x\"; }",
+                "}"));
+    assertThat(rawAnnotatedRef).failed();
+    assertThat(rawAnnotatedRef)
+        .hadErrorContaining("@ConfigPrefix ConfigRef parameter must target a public record type");
+  }
+
   private Compilation compileSources(JavaFileObject... files) {
     return javac()
         .withProcessors(new KestrelAotProcessor())

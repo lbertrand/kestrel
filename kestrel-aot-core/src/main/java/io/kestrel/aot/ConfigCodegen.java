@@ -31,6 +31,7 @@ import com.palantir.javapoet.TypeName;
 final class ConfigCodegen {
 
   static final ClassName CONFIG_CLASS = ClassName.get("io.kestrel", "Config");
+  static final ClassName CONFIG_REF_CLASS = ClassName.get("io.kestrel", "ConfigRef");
 
   private static final Map<String, ScalarKind> SCALAR_KINDS =
       Map.of(
@@ -94,12 +95,35 @@ final class ConfigCodegen {
     return true;
   }
 
+  static boolean isConfigRefType(TypeMirror type) {
+    return type instanceof DeclaredType dt
+        && dt.asElement() instanceof TypeElement te
+        && CONFIG_REF_CLASS.toString().equals(te.getQualifiedName().toString());
+  }
+
+  static TypeMirror unwrapConfigRef(TypeMirror type) {
+    if (isConfigRefType(type)
+        && type instanceof DeclaredType dt
+        && dt.getTypeArguments().size() == 1) {
+      return dt.getTypeArguments().getFirst();
+    }
+    return null;
+  }
+
+  static TypeElement targetRecordType(TypeMirror type) {
+    if (isConfigRefType(type)) {
+      TypeMirror unwrapped = unwrapConfigRef(type);
+      return unwrapped != null ? asRecordTypeElement(unwrapped) : null;
+    }
+    return asRecordTypeElement(type);
+  }
+
   static Optional<String> resolveConfigPrefix(VariableElement param, ProcessingEnvironment env) {
     ConfigPrefix paramAnn = param.getAnnotation(ConfigPrefix.class);
     if (paramAnn != null && !paramAnn.value().isBlank()) {
       return Optional.of(paramAnn.value().trim());
     }
-    TypeElement recordType = asRecordTypeElement(param.asType());
+    TypeElement recordType = targetRecordType(param.asType());
     if (recordType != null) {
       ConfigPrefix typeAnn = recordType.getAnnotation(ConfigPrefix.class);
       if (typeAnn != null && !typeAnn.value().isBlank()) {
@@ -110,7 +134,7 @@ final class ConfigCodegen {
   }
 
   static boolean isConfigRecordParam(VariableElement param) {
-    if (param.getAnnotation(ConfigPrefix.class) != null) {
+    if (param.getAnnotation(ConfigPrefix.class) != null || isConfigRefType(param.asType())) {
       return true;
     }
     TypeElement recordType = asRecordTypeElement(param.asType());
@@ -264,15 +288,28 @@ final class ConfigCodegen {
       String configVar,
       VariableElement param,
       ProcessingEnvironment env) {
-    TypeElement recordType = asRecordTypeElement(param.asType());
+    boolean isRef = isConfigRefType(param.asType());
+    TypeElement recordType = targetRecordType(param.asType());
     Optional<String> prefixOpt = resolveConfigPrefix(param, env);
-    if (recordType == null || prefixOpt.isEmpty()) {
+    if (recordType == null || !isAccessibleRecord(recordType) || prefixOpt.isEmpty()) {
+      if (isRef && param.getAnnotation(ConfigPrefix.class) == null) {
+        env.getMessager()
+            .printMessage(
+                Diagnostic.Kind.ERROR,
+                "ConfigRef parameter must target a public @ConfigPrefix record: " + param.asType(),
+                param);
+      }
       body.addStatement("$T $L = null", TypeName.get(param.asType()), varName);
       return;
     }
     ClassName readerClass = readerClassName(env, recordType);
-    body.addStatement(
-        "var $L = $T.INSTANCE.read($L, $S)", varName, readerClass, configVar, prefixOpt.get());
+    if (isRef) {
+      body.addStatement(
+          "var $L = $L.watch($S, $T.INSTANCE)", varName, configVar, prefixOpt.get(), readerClass);
+    } else {
+      body.addStatement(
+          "var $L = $T.INSTANCE.read($L, $S)", varName, readerClass, configVar, prefixOpt.get());
+    }
   }
 
   static CodeBlock emitEmptyDefault(ScalarKind kind) {
