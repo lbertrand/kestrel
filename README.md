@@ -25,7 +25,7 @@ The core philosophy is **"Write Blocking, Run Async."**
 
 Kestrel is built with a strict symmetrical modularity standard:
 
-*   **`kestrel-core`**: The programmatic engine with zero-reflection `MediaCodec<T>` SPI, global & group-scoped `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, and typesafe `Config` / `ConfigReader<T>` / profile-aware `DefaultConfig`.
+*   **`kestrel-core`**: The programmatic engine with zero-reflection `MediaCodec<T>` SPI, RFC 9457 `ProblemDetail` / `ProblemDetailMapper`, global & group-scoped `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, and typesafe `Config` / `ConfigReader<T>` / profile-aware `DefaultConfig`.
 *   **`kestrel-aot-core-api`**: Core AOT annotations (`@Kestrel`, `@Path`, `@Get`, `@Post`, `@ExceptionHandler`, `@ConfigPrefix`, `@DefaultValue`, `@Value`, etc.) and extension SPI.
 *   **`kestrel-aot-core`**: The central AOT orchestrator generating direct `*_RouteProvider` (with controller-scoped `@ExceptionHandler` dispatch), `<Record>_ConfigReader` with startup config injection, Java 25 `switch` `KestrelGeneratedExceptionMapper`, and direct `<App>_AotApplication implements KestrelApplication` bootstraps.
 *   **`kestrel-aot-media-json-api`**: Generic JSON metadata annotations (`@io.kestrel.json.Json`).
@@ -34,7 +34,7 @@ Kestrel is built with a strict symmetrical modularity standard:
 *   **`kestrel-features-static-files`** / **`kestrel-aot-features-static-files(-api)`**: Composable programmatic and declarative (`@StaticFiles`) classpath asset serving.
 *   **`kestrel-features-config`** / **`kestrel-aot-features-config(-api)`**: Library-agnostic external, YAML, Kubernetes ConfigMap/Secret, and live-reloading configuration (`DynamicConfig` / `DynamicConfigBuilder` and repeatable `@ConfigSource` direct AOT wiring).
 *   **`kestrel-features-cors`** / **`kestrel-aot-features-cors(-api)`**: Immutable, library-agnostic programmatic (`Cors`) and declarative (`@Cors`) Cross-Origin Resource Sharing support.
-*   **`kestrel-testing` / `kestrel-aot-testing`**: Zero-reflection integration testing primitives (`@KestrelTest`, `@KestrelAotTest`, and `KestrelClient`).
+*   **`kestrel-testing` / `kestrel-aot-testing`**: Zero-reflection integration testing primitives (`@KestrelTest`, `@KestrelAotTest`, and `KestrelClient` with `expectProblemDetail(...)`).
 
 * **Examples & Performance**
     *   **`kestrel-example`**: Demonstrates usage of the core programmatic API.

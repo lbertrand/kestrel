@@ -30,6 +30,9 @@ public class JsonMediaGenerator implements MediaGenerator {
 
   @Override
   public boolean supports(TypeMirror type, List<? extends AnnotationMirror> annotations) {
+    if (type != null && "io.kestrel.ProblemDetail".equals(type.toString())) {
+      return false;
+    }
     return annotations.stream().anyMatch(this::isJsonMarker);
   }
 

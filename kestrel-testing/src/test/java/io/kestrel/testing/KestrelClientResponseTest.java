@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
+import io.kestrel.MimeTypes;
+import io.kestrel.ProblemDetail;
 import io.kestrel.media.MediaReader;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -88,6 +90,37 @@ class KestrelClientResponseTest {
         HttpHeaders.of(Map.of("Access-Control-Allow-Origin", List.of("*")), (n, v) -> true);
     when(httpResponse.headers()).thenReturn(present);
     assertThatThrownBy(() -> kestrelResponse.expectNoHeader("Access-Control-Allow-Origin"))
+        .isInstanceOf(AssertionError.class);
+  }
+
+  @Test
+  void testExpectProblemDetailAndAssertions() {
+    String json =
+        "{\"type\":\"https://errors.example.com/nf\",\"title\":\"Not Found\",\"status\":404,"
+            + "\"detail\":\"Product 42 missing\",\"instance\":\"/products/42\",\"code\":\"NF42\"}";
+    HttpHeaders headers =
+        HttpHeaders.of(
+            Map.of("Content-Type", List.of(MimeTypes.APPLICATION_PROBLEM_JSON)), (n, v) -> true);
+    when(httpResponse.statusCode()).thenReturn(404);
+    when(httpResponse.headers()).thenReturn(headers);
+    when(httpResponse.body()).thenReturn(json);
+
+    ProblemDetail problem =
+        kestrelResponse
+            .expectProblemDetail(404)
+            .hasStatus(404)
+            .hasType("https://errors.example.com/nf")
+            .hasTitle("Not Found")
+            .hasDetail("Product 42 missing")
+            .hasDetailContaining("42")
+            .hasInstance("/products/42")
+            .hasExtension("code", "NF42")
+            .satisfies(p -> assertThat(p.status()).isEqualTo(404))
+            .get();
+    assertThat(problem.title()).isEqualTo("Not Found");
+
+    when(httpResponse.statusCode()).thenReturn(400);
+    assertThatThrownBy(() -> kestrelResponse.expectProblemDetail())
         .isInstanceOf(AssertionError.class);
   }
 

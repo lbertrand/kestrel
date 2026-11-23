@@ -6,6 +6,15 @@ package io.kestrel.exception;
  */
 public class MediaMappingException extends RuntimeException {
 
+  /**
+   * Creates a {@link MediaMappingException} with a detail message.
+   *
+   * @param message Detail message.
+   */
+  public MediaMappingException(String message) {
+    super(message);
+  }
+
   public MediaMappingException(String message, Throwable cause) {
     super(message, cause);
   }

@@ -16,6 +16,8 @@ import io.kestrel.aot.annotations.Path;
 import io.kestrel.aot.annotations.PathParam;
 import io.kestrel.aot.annotations.Post;
 import io.kestrel.aot.annotations.Put;
+import io.kestrel.exception.EntityNotFoundException;
+import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 
@@ -59,6 +61,16 @@ public class ApiRoutes {
   @Json
   public Product getProductOrThrow(@PathParam("id") long id) {
     throw new ProductNotFoundException(id);
+  }
+
+  @Get("/problem/invalid")
+  public String invalidProblem() {
+    throw new KestrelConstraintException("name", "must not be blank");
+  }
+
+  @Get("/problem/{id}")
+  public String productProblem(@PathParam("id") long id) {
+    throw new EntityNotFoundException("Product", id);
   }
 
   @Post

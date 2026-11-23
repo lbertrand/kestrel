@@ -396,4 +396,22 @@ class ExampleAotAppTest {
         .expectBody()
         .isEqualTo("Scoped: Product 42 not found");
   }
+
+  @Test
+  void problemDetailsMapStandardDomainExceptions(KestrelClient client) {
+    client
+        .get("/products/problem/99")
+        .exchange()
+        .expectProblemDetail(404)
+        .hasTitle("Not Found")
+        .hasDetail("Product not found: 99");
+
+    client
+        .get("/products/problem/invalid")
+        .exchange()
+        .expectProblemDetail(400)
+        .hasTitle("Bad Request")
+        .hasDetailContaining("must not be blank")
+        .satisfies(problem -> assertThat(problem.extensions()).containsKey("violations"));
+  }
 }

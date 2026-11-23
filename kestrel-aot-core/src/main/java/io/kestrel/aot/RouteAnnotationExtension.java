@@ -380,6 +380,10 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       String fieldName,
       TypeMirror type,
       CodeBlock value) {
+    if ("io.kestrel.ProblemDetail".equals(type.toString())) {
+      body.addStatement("res.problem($L)", value);
+      return;
+    }
     if (gen != null) {
       int status = method.getAnnotation(Post.class) != null ? 201 : 200;
       body.addStatement("res.status($L)", status);

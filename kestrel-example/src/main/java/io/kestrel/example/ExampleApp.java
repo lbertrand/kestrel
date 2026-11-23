@@ -15,9 +15,12 @@ import io.kestrel.HttpMethod;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
+import io.kestrel.ProblemDetailMapper;
 import io.kestrel.Response;
 import io.kestrel.RouteProvider;
 import io.kestrel.cors.Cors;
+import io.kestrel.exception.EntityNotFoundException;
+import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 import io.kestrel.media.json.JsonTypes;
@@ -83,6 +86,8 @@ public class ExampleApp {
     return router -> {
       router.get("/complex", ExampleApp::handleComplex);
       router.get("/error/{id}", ExampleApp::handleProductError);
+      router.get("/problem/invalid", ExampleApp::handleInvalidProblem);
+      router.get("/problem/{id}", ExampleApp::handleProductProblem);
       router.get("/lookup/{id}", PRODUCT_CODEC, ExampleApp::handleLookupProduct);
       router.get("/response/{id}", ExampleApp::handleGetProductResponse);
       router.get(
@@ -119,6 +124,15 @@ public class ExampleApp {
   private static void handleProductError(KestrelRequest req, KestrelResponse res) {
     long id = req.pathParam("id", Long.class).orElseThrow();
     throw new ProductNotFoundException(id);
+  }
+
+  private static void handleInvalidProblem(KestrelRequest req, KestrelResponse res) {
+    throw new KestrelConstraintException("name", "must not be blank");
+  }
+
+  private static void handleProductProblem(KestrelRequest req, KestrelResponse res) {
+    long id = req.pathParam("id", Long.class).orElseThrow();
+    throw new EntityNotFoundException("Product", id);
   }
 
   private static void handleComplex(KestrelRequest req, KestrelResponse res) {
@@ -264,6 +278,7 @@ public class ExampleApp {
         .exception(
             ProductNotFoundException.class,
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
+        .exceptionMapper(ProblemDetailMapper.defaults())
         .routes(
             (r, startupConfig) -> {
               // Bind typesafe configuration once at startup (static + live-refreshing reference)

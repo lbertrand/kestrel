@@ -1,6 +1,7 @@
 package io.kestrel;
 
 import java.io.OutputStream;
+import java.util.Objects;
 
 import io.kestrel.media.MediaWriter;
 
@@ -147,4 +148,16 @@ public interface KestrelResponse {
    * @param <T> The body type.
    */
   <T> void badRequest(T body, MediaWriter<T> writer);
+
+  /**
+   * Sends an RFC 9457 {@link ProblemDetail} response with its {@link ProblemDetail#status()} and
+   * {@code application/problem+json} content type.
+   *
+   * @param problem The problem detail payload to send.
+   */
+  default void problem(ProblemDetail problem) {
+    Objects.requireNonNull(problem, "problem must not be null");
+    status(problem.status());
+    send(problem, ProblemDetail.codec());
+  }
 }

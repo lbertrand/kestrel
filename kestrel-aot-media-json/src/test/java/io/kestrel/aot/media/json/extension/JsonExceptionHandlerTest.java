@@ -121,4 +121,48 @@ class JsonExceptionHandlerTest {
     provider.contains("SCOPED_ERROR_DTO_ADAPTER = JsonCodec.of(ScopedErrorDto.class);");
     provider.contains("res.send(controller.onIllegal(ex), SCOPED_ERROR_DTO_ADAPTER);");
   }
+
+  @Test
+  void shouldHandleProblemDetailWithoutAvajeConflictOnJsonAnnotatedClass() {
+    JavaFileObject okDto =
+        JavaFileObjects.forSourceLines(
+            "com.example.OkDto", "package com.example;", "public record OkDto(String value) {}");
+
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.JsonWithProblemController",
+            "package com.example;",
+            "import io.kestrel.ProblemDetail;",
+            "import io.kestrel.aot.annotations.ExceptionHandler;",
+            "import io.kestrel.aot.annotations.Get;",
+            "import io.kestrel.aot.annotations.Path;",
+            "import io.kestrel.json.Json;",
+            "@Path(\"/mix\")",
+            "@Json",
+            "public class JsonWithProblemController {",
+            "  @Get public OkDto ok() { return new OkDto(\"hi\"); }",
+            "  @ExceptionHandler",
+            "  public ProblemDetail onIllegal(IllegalArgumentException ex) {",
+            "    return ProblemDetail.badRequest(ex.getMessage());",
+            "  }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(okDto, controller);
+
+    assertThat(compilation).succeeded();
+    var imports =
+        assertThat(compilation)
+            .generatedSourceFile("io.kestrel.generated.AvajeJsonImports")
+            .contentsAsUtf8String();
+    imports.contains("com.example.OkDto.class");
+    imports.doesNotContain("ProblemDetail");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.JsonWithProblemController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("res.problem(controller.onIllegal(ex));");
+  }
 }

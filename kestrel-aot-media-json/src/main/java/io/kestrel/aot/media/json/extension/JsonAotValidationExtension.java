@@ -170,7 +170,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
       return;
     }
 
-    if (isJdkType(rawName)) {
+    if (isJdkType(rawName) || "io.kestrel.ProblemDetail".equals(rawName)) {
       return;
     }
 

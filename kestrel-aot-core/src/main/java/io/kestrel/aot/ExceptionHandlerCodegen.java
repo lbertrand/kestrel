@@ -294,6 +294,10 @@ final class ExceptionHandlerCodegen {
     }
 
     String typeKey = returnType.toString();
+    if ("io.kestrel.ProblemDetail".equals(typeKey)) {
+      body.addStatement("res.problem($L)", call);
+      return body.build();
+    }
     MediaGenerator gen = mediaContext.typeToGenerator.get(typeKey);
     String fieldName = mediaContext.typeToField.get(typeKey);
     if (gen != null) {

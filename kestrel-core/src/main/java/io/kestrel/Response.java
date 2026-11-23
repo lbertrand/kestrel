@@ -204,6 +204,18 @@ public final class Response<T> {
   }
 
   /**
+   * Creates an RFC 9457 {@link ProblemDetail} response using {@link ProblemDetail#status()} and the
+   * zero-reflection {@link ProblemDetail#codec()} ({@code application/problem+json}).
+   *
+   * @param problem The problem detail payload.
+   * @return An immutable {@link Response}.
+   */
+  public static Response<ProblemDetail> problem(ProblemDetail problem) {
+    Objects.requireNonNull(problem, "problem must not be null");
+    return new Response<>(problem.status(), Map.of(), problem, ProblemDetail.codec());
+  }
+
+  /**
    * Returns a new {@link Response} with the given header added or replaced.
    *
    * @param name The header name.

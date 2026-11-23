@@ -1,0 +1,75 @@
+package io.kestrel;
+
+import java.util.NoSuchElementException;
+
+import io.kestrel.exception.EntityNotFoundException;
+import io.kestrel.exception.KestrelConstraintException;
+import io.kestrel.exception.MediaMappingException;
+
+/**
+ * Opt-in {@link ExceptionMapper} converting standard Kestrel exceptions into RFC 9457 {@link
+ * ProblemDetail} responses ({@code application/problem+json}).
+ */
+public final class ProblemDetailMapper implements ExceptionMapper {
+
+  private final boolean fallbackToInternalError;
+
+  private ProblemDetailMapper(boolean fallbackToInternalError) {
+    this.fallbackToInternalError = fallbackToInternalError;
+  }
+
+  /**
+   * Creates a {@link ProblemDetailMapper} handling standard Kestrel domain and request-mapping
+   * exceptions ({@link KestrelConstraintException}, {@link EntityNotFoundException}, {@link
+   * MediaMappingException}, {@link IllegalArgumentException}, and {@link NoSuchElementException}),
+   * leaving all other exceptions unhandled.
+   *
+   * @return A default {@link ProblemDetailMapper}.
+   */
+  public static ProblemDetailMapper defaults() {
+    return new ProblemDetailMapper(false);
+  }
+
+  /**
+   * Returns a copy that also maps any otherwise unhandled {@link Throwable} to a generic HTTP 500
+   * {@link ProblemDetail} without leaking internal exception messages.
+   *
+   * @return A new {@link ProblemDetailMapper} with 500 fallback enabled.
+   */
+  public ProblemDetailMapper withInternalErrorFallback() {
+    return new ProblemDetailMapper(true);
+  }
+
+  @Override
+  public boolean handle(Throwable throwable, KestrelRequest request, KestrelResponse response) {
+    if (throwable == null) {
+      return false;
+    }
+    ProblemDetail problem = mapException(throwable);
+    if (problem == null) {
+      return false;
+    }
+    response.problem(problem);
+    return true;
+  }
+
+  private ProblemDetail mapException(Throwable throwable) {
+    return switch (throwable) {
+      case KestrelConstraintException ex -> mapConstraint(ex);
+      case EntityNotFoundException ex -> ProblemDetail.notFound(ex.getMessage());
+      case MediaMappingException ex ->
+          ProblemDetail.of(400, "Invalid Request Body", ex.getMessage());
+      case IllegalArgumentException ex -> ProblemDetail.badRequest(ex.getMessage());
+      case NoSuchElementException ex -> ProblemDetail.badRequest(ex.getMessage());
+      default ->
+          fallbackToInternalError
+              ? ProblemDetail.internalServerError("An unexpected error occurred")
+              : null;
+    };
+  }
+
+  private static ProblemDetail mapConstraint(KestrelConstraintException ex) {
+    ProblemDetail base = ProblemDetail.badRequest(ex.getMessage());
+    return ex.violations().isEmpty() ? base : base.withExtension("violations", ex.violations());
+  }
+}

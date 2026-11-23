@@ -4,27 +4,29 @@
 Provide machine-readable, RFC 9457-compliant HTTP error responses (`application/problem+json`) out of the box in both programmatic and AOT modes without runtime reflection, runtime registry lookups, or leaking third-party serialization types.
 
 ## Technical Rationale
-Generic `500 Internal Server Error` or ad-hoc error payloads force every service to reinvent error envelopes and status-code conventions. Standardizing on `io.kestrel.ProblemDetail` with explicit `MediaWriter<ProblemDetail>` serialization keeps the hot path allocation-lean and 100% compatible with Kestrel's zero-reflection `MediaCodec<T>` contract.
+Generic `500 Internal Server Error` or ad-hoc error payloads force every service to reinvent error envelopes and status-code conventions. Standardizing on `io.kestrel.ProblemDetail` with a dedicated zero-reflection `MediaCodec<ProblemDetail>` (`ProblemDetail.codec()`) keeps the hot path allocation-lean, requires no external codec dependencies in `kestrel-core`, and preserves Kestrel's facade integrity.
 
 ## Specification
 
-### 1. `ProblemDetail` Record & Standard Exceptions
-*   **`io.kestrel.ProblemDetail`** (`@Json`):
-    *   Fields following RFC 9457: `String type` (default `"about:blank"`), `String title`, `int status`, `String detail`, `String instance` (nullable/optional), and optional extension properties.
-    *   Convenience factories: `ProblemDetail.of(int status, String title, String detail)`, `ProblemDetail.badRequest(String detail)`, `ProblemDetail.notFound(String detail)`, `ProblemDetail.internalError(String detail)`.
-*   **Standard Domain Exceptions**:
-    *   `io.kestrel.exception.EntityNotFoundException` -> HTTP `404 Not Found`
-    *   `io.kestrel.exception.KestrelConstraintException` -> HTTP `400 Bad Request` (structured field/constraint violation list when produced by validation)
+### 1. `ProblemDetail` Record & Standard Exceptions (`kestrel-core`)
+*   **`io.kestrel.ProblemDetail`**:
+    *   Record fields following RFC 9457: `type` (defaults to `"about:blank"`), `title` (non-blank), `status` (`100`–`599`), `detail` (nullable), `instance` (nullable), and `extensions` (immutable top-level RFC 9457 extension members).
+    *   Factories (`of(...)`, `badRequest(...)`, `unauthorized(...)`, `forbidden(...)`, `notFound(...)`, `conflict(...)`, `unprocessableEntity(...)`, `internalServerError(...)`) and immutable withers (`withType`, `withInstance`, `withExtension`, `withExtensions`).
+*   **Standard Domain Exceptions (`io.kestrel.exception`)**:
+    *   `EntityNotFoundException` -> HTTP `404 Not Found`
+    *   `KestrelConstraintException` + `ConstraintViolation(field, message, rule)` -> HTTP `400 Bad Request`
 
-### 2. Zero-Reflection Serialization & Mapping
-*   **Strict AOT Rule**: Serialization of `ProblemDetail` must use Kestrel's direct `MediaWriter<ProblemDetail>` / `MediaCodec<ProblemDetail>` facade (`res.status(400).send(detail, PROBLEM_DETAIL_CODEC)`) emitting `Content-Type: application/problem+json`—zero runtime registry lookup and zero third-party codec types leaked.
-*   Provide built-in opt-in `ExceptionMapper` helpers in `kestrel-core` / `kestrel-media-json` so programmatic and AOT apps can map standard Kestrel exceptions (and uncaught exceptions if desired) to RFC 9457 responses.
+### 2. Zero-Reflection Serialization & Ergonomics (`kestrel-core` & `kestrel-aot-core`)
+*   **`ProblemDetail.codec()`**: Zero-reflection `MediaCodec<ProblemDetail>` emitting `MimeTypes.APPLICATION_PROBLEM_JSON` (`application/problem+json`) and reading RFC 9457 JSON without runtime reflection or registry lookups.
+*   **Response Helpers**: `KestrelResponse.problem(ProblemDetail)` and `Response.problem(ProblemDetail)`.
+*   **Opt-In Exception Mapper**: `ProblemDetailMapper.defaults()` (with optional `.withInternalErrorFallback()`).
+*   **AOT Support**: `ProblemDetailMediaGenerator` handles `ProblemDetail` in routes and `@ExceptionHandler` methods via direct `res.problem(...)` / `ProblemDetail.codec()` calls without conflicting with `@Json`.
 
 ### 3. Testing Ergonomics (`kestrel-testing`)
-*   Add `KestrelClientResponse` assertion helpers for `application/problem+json` responses (checking `Content-Type`, `status`, `title`, and `detail` cleanly).
+*   `KestrelClientResponse.expectProblemDetail()` and `expectProblemDetail(int expectedStatus)` return a fluent `ProblemDetailAssertion` (`hasStatus`, `hasType`, `hasTitle`, `hasDetail`, `hasDetailContaining`, `hasInstance`, `hasExtension`, `satisfies`, `get`).
 
 ## Implementation Plan
-1.  **`ProblemDetail` & Exceptions (`kestrel-core`)**: Implement `io.kestrel.ProblemDetail`, `EntityNotFoundException`, `KestrelConstraintException`, and `MimeTypes.APPLICATION_PROBLEM_JSON`.
-2.  **JSON Codec & Mapper (`kestrel-media-json`)**: Provide a zero-reflection `ProblemDetail` codec (`MediaCodec<ProblemDetail>`) with `application/problem+json` content type and optional `ExceptionMapper` integration.
-3.  **Test Support (`kestrel-testing`)**: Add `expectProblemDetail(...)` helpers to `KestrelClientResponse`.
-4.  **Verification**: Unit tests in `kestrel-core` / `kestrel-media-json` / `kestrel-testing` and integration coverage in `kestrel-example` and `kestrel-aot-example` with 90%+ coverage.
+1.  **Core Primitives (`kestrel-core`)**: Implement `ProblemDetail`, `ProblemDetailCodec`, `ProblemDetailJsonParser`, `ProblemDetailMapper`, `EntityNotFoundException`, `ConstraintViolation`, `KestrelConstraintException`, `MimeTypes.APPLICATION_PROBLEM_JSON`, `KestrelResponse.problem(...)`, and `Response.problem(...)`.
+2.  **AOT Media (`kestrel-aot-core` & `kestrel-aot-media-json`)**: Add `ProblemDetailMediaGenerator`, status-preserving `res.problem(...)` codegen, and exclude `ProblemDetail` from `AvajeJsonImports`.
+3.  **Test Support (`kestrel-testing`)**: Add `expectProblemDetail(...)` and `ProblemDetailAssertion` to `KestrelClientResponse`.
+4.  **Verification**: Unit/integration tests across `kestrel-core`, `kestrel-testing`, `kestrel-aot-core`, `kestrel-aot-media-json`, `kestrel-example`, and `kestrel-aot-example` with 90%+ coverage.
