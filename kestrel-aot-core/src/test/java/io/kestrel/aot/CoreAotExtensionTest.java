@@ -108,8 +108,10 @@ class CoreAotExtensionTest {
             .generatedSourceFile("com.example.WiredApp_AotApplication")
             .contentsAsUtf8String();
     generated.contains("implements KestrelApplication");
-    generated.contains("builder.routes(new HiRoutes_RouteProvider());");
-    generated.contains("builder.exceptionMapper(new KestrelGeneratedExceptionMapper());");
+    generated.contains("var bean0 = new GlobalErrors();");
+    generated.contains("var bean1 = new HiRoutes();");
+    generated.contains("builder.routes(new HiRoutes_RouteProvider(bean1));");
+    generated.contains("builder.exceptionMapper(new KestrelGeneratedExceptionMapper(bean0));");
     generated.doesNotContain("ServiceLoader");
 
     assertThat(compilation)

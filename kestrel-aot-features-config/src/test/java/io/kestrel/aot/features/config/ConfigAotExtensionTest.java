@@ -48,10 +48,11 @@ class ConfigAotExtensionTest {
     generated.contains("import io.kestrel.config.DynamicConfig;");
     generated.contains("import java.nio.file.Path;");
     generated.contains(
-        "builder.config(DynamicConfig.builder().watchFiles()"
+        "var startupConfig = DynamicConfig.builder().watchFiles()"
             + ".file(Path.of(\"/etc/app/config.yaml\"))"
             + ".optionalDirectory(Path.of(\"/etc/secrets\"))"
-            + ".optionalClasspath(\"application.yaml\").build());");
+            + ".optionalClasspath(\"application.yaml\").build();");
+    generated.contains("builder.config(startupConfig);");
     generated.doesNotContain("ServiceLoader");
     generated.doesNotContain("io.helidon");
   }
@@ -81,12 +82,13 @@ class ConfigAotExtensionTest {
     secCode.contains("import java.net.URI;");
     secCode.contains("import java.time.Duration;");
     secCode.contains(
-        "builder.config(DynamicConfig.builder().pollEvery(Duration.ofSeconds(2L))"
+        "var startupConfig = DynamicConfig.builder().pollEvery(Duration.ofSeconds(2L))"
             + ".optionalFile(Path.of(\"local.yaml\"))"
             + ".directory(Path.of(\"/etc/cm\"))"
             + ".url(URI.create(\"https://config.internal/app.yaml\"))"
             + ".optionalUrl(URI.create(\"https://config.internal/fallback.yaml\"))"
-            + ".classpath(\"defaults.properties\").build());");
+            + ".classpath(\"defaults.properties\").build();");
+    secCode.contains("builder.config(startupConfig);");
 
     Compilation msComp =
         compile(

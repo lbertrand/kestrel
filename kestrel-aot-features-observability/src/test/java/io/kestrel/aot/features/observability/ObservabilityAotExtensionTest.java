@@ -78,9 +78,10 @@ class ObservabilityAotExtensionTest {
         .contains(".systemHealthChecks(true)")
         .contains(".metrics(false)")
         .contains(".tracing(false)")
-        .contains(".healthCheck(\"alive\", HealthCheckType.LIVENESS, new CustomApp.AliveCheck())")
-        .contains(
-            ".healthCheck(\"startup\", HealthCheckType.STARTUP, new CustomApp.StartupCheck())");
+        .contains("var bean0 = new CustomApp.AliveCheck();")
+        .contains("var bean1 = new CustomApp.StartupCheck();")
+        .contains(".healthCheck(\"alive\", HealthCheckType.LIVENESS, bean0)")
+        .contains(".healthCheck(\"startup\", HealthCheckType.STARTUP, bean1)");
   }
 
   @Test
@@ -107,9 +108,48 @@ class ObservabilityAotExtensionTest {
         compilation.generatedSourceFile("com.example.HealthOnlyApp_AotApplication").orElseThrow();
     String content = generated.getCharContent(false).toString();
     assertThat(content)
+        .contains("var bean0 = new HealthOnlyApp.ReadyCheck();")
         .contains(
             "builder.feature(Observability.defaults().healthCheck(\"ready\","
-                + " HealthCheckType.READINESS, new HealthOnlyApp.ReadyCheck()));");
+                + " HealthCheckType.READINESS, bean0));");
+  }
+
+  @Test
+  void shouldWireSingletonDependencyIntoHealthCheckConstructor() throws Exception {
+    JavaFileObject app =
+        JavaFileObjects.forSourceLines(
+            "com.example.WiredHealthApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.annotations.Singleton;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.aot.observability.Observe;",
+            "import io.kestrel.observability.HealthResult;",
+            "@Kestrel @Observe",
+            "public class WiredHealthApp {",
+            "  @Singleton public static class Store { public boolean healthy() { return true; } }",
+            "  @HealthCheck(name = \"store\")",
+            "  public static class StoreCheck implements io.kestrel.observability.HealthCheck {",
+            "    private final Store store;",
+            "    public StoreCheck(Store store) { this.store = store; }",
+            "    @Override public HealthResult check() {",
+            "      return store.healthy() ? HealthResult.up() : HealthResult.down();",
+            "    }",
+            "  }",
+            "}");
+
+    Compilation compilation = javac().withProcessors(new KestrelAotProcessor()).compile(app);
+    assertThat(compilation).succeeded();
+    String content =
+        compilation
+            .generatedSourceFile("com.example.WiredHealthApp_AotApplication")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(content)
+        .contains("var bean0 = new WiredHealthApp.Store();")
+        .contains("var bean1 = new WiredHealthApp.StoreCheck(bean0);")
+        .contains(".healthCheck(\"store\", HealthCheckType.READINESS, bean1)");
   }
 
   @Test
@@ -225,7 +265,7 @@ class ObservabilityAotExtensionTest {
             "  @Override public HealthResult check() { return HealthResult.up(); }",
             "}");
     assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(noDefaultCtor))
-        .hadErrorContaining("accessible no-arg constructor");
+        .hadErrorContaining("Unsupported constructor parameter");
 
     JavaFileObject blankName =
         JavaFileObjects.forSourceLines(
@@ -310,7 +350,7 @@ class ObservabilityAotExtensionTest {
             "  @Override public HealthResult check() { return HealthResult.up(); }",
             "}");
     assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(privateCtor))
-        .hadErrorContaining("accessible no-arg constructor");
+        .hadErrorContaining("accessible constructor");
 
     JavaFileObject blankEndpoint =
         JavaFileObjects.forSourceLines(

@@ -28,8 +28,8 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 ## Current Implementation State
 
 * **Platform Baseline**: Java 25 LTS, **Helidon `4.5.7` LTS** (Níma SE), and **Avaje JsonB `3.16`**.
-* **Tier 0 (Core)**: `kestrel-core` is the programmatic engine with zero-reflection `MediaCodec<T>` / `MediaReader<T>` / `MediaWriter<T>` SPI, RFC 9457 `ProblemDetail` (`ProblemDetail.codec()`, `ProblemDetailMapper`, `EntityNotFoundException`, `KestrelConstraintException`, `KestrelResponse.problem(...)`, `Response.problem(...)`), global & group-scoped exception mapping (`ExceptionHandler` / `ExceptionMapper` / `CompositeExceptionMapper` / `Router.exception(...)`), return-style handlers (`Response<T>`, `ResponseHandler`, `ResultHandler<T>`), `KestrelApplication` / `Kestrel.run()` bootstrap SPI, Java 25 `ScopedValue` request trace propagation (`TraceContext`, `KestrelRequest.traceId()`, `KestrelRequest.traceContext()`, `HttpHeaderNames.TRACEPARENT` / `X_TRACE_ID`), and zero-reflection typesafe configuration (`Config`, `ConfigReader<T>`, `ConfigRef<T>`, `Config.Subscription`, live `watch` / `onChange`, `ConfigRouteProvider`, `DefaultConfig` 4-tier precedence with profiles, `KestrelBuilder.config()`, and `AutoCloseable` config shutdown).
-* **AOT Engine**: `kestrel-aot-core` orchestrates build-time generation, compiling routes (including `Response<T>` unwrapping and `ProblemDetailMediaGenerator` `res.problem(...)` support) into `*_RouteProvider`, `@ConfigPrefix` / `@DefaultValue` records into zero-reflection `<Record>_ConfigReader` implementations with startup controller/route injection (`RouteProvider.configure(Router, Config)`, including live `ConfigRef<T>` binding via `startupConfig.watch(...)`) and extended `@Value` types (`boolean`, `double`, `Duration`, `List<String>`), global & controller-scoped `@ExceptionHandler` methods into Java 25 pattern-matching `switch` dispatch (`KestrelGeneratedExceptionMapper` / `*_RouteProvider`), and direct extension contributions (`KestrelAotExtension.contributeToApplication`) into `<App>_AotApplication implements KestrelApplication` with zero runtime `ServiceLoader` lookups.
+* **Tier 0 (Core)**: `kestrel-core` is the programmatic engine with zero-reflection `MediaCodec<T>` / `MediaReader<T>` / `MediaWriter<T>` SPI, RFC 9457 `ProblemDetail` (`ProblemDetail.codec()`, `ProblemDetailMapper`, `EntityNotFoundException`, `KestrelConstraintException`, `KestrelResponse.problem(...)`, `Response.problem(...)`), global & group-scoped exception mapping (`ExceptionHandler` / `ExceptionMapper` / `CompositeExceptionMapper` / `Router.exception(...)`), return-style handlers (`Response<T>`, `ResponseHandler`, `ResultHandler<T>`), `KestrelApplication` (`createApp()`, test-only `createApp(Set, Map)`) / `Kestrel.run()` bootstrap SPI, `LifecycleComponent.fromCloseable(...)` with reverse-order shutdown in `HelidonKestrel.stop()`, Java 25 `ScopedValue` request trace propagation (`TraceContext`, `KestrelRequest.traceId()`, `KestrelRequest.traceContext()`, `HttpHeaderNames.TRACEPARENT` / `X_TRACE_ID`), and zero-reflection typesafe configuration (`Config`, `ConfigReader<T>`, `ConfigRef<T>`, `Config.Subscription`, live `watch` / `onChange`, `ConfigRouteProvider`, `DefaultConfig` 4-tier precedence with profiles, `KestrelBuilder.config()`, and `AutoCloseable` config shutdown).
+* **AOT Engine**: `kestrel-aot-core` orchestrates build-time generation, compiling routes (including `Response<T>` unwrapping, `ProblemDetailMediaGenerator` `res.problem(...)` support, and `*_RouteProvider(Controller)` constructors) into `*_RouteProvider`, `@ConfigPrefix` / `@DefaultValue` records into zero-reflection `<Record>_ConfigReader` implementations with startup controller/route injection (`RouteProvider.configure(Router, Config)`, including live `ConfigRef<T>` binding via `startupConfig.watch(...)`) and extended `@Value` types (`boolean`, `double`, `Duration`, `List<String>`), global & controller-scoped `@ExceptionHandler` methods into Java 25 pattern-matching `switch` dispatch (`KestrelGeneratedExceptionMapper` / `*_RouteProvider`), compile-time flat bean & lifecycle wiring (`@Singleton`, `@Factory`, `@Bean`, `@Inject`, `BeanWiringExtension`, `BeanGraphPlanner`, `BeanWiringContext`, automatic `LifecycleComponent`/`AutoCloseable` registration), and direct extension contributions (`KestrelAotExtension.contributeToApplication`) into `<App>_AotApplication implements KestrelApplication` with zero runtime `ServiceLoader` lookups.
 * **Media Ecosystem**:
     *   `kestrel-aot-media-json-api`: Generic JSON annotations (`@io.kestrel.json.Json`).
     *   `kestrel-aot-media-json`: Pure compile-time AOT processor bridging `@io.kestrel.json.Json` DTOs and routes/exception handlers to Avaje JsonB `3.16` and emitting direct `MediaCodec<T>` route code (not needed at runtime).
@@ -50,17 +50,17 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-aot-features-static-files`: AOT validation and direct builder contribution (`StaticFilesAotExtension`).
     *   `kestrel-aot-features-validation-api`: Library-agnostic validation metadata annotations (`@Valid`, `@NotNull`, `@NotBlank`, `@NotEmpty`, `@Size`, `@Min`, `@Max`, `@Positive`, `@PositiveOrZero`, `@Pattern`, `@Email`).
     *   `kestrel-aot-features-validation`: Compile-time `*_Validator` class generation and direct route parameter validation (`ValidationAotExtension`, `ValidationParameterGenerator`).
-* **Testing**: `kestrel-testing` (meta-annotation-aware `@KestrelTest` via JUnit `AnnotationSupport.findAnnotation`, `KestrelClient.options(...)`, `expectNoHeader(...)`, `expectProblemDetail(...)`) and `kestrel-aot-testing` (`@KestrelAotTest` and `AotAppProvider` delegating directly to generated `KestrelApplication`) provide zero-reflection integration testing utilities using `MediaReader<T>` / `MediaWriter<T>`.
+* **Testing**: `kestrel-testing` (meta-annotation-aware `@KestrelTest` via JUnit `AnnotationSupport.findAnnotation`, `KestrelClient.options(...)`, `expectNoHeader(...)`, `expectProblemDetail(...)`) and `kestrel-aot-testing` (`@KestrelAotTest(controllers = ...)` slice filtering, library-agnostic `@MockBean`, `KestrelAotTestExtension`, and `AotAppProvider` delegating directly to generated `KestrelApplication`) provide zero-reflection integration testing utilities using `MediaReader<T>` / `MediaWriter<T>`.
 
 ## Current Tasks & Roadmap
 
 ### Tier 1: Core Enhancements (Complete)
 All Tier 1 core enhancements (Phases 1–7, 12, 14–18) are complete.
 
-### Tier 2: IoC & Lifecycle (Active)
-1.  **AOT DI Integration**: Transition generated code to compile-time direct constructor wiring via `kestrel-aot-di` (`docs/features/08_AOT_DI_AND_LIFECYCLE.md`).
+### Tier 2: IoC & Lifecycle (Complete)
+All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, and slice testing) are complete.
 
-### Tier 3: Cloud-Native (Future)
+### Tier 3: Cloud-Native (Active)
 1.  **Java 25 Project Leyden AOT Cache & Compact Object Headers**: Tier-1 fast-startup and memory-footprint target (`-XX:AOTCacheOutput` / `-XX:AOTCache`, `-XX:+UseCompactObjectHeaders`), keeping full C2 JIT peak performance and JFR diagnostics.
 2.  **GraalVM Native Image Hardening (Optional Tier 2)**: With Avaje behind `MediaCodec<T>`, DTO `reflect-config.json` is largely unnecessary; focus scopes to Helidon Níma internals for scale-to-zero workloads.
 
@@ -99,8 +99,8 @@ All Tier 1 core enhancements (Phases 1–7, 12, 14–18) are complete.
 - **Phase 7: RFC 9457 Problem Details** [DONE] 👉 See [`07_PROBLEM_DETAILS.md`](./docs/features/07_PROBLEM_DETAILS.md)  
   *Goal: Implement `io.kestrel.ProblemDetail`, standard domain exceptions, zero-reflection `MediaWriter<ProblemDetail>`, and `KestrelClientResponse` helpers.*
 
-- **Phase 8: AOT DI & Lifecycle Automation** 👉 See [`08_AOT_DI_AND_LIFECYCLE.md`](./docs/features/08_AOT_DI_AND_LIFECYCLE.md)  
-  *Goal: Transition to reflection-free, compile-time DI via a generated DIContext.*
+- **Phase 8: AOT DI & Lifecycle Automation** [DONE] 👉 See [`08_AOT_DI_AND_LIFECYCLE.md`](./docs/features/08_AOT_DI_AND_LIFECYCLE.md)  
+  *Goal: Compile-time flat constructor wiring (`@Singleton`, `@Factory`, `@Bean`, `@Inject`), automated `LifecycleComponent`/`AutoCloseable` registration, and `@KestrelAotTest(controllers = ...)` + `@MockBean` slice testing.*
 
 - **Phase 9: Ecosystem Expansion** 👉 See [`09_KESTREL_ECOSYSTEM_AND_NATIVE.md`](./docs/features/09_KESTREL_ECOSYSTEM_AND_NATIVE.md)  
   *Goal: HikariCP + zero-reflection AOT JDBC row mappers (post-JEP 491) and Java 25 Leyden AOT Cache / Compact Object Headers (with optional Native Image hardening).*

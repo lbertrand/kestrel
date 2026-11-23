@@ -1,0 +1,35 @@
+package io.kestrel.aot.api;
+
+import javax.lang.model.element.TypeElement;
+
+import com.palantir.javapoet.CodeBlock;
+
+/**
+ * Compile-time wiring context passed to {@code KestrelAotExtension} contributions so extensions can
+ * reference AOT-wired bean expressions, startup configuration, and test filtering.
+ */
+public interface BeanWiringContext {
+
+  /**
+   * Returns a JavaPoet expression evaluating to the wired instance for {@code type}.
+   *
+   * @param type The required component/bean type.
+   * @return Expression referencing the wired bean or constructing it directly.
+   */
+  CodeBlock resolve(TypeElement type);
+
+  /**
+   * Returns the local variable name holding startup {@code io.kestrel.Config}, or {@code null} if
+   * not bound.
+   */
+  String configVar();
+
+  /** Returns {@code true} when generating the test-only override/filter bootstrap method. */
+  boolean isTestMode();
+
+  /**
+   * Returns the {@code Set<Class<?>>} parameter name used to filter controllers in test mode, or
+   * {@code null} in production mode.
+   */
+  String controllersFilterVar();
+}

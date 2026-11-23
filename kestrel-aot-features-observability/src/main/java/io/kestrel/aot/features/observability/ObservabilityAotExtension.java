@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -18,6 +19,7 @@ import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Kestrel;
+import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.observability.HealthCheck;
 import io.kestrel.aot.observability.Observe;
 
@@ -85,7 +87,24 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
   }
 
   @Override
+  public Set<TypeElement> requiredBeans() {
+    if (hasErrors || healthChecks.isEmpty()) {
+      return Set.of();
+    }
+    Set<TypeElement> required = new LinkedHashSet<>();
+    for (HealthCheckSpec check : healthChecks) {
+      required.add(check.typeElement());
+    }
+    return required;
+  }
+
+  @Override
   public List<CodeBlock> contributeToApplication(String builderVar) {
+    return contributeToApplication(builderVar, null);
+  }
+
+  @Override
+  public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
     if (hasErrors || (observeSpec == null && healthChecks.isEmpty())) {
       return List.of();
     }
@@ -96,12 +115,17 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
     List<HealthCheckSpec> sorted =
         healthChecks.stream().sorted(Comparator.comparing(HealthCheckSpec::name)).toList();
     for (HealthCheckSpec check : sorted) {
+      CodeBlock instanceExpr =
+          wiring != null
+              ? wiring.resolve(check.typeElement())
+              : CodeBlock.of("new $T()", ClassName.get(check.typeElement()));
       call.add(
-          ".healthCheck($S, $T.$L, new $T())",
-          check.name(),
-          HEALTH_CHECK_TYPE_CLASS,
-          check.type().name(),
-          ClassName.get(check.typeElement()));
+              ".healthCheck($S, $T.$L, ",
+              check.name(),
+              HEALTH_CHECK_TYPE_CLASS,
+              check.type().name())
+          .add(instanceExpr)
+          .add(")");
     }
     call.add(");\n");
     return List.of(call.build());
@@ -211,9 +235,9 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
           typeElement);
       return false;
     }
-    if (!hasAccessibleNoArgConstructor(typeElement)) {
+    if (!hasAccessibleConstructor(typeElement)) {
       reportError(
-          "@HealthCheck class must have an accessible no-arg constructor: "
+          "@HealthCheck class must have an accessible constructor: "
               + typeElement.getQualifiedName(),
           typeElement);
       return false;
@@ -221,11 +245,10 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
     return true;
   }
 
-  private static boolean hasAccessibleNoArgConstructor(TypeElement typeElement) {
+  private static boolean hasAccessibleConstructor(TypeElement typeElement) {
     for (Element enclosed : typeElement.getEnclosedElements()) {
       if (enclosed.getKind() == ElementKind.CONSTRUCTOR
           && enclosed instanceof ExecutableElement ctor
-          && ctor.getParameters().isEmpty()
           && !ctor.getModifiers().contains(Modifier.PRIVATE)) {
         return true;
       }

@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.io.Writer;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
@@ -14,6 +16,8 @@ import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 import javax.tools.StandardLocation;
 
+import io.kestrel.aot.BeanWiringPlan.LifecycleKind;
+import io.kestrel.aot.BeanWiringPlan.WiredBean;
 import io.kestrel.aot.annotations.Kestrel;
 
 import com.google.auto.service.AutoService;
@@ -21,7 +25,11 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
+import com.palantir.javapoet.TypeVariableName;
+import com.palantir.javapoet.WildcardTypeName;
 
 /**
  * The core AOT extension for Kestrel applications.
@@ -89,11 +97,17 @@ public class CoreAotExtension implements KestrelAotExtension {
    */
   @Override
   public void generate() throws IOException {
-    generateApplication(List.of());
+    generateApplication(BeanWiringPlan.empty(), List.of(), List.of());
   }
 
   void generateApplication(List<CodeBlock> contributions) throws IOException {
-    if (hasErrors) {
+    generateApplication(BeanWiringPlan.empty(), contributions, contributions);
+  }
+
+  void generateApplication(
+      BeanWiringPlan plan, List<CodeBlock> prodContributions, List<CodeBlock> testContributions)
+      throws IOException {
+    if (hasErrors || plan.hasErrors()) {
       return;
     }
     if (kestrelAppElement == null) {
@@ -111,43 +125,40 @@ public class CoreAotExtension implements KestrelAotExtension {
             .getPackageOf(kestrelAppElement)
             .getQualifiedName()
             .toString();
-    var appClassName = kestrelAppElement.getSimpleName().toString();
-    var generatedClassName = appClassName + "_AotApplication";
+    var generatedClassName = kestrelAppElement.getSimpleName() + "_AotApplication";
 
     var kestrel = ClassName.get("io.kestrel", "Kestrel");
-    var kestrelApplication = ClassName.get("io.kestrel", "KestrelApplication");
     var generatedType = ClassName.get(packageName, generatedClassName);
-
-    var createAppBody = CodeBlock.builder().addStatement("var builder = $T.create()", kestrel);
-    for (CodeBlock contribution : contributions) {
-      createAppBody.add(contribution);
-    }
-    createAppBody.addStatement("return builder.build()");
 
     var createAppMethod =
         MethodSpec.methodBuilder("createApp")
             .addAnnotation(Override.class)
             .addModifiers(Modifier.PUBLIC)
             .returns(kestrel)
-            .addCode(createAppBody.build())
-            .build();
-
-    var mainMethod =
-        MethodSpec.methodBuilder("main")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .addParameter(String[].class, "args")
-            .addStatement("new $T().createApp().start()", generatedType)
+            .addCode(buildProdBody(kestrel, plan, prodContributions))
             .build();
 
     var mainApplicationClass =
         TypeSpec.classBuilder(generatedClassName)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addSuperinterface(kestrelApplication)
+            .addSuperinterface(ClassName.get("io.kestrel", "KestrelApplication"))
             .addMethod(createAppMethod)
-            .addMethod(mainMethod)
-            .build();
+            .addMethod(buildTestCreateAppMethod(kestrel, plan, testContributions))
+            .addMethod(
+                MethodSpec.methodBuilder("main")
+                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                    .addParameter(String[].class, "args")
+                    .addStatement("new $T().createApp().start()", generatedType)
+                    .build());
 
-    JavaFile.builder(packageName, mainApplicationClass).build().writeTo(processingEnv.getFiler());
+    if (plan.needsConfig() || !plan.orderedBeans().isEmpty()) {
+      mainApplicationClass.addMethod(buildResolveOverrideHelper());
+      mainApplicationClass.addMethod(buildHasOverrideHelper());
+    }
+
+    JavaFile.builder(packageName, mainApplicationClass.build())
+        .build()
+        .writeTo(processingEnv.getFiler());
     writeApplicationServiceFile(packageName + "." + generatedClassName);
 
     processingEnv
@@ -158,6 +169,188 @@ public class CoreAotExtension implements KestrelAotExtension {
                 + packageName
                 + "."
                 + generatedClassName);
+  }
+
+  private CodeBlock buildProdBody(
+      ClassName kestrel, BeanWiringPlan plan, List<CodeBlock> contributions) {
+    CodeBlock.Builder body = CodeBlock.builder().addStatement("var builder = $T.create()", kestrel);
+    if (plan.needsConfig()) {
+      CodeBlock cfgExpr =
+          plan.configExpression() != null
+              ? plan.configExpression()
+              : CodeBlock.of("$T.load()", ConfigCodegen.CONFIG_CLASS);
+      body.add("var $L = ", BeanWiringPlan.STARTUP_CONFIG_VAR).add(cfgExpr).add(";\n");
+      body.addStatement("builder.config($L)", BeanWiringPlan.STARTUP_CONFIG_VAR);
+    }
+    for (WiredBean bean : plan.orderedBeans()) {
+      for (CodeBlock prep : bean.paramPrepStatements()) {
+        body.add(prep);
+      }
+      body.add("var $L = ", bean.varName()).add(bean.creationExpression()).add(";\n");
+      if (bean.lifecycleKind() == LifecycleKind.LIFECYCLE_COMPONENT) {
+        body.addStatement("builder.addComponent($L)", bean.varName());
+      } else if (bean.lifecycleKind() == LifecycleKind.AUTO_CLOSEABLE) {
+        body.addStatement(
+            "builder.addComponent($T.fromCloseable($L))",
+            ClassName.get("io.kestrel", "LifecycleComponent"),
+            bean.varName());
+      }
+    }
+    for (CodeBlock contribution : contributions) {
+      body.add(contribution);
+    }
+    body.addStatement("return builder.build()");
+    return body.build();
+  }
+
+  private MethodSpec buildTestCreateAppMethod(
+      ClassName kestrel, BeanWiringPlan plan, List<CodeBlock> testContributions) {
+    CodeBlock.Builder body = CodeBlock.builder().addStatement("var builder = $T.create()", kestrel);
+    if (plan.needsConfig()) {
+      CodeBlock cfgExpr =
+          plan.configExpression() != null
+              ? plan.configExpression()
+              : CodeBlock.of("$T.load()", ConfigCodegen.CONFIG_CLASS);
+      body.add(
+          "var $L = resolveOverride($L, $T.class, () -> ",
+          BeanWiringPlan.STARTUP_CONFIG_VAR,
+          BeanWiringPlan.OVERRIDES_VAR,
+          ConfigCodegen.CONFIG_CLASS);
+      body.add(cfgExpr).add(", $T.class);\n", ConfigCodegen.CONFIG_CLASS);
+      body.addStatement("builder.config($L)", BeanWiringPlan.STARTUP_CONFIG_VAR);
+    }
+    for (WiredBean bean : plan.orderedBeans()) {
+      emitTestBean(body, bean);
+    }
+    for (CodeBlock contribution : testContributions) {
+      body.add(contribution);
+    }
+    body.addStatement("return builder.build()");
+
+    TypeName controllersType =
+        ParameterizedTypeName.get(
+            ClassName.get(Set.class),
+            ParameterizedTypeName.get(
+                ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class)));
+    TypeName overridesType =
+        ParameterizedTypeName.get(
+            ClassName.get(Map.class),
+            ParameterizedTypeName.get(
+                ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class)),
+            ClassName.get(Object.class));
+
+    return MethodSpec.methodBuilder("createApp")
+        .addAnnotation(Override.class)
+        .addModifiers(Modifier.PUBLIC)
+        .returns(kestrel)
+        .addParameter(controllersType, BeanWiringPlan.CONTROLLERS_VAR)
+        .addParameter(overridesType, BeanWiringPlan.OVERRIDES_VAR)
+        .addCode(body.build())
+        .build();
+  }
+
+  private static void emitTestBean(CodeBlock.Builder body, WiredBean bean) {
+    body.add(
+        "$T $L = resolveOverride($L, $T.class, () -> {\n",
+        bean.declaredTestType(),
+        bean.varName(),
+        BeanWiringPlan.OVERRIDES_VAR,
+        bean.declaredTestType());
+    for (CodeBlock prep : bean.paramPrepStatements()) {
+      body.add("  ").add(prep);
+    }
+    body.add("  return ").add(bean.creationExpression()).add(";\n");
+    body.add("}");
+    appendOverrideKeys(body, bean.overrideKeys());
+    body.add(");\n");
+    if (bean.lifecycleKind() != LifecycleKind.NONE) {
+      body.add("if (!hasOverride($L", BeanWiringPlan.OVERRIDES_VAR);
+      appendOverrideKeys(body, bean.overrideKeys());
+      body.add(")) {\n");
+      if (bean.lifecycleKind() == LifecycleKind.LIFECYCLE_COMPONENT) {
+        body.addStatement(
+            "  if ($L instanceof $T lc) builder.addComponent(lc)",
+            bean.varName(),
+            ClassName.get("io.kestrel", "LifecycleComponent"));
+      } else {
+        body.addStatement(
+            "  if ($L instanceof $T ac) builder.addComponent($T.fromCloseable(ac))",
+            bean.varName(),
+            AutoCloseable.class,
+            ClassName.get("io.kestrel", "LifecycleComponent"));
+      }
+      body.add("}\n");
+    }
+  }
+
+  private static void appendOverrideKeys(CodeBlock.Builder body, List<TypeName> keys) {
+    for (TypeName key : keys) {
+      body.add(", $T.class", key);
+    }
+  }
+
+  private static MethodSpec buildResolveOverrideHelper() {
+    TypeVariableName typeVar = TypeVariableName.get("T");
+    TypeName overridesType =
+        ParameterizedTypeName.get(
+            ClassName.get(Map.class),
+            ParameterizedTypeName.get(
+                ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class)),
+            ClassName.get(Object.class));
+    TypeName classOfT = ParameterizedTypeName.get(ClassName.get(Class.class), typeVar);
+    TypeName supplierOfT = ParameterizedTypeName.get(ClassName.get(Supplier.class), typeVar);
+    TypeName keyArray =
+        ParameterizedTypeName.get(
+            ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class));
+
+    return MethodSpec.methodBuilder("resolveOverride")
+        .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+        .addTypeVariable(typeVar)
+        .returns(typeVar)
+        .addParameter(overridesType, "overrides")
+        .addParameter(classOfT, "expectedType")
+        .addParameter(supplierOfT, "fallback")
+        .addParameter(com.palantir.javapoet.ArrayTypeName.of(keyArray), "keys")
+        .varargs(true)
+        .beginControlFlow("if (overrides != null && !overrides.isEmpty())")
+        .beginControlFlow("for ($T key : keys)", keyArray)
+        .addStatement("Object value = overrides.get(key)")
+        .beginControlFlow("if (value != null)")
+        .addStatement("return expectedType.cast(value)")
+        .endControlFlow()
+        .endControlFlow()
+        .endControlFlow()
+        .addStatement("return fallback.get()")
+        .build();
+  }
+
+  private static MethodSpec buildHasOverrideHelper() {
+    TypeName overridesType =
+        ParameterizedTypeName.get(
+            ClassName.get(Map.class),
+            ParameterizedTypeName.get(
+                ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class)),
+            ClassName.get(Object.class));
+    TypeName keyArray =
+        ParameterizedTypeName.get(
+            ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class));
+
+    return MethodSpec.methodBuilder("hasOverride")
+        .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+        .returns(TypeName.BOOLEAN)
+        .addParameter(overridesType, "overrides")
+        .addParameter(com.palantir.javapoet.ArrayTypeName.of(keyArray), "keys")
+        .varargs(true)
+        .beginControlFlow("if (overrides == null || overrides.isEmpty())")
+        .addStatement("return false")
+        .endControlFlow()
+        .beginControlFlow("for ($T key : keys)", keyArray)
+        .beginControlFlow("if (overrides.containsKey(key))")
+        .addStatement("return true")
+        .endControlFlow()
+        .endControlFlow()
+        .addStatement("return false")
+        .build();
   }
 
   private void writeApplicationServiceFile(String implementationClass) throws IOException {

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ServiceLoader;
 import java.util.Set;
@@ -14,6 +15,8 @@ import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
+
+import io.kestrel.aot.api.BeanWiringContext;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.CodeBlock;
@@ -93,30 +96,73 @@ public class KestrelAotProcessor extends AbstractProcessor {
   }
 
   private void runFinalGeneration() {
-    CoreAotExtension coreExtension = null;
-    for (KestrelAotExtension ext : extensions) {
-      if (ext instanceof CoreAotExtension core) {
-        coreExtension = core;
-        continue;
-      }
-      generateExtension(ext);
-    }
-    if (coreExtension == null) {
+    CoreAotExtension coreExtension = findCoreAndGenerateOthers();
+    BeanWiringExtension wiringExtension = findWiringExtension();
+    BeanWiringPlan plan = buildWiringPlan(wiringExtension);
+    if (coreExtension == null || plan.hasErrors()) {
       return;
     }
-    List<CodeBlock> contributions = new ArrayList<>();
-    for (KestrelAotExtension ext : extensions) {
-      if (ext != coreExtension) {
-        contributions.addAll(ext.contributeToApplication("builder"));
-      }
-    }
+
+    List<CodeBlock> prodContributions = collectContributions(coreExtension, plan.context(false));
+    List<CodeBlock> testContributions = collectContributions(coreExtension, plan.context(true));
     try {
-      coreExtension.generateApplication(contributions);
+      coreExtension.generateApplication(plan, prodContributions, testContributions);
     } catch (IOException e) {
       processingEnv
           .getMessager()
           .printMessage(Diagnostic.Kind.ERROR, "Kestrel AOT: Generation failed: " + e.getMessage());
     }
+  }
+
+  private CoreAotExtension findCoreAndGenerateOthers() {
+    CoreAotExtension coreExtension = null;
+    for (KestrelAotExtension ext : extensions) {
+      if (ext instanceof CoreAotExtension core) {
+        coreExtension = core;
+      } else {
+        generateExtension(ext);
+      }
+    }
+    return coreExtension;
+  }
+
+  private BeanWiringExtension findWiringExtension() {
+    for (KestrelAotExtension ext : extensions) {
+      if (ext instanceof BeanWiringExtension wiring) {
+        return wiring;
+      }
+    }
+    return null;
+  }
+
+  private BeanWiringPlan buildWiringPlan(BeanWiringExtension wiringExtension) {
+    Set<TypeElement> requiredBeans = new LinkedHashSet<>();
+    CodeBlock configExpr = null;
+    for (KestrelAotExtension ext : extensions) {
+      requiredBeans.addAll(ext.requiredBeans());
+      CodeBlock extConfig = ext.configExpression();
+      if (extConfig != null) {
+        configExpr = extConfig;
+      }
+    }
+    boolean hasWiringDefs =
+        wiringExtension != null
+            && (wiringExtension.hasDefinitions() || wiringExtension.hasErrors());
+    if (!hasWiringDefs && requiredBeans.isEmpty() && configExpr == null) {
+      return BeanWiringPlan.empty();
+    }
+    return new BeanGraphPlanner(processingEnv).plan(wiringExtension, requiredBeans, configExpr);
+  }
+
+  private List<CodeBlock> collectContributions(
+      CoreAotExtension coreExtension, BeanWiringContext wiring) {
+    List<CodeBlock> contributions = new ArrayList<>();
+    for (KestrelAotExtension ext : extensions) {
+      if (ext != coreExtension) {
+        contributions.addAll(ext.contributeToApplication("builder", wiring));
+      }
+    }
+    return contributions;
   }
 
   private void generateExtension(KestrelAotExtension ext) {

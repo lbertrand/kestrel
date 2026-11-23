@@ -20,6 +20,7 @@ import javax.tools.Diagnostic;
 import io.kestrel.Config;
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Kestrel;
+import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.config.ConfigSource;
 import io.kestrel.aot.config.ConfigSources;
 import io.kestrel.exception.ConfigException;
@@ -72,12 +73,11 @@ public class ConfigAotExtension implements KestrelAotExtension {
   public void generate() throws IOException {}
 
   @Override
-  public List<CodeBlock> contributeToApplication(String builderVar) {
+  public CodeBlock configExpression() {
     if (entries.isEmpty() || hasErrors) {
-      return List.of();
+      return null;
     }
-    CodeBlock.Builder call =
-        CodeBlock.builder().add("$L.config($T.builder()", builderVar, DYNAMIC_CONFIG);
+    CodeBlock.Builder call = CodeBlock.builder().add("$T.builder()", DYNAMIC_CONFIG);
     if (pollInterval != null) {
       call.add(".pollEvery(");
       call.add(emitDurationLiteral(pollInterval));
@@ -88,8 +88,25 @@ public class ConfigAotExtension implements KestrelAotExtension {
     for (SourceEntry entry : entries) {
       appendSourceCall(call, entry);
     }
-    call.add(".build());\n");
-    return List.of(call.build());
+    call.add(".build()");
+    return call.build();
+  }
+
+  @Override
+  public List<CodeBlock> contributeToApplication(String builderVar) {
+    CodeBlock expr = configExpression();
+    if (expr == null) {
+      return List.of();
+    }
+    return List.of(CodeBlock.builder().add("$L.config(", builderVar).add(expr).add(");\n").build());
+  }
+
+  @Override
+  public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
+    if (wiring != null && wiring.configVar() != null) {
+      return List.of();
+    }
+    return contributeToApplication(builderVar);
   }
 
   private void collectCandidates(Set<? extends Element> elements, Set<TypeElement> candidates) {

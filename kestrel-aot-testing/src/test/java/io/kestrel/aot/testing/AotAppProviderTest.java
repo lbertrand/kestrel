@@ -8,6 +8,8 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
 
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelApplication;
@@ -57,6 +59,9 @@ class AotAppProviderTest {
     Kestrel app = aotAppProvider.createApp();
 
     assertThat(app).isNotNull();
+    assertThat(aotAppProvider.createApp(null, null)).isNotNull();
+    assertThat(aotAppProvider.createApp(Set.of(AotAppProviderTest.class), Map.of())).isNotNull();
+    assertThat(aotAppProvider.createApp(Set.of(DummyRouteProvider.class), Map.of())).isNotNull();
   }
 
   @Test
@@ -71,6 +76,10 @@ class AotAppProviderTest {
 
       Kestrel app = new AotAppProvider().createApp();
       assertThat(app).isSameAs(STUB_KESTREL);
+      assertThat(new AotAppProvider().createApp(Set.of(String.class), Map.of()))
+          .isSameAs(STUB_KESTREL);
+      assertThat(new AotAppProvider().createApp(Set.of(), Map.of(String.class, "override")))
+          .isSameAs(STUB_KESTREL);
     } finally {
       Thread.currentThread().setContextClassLoader(previous);
     }

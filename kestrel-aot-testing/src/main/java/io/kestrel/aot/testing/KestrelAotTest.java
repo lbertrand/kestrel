@@ -5,13 +5,20 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-import io.kestrel.testing.KestrelTest;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 /**
- * Convenience meta-annotation for JUnit integration tests that boots an AOT-compiled Kestrel
- * application via {@link AotAppProvider}.
+ * JUnit 5 annotation for integration and slice testing of AOT-compiled Kestrel applications via
+ * {@link AotAppProvider}.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@KestrelTest(provider = AotAppProvider.class)
-public @interface KestrelAotTest {}
+@ExtendWith(KestrelAotTestExtension.class)
+public @interface KestrelAotTest {
+
+  /**
+   * Optional list of {@code @Path} controller classes to load in this test. When empty, all
+   * controllers in the application are loaded.
+   */
+  Class<?>[] controllers() default {};
+}

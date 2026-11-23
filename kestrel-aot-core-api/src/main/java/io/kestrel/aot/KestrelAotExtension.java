@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.element.TypeElement;
+
+import io.kestrel.aot.api.BeanWiringContext;
 
 import com.palantir.javapoet.CodeBlock;
 
@@ -63,5 +66,35 @@ public interface KestrelAotExtension {
    */
   default List<CodeBlock> contributeToApplication(String builderVar) {
     return List.of();
+  }
+
+  /**
+   * Returns direct programmatic builder statements contributed to the generated {@code createApp()}
+   * method, using {@code wiring} to resolve AOT-wired dependencies and test filtering.
+   *
+   * @param builderVar The variable name of the {@code KestrelBuilder} inside {@code createApp()}.
+   * @param wiring Compile-time bean wiring context.
+   * @return Ordered list of JavaPoet {@link CodeBlock} statements.
+   */
+  default List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
+    return contributeToApplication(builderVar);
+  }
+
+  /**
+   * Returns bean/component types owned by this extension that should participate in compile-time
+   * constructor wiring.
+   *
+   * @return Set of {@link TypeElement}s requiring compile-time instantiation.
+   */
+  default Set<TypeElement> requiredBeans() {
+    return Set.of();
+  }
+
+  /**
+   * Returns an optional expression producing the startup {@code io.kestrel.Config} instance (for
+   * example {@code DynamicConfig.builder()...build()}), or {@code null} if not overridden.
+   */
+  default CodeBlock configExpression() {
+    return null;
   }
 }

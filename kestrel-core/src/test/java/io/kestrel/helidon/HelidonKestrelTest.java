@@ -9,10 +9,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.kestrel.Kestrel;
+import io.kestrel.KestrelApplication;
 import io.kestrel.KestrelFilter;
 import io.kestrel.LifecycleComponent;
 import io.kestrel.RouteProvider;
@@ -116,5 +122,61 @@ class HelidonKestrelTest {
     assertThatThrownBy(k::start)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Unknown ServerFeature type");
+  }
+
+  @Test
+  void shouldStopComponentsInReverseOrderAndAdaptAutoCloseable() {
+    List<String> stopOrder = new ArrayList<>();
+    LifecycleComponent first =
+        new LifecycleComponent() {
+          @Override
+          public void start() {}
+
+          @Override
+          public void stop(Duration timeout) {
+            stopOrder.add("first");
+          }
+        };
+    AtomicBoolean closed = new AtomicBoolean(false);
+    LifecycleComponent second =
+        LifecycleComponent.fromCloseable(
+            () -> {
+              closed.set(true);
+              stopOrder.add("second");
+            });
+
+    HelidonKestrel k =
+        new HelidonKestrel(
+            Optional.of(0),
+            Optional.of("localhost"),
+            Optional.empty(),
+            List.of(),
+            List.of(),
+            List.of(first, second),
+            List.of());
+    k.start();
+    k.stop();
+
+    assertThat(closed).isTrue();
+    assertThat(stopOrder).containsExactly("second", "first");
+
+    LifecycleComponent failing =
+        LifecycleComponent.fromCloseable(
+            () -> {
+              throw new Exception("boom");
+            });
+    failing.start();
+    assertThatThrownBy(() -> failing.stop(Duration.ofSeconds(1)))
+        .isInstanceOf(RuntimeException.class)
+        .hasMessageContaining("Failed to close lifecycle resource");
+    assertThatThrownBy(() -> LifecycleComponent.fromCloseable(null))
+        .isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void kestrelApplicationDefaultTestMethodDelegatesToCreateApp() {
+    Kestrel expected = mock(Kestrel.class);
+    KestrelApplication app = () -> expected;
+    assertThat(app.createApp(Set.of(String.class), Map.of())).isSameAs(expected);
   }
 }

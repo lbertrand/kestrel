@@ -237,9 +237,9 @@ public final class HelidonKestrel implements Kestrel {
     // Define a default timeout for components
     Duration componentShutdownTimeout = this.shutdownTimeout;
 
-    // Stop lifecycle components
-    for (LifecycleComponent component : components) {
-      component.stop(componentShutdownTimeout);
+    // Stop lifecycle components in reverse startup order
+    for (int i = components.size() - 1; i >= 0; i--) {
+      components.get(i).stop(componentShutdownTimeout);
     }
     if (this.config instanceof AutoCloseable closeableConfig) {
       try {

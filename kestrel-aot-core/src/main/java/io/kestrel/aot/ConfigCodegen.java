@@ -176,81 +176,16 @@ final class ConfigCodegen {
     body.add(");\n");
   }
 
+  static boolean isBuiltInConfigParam(VariableElement param) {
+    return CONFIG_CLASS.toString().equals(param.asType().toString())
+        || param.getAnnotation(Value.class) != null
+        || isConfigRecordParam(param);
+  }
+
   static Optional<List<? extends VariableElement>> resolveControllerConstructor(
       TypeElement controller, ProcessingEnvironment env) {
-    List<ExecutableElement> allCtors =
-        controller.getEnclosedElements().stream()
-            .filter(e -> e.getKind() == ElementKind.CONSTRUCTOR)
-            .map(ExecutableElement.class::cast)
-            .toList();
-    List<ExecutableElement> publicCtors =
-        allCtors.stream().filter(c -> c.getModifiers().contains(Modifier.PUBLIC)).toList();
-
-    ExecutableElement chosen = pickConstructor(controller, allCtors, publicCtors, env);
-    if (chosen == null) {
-      return Optional.empty();
-    }
-    return validateConstructorParams(controller, chosen, env)
-        ? Optional.of(chosen.getParameters())
-        : Optional.empty();
-  }
-
-  private static ExecutableElement pickConstructor(
-      TypeElement controller,
-      List<ExecutableElement> allCtors,
-      List<ExecutableElement> publicCtors,
-      ProcessingEnvironment env) {
-    if (publicCtors.isEmpty()) {
-      Optional<ExecutableElement> fallbackNoArg =
-          allCtors.stream().filter(c -> c.getParameters().isEmpty()).findFirst();
-      if (fallbackNoArg.isPresent()) {
-        return fallbackNoArg.get();
-      }
-      env.getMessager()
-          .printMessage(
-              Diagnostic.Kind.ERROR,
-              "Controller must declare a public constructor: " + controller.getQualifiedName(),
-              controller);
-      return null;
-    }
-    if (publicCtors.size() == 1) {
-      return publicCtors.getFirst();
-    }
-    List<ExecutableElement> parameterized =
-        publicCtors.stream().filter(c -> !c.getParameters().isEmpty()).toList();
-    if (parameterized.size() == 1) {
-      return parameterized.getFirst();
-    }
-    env.getMessager()
-        .printMessage(
-            Diagnostic.Kind.ERROR,
-            "Ambiguous public constructors in controller: " + controller.getQualifiedName(),
-            controller);
-    return null;
-  }
-
-  private static boolean validateConstructorParams(
-      TypeElement controller, ExecutableElement ctor, ProcessingEnvironment env) {
-    for (VariableElement param : ctor.getParameters()) {
-      boolean valid =
-          CONFIG_CLASS.toString().equals(param.asType().toString())
-              || param.getAnnotation(Value.class) != null
-              || isConfigRecordParam(param);
-      if (!valid) {
-        env.getMessager()
-            .printMessage(
-                Diagnostic.Kind.ERROR,
-                "Unsupported constructor parameter '"
-                    + param.getSimpleName()
-                    + "' of type "
-                    + param.asType()
-                    + " in controller "
-                    + controller.getQualifiedName(),
-                param);
-        return false;
-      }
-    }
-    return true;
+    Optional<ExecutableElement> chosen = BeanConstructorResolver.resolve(controller, env, true);
+    return chosen.map(ExecutableElement::getParameters);
   }
 
   static void emitControllerInstantiation(
