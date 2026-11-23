@@ -94,6 +94,52 @@ class HelidonKestrelHandlerAdapterTest {
   }
 
   @Test
+  void testScopedExceptionMapperOverridesGlobalAndFallsThrough() throws Exception {
+    AtomicBoolean globalCalled = new AtomicBoolean(false);
+    AtomicBoolean scopedCalled = new AtomicBoolean(false);
+    ExceptionMapper globalMapper =
+        (ex, req, res) -> {
+          globalCalled.set(true);
+          return ex instanceof IllegalStateException;
+        };
+    ExceptionMapper scopedMapper =
+        (ex, req, res) -> {
+          if (ex instanceof IllegalArgumentException) {
+            scopedCalled.set(true);
+            return true;
+          }
+          return false;
+        };
+
+    var adapterWithMappers = new HelidonKestrelHandlerAdapter(config, globalMapper);
+    var helidonReq = mock(ServerRequest.class);
+    var helidonRes = mock(ServerResponse.class);
+
+    RequestHandler argThrower =
+        (req, res) -> {
+          throw new IllegalArgumentException("bad");
+        };
+    adapterWithMappers
+        .adapt(
+            new Router.Route(
+                HttpMethod.GET, "/scoped", argThrower, List.of(), List.of(scopedMapper)))
+        .handle(helidonReq, helidonRes);
+    assertThat(scopedCalled).isTrue();
+    assertThat(globalCalled).isFalse();
+
+    RequestHandler stateThrower =
+        (req, res) -> {
+          throw new IllegalStateException("fallthrough");
+        };
+    adapterWithMappers
+        .adapt(
+            new Router.Route(
+                HttpMethod.GET, "/scoped", stateThrower, List.of(), List.of(scopedMapper)))
+        .handle(helidonReq, helidonRes);
+    assertThat(globalCalled).isTrue();
+  }
+
+  @Test
   void testUnhandledExceptionRethrowsCleanly() throws Exception {
     var helidonReq = mock(ServerRequest.class);
     var helidonRes = mock(ServerResponse.class);

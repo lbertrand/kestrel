@@ -157,4 +157,27 @@ class RouterTreeTest {
     assertThat(routes).hasSize(1);
     assertThat(routes.get(0).filters()).containsExactly(filter1);
   }
+
+  @Test
+  void shouldOrderScopedExceptionMappersInnermostFirst() {
+    RouterTree parent = new RouterTree();
+    parent.addExceptionHandler(IllegalStateException.class, (ex, req, res) -> res.send("parent"));
+    parent.addRoute(HttpMethod.GET, "/top", DUMMY_HANDLER);
+
+    RouterTree child = new RouterTree();
+    child.addExceptionHandler(IllegalStateException.class, (ex, req, res) -> res.send("child"));
+    child.addRoute(HttpMethod.GET, "/item", DUMMY_HANDLER);
+
+    parent.merge("/child", child);
+
+    List<Router.Route> routes = parent.getOrderedRoutes();
+    assertThat(routes).hasSize(2);
+    Router.Route top =
+        routes.stream().filter(r -> r.path().equals("/top")).findFirst().orElseThrow();
+    Router.Route item =
+        routes.stream().filter(r -> r.path().equals("/child/item")).findFirst().orElseThrow();
+
+    assertThat(top.exceptionMappers()).hasSize(1);
+    assertThat(item.exceptionMappers()).hasSize(2);
+  }
 }

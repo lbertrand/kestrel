@@ -76,4 +76,49 @@ class JsonExceptionHandlerTest {
     mapper.contentsAsUtf8String().contains("res.status(404);");
     mapper.contentsAsUtf8String().contains("res.send(handler0.onMissing(ex), ERROR_DTO_ADAPTER);");
   }
+
+  @Test
+  void shouldSupportJsonReturnTypeInControllerScopedExceptionHandler() {
+    JavaFileObject errorDto =
+        JavaFileObjects.forSourceLines(
+            "com.example.ScopedErrorDto",
+            "package com.example;",
+            "public record ScopedErrorDto(String detail) {}");
+
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.JsonScopedController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.ExceptionHandler;",
+            "import io.kestrel.aot.annotations.Get;",
+            "import io.kestrel.aot.annotations.Path;",
+            "import io.kestrel.json.Json;",
+            "@Path(\"/json-scoped\")",
+            "@Json",
+            "public class JsonScopedController {",
+            "  @Get public String ok() { return \"ok\"; }",
+            "  @ExceptionHandler(status = 422)",
+            "  public ScopedErrorDto onIllegal(IllegalArgumentException ex) {",
+            "    return new ScopedErrorDto(ex.getMessage());",
+            "  }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(errorDto, controller);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("io.kestrel.generated.AvajeJsonImports")
+        .contentsAsUtf8String()
+        .contains("com.example.ScopedErrorDto.class");
+    var provider =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.JsonScopedController_RouteProvider")
+            .contentsAsUtf8String();
+    provider.contains("SCOPED_ERROR_DTO_ADAPTER = JsonCodec.of(ScopedErrorDto.class);");
+    provider.contains("res.send(controller.onIllegal(ex), SCOPED_ERROR_DTO_ADAPTER);");
+  }
 }

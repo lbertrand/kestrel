@@ -16,18 +16,19 @@ Extend Kestrel's declarative ecosystem and error-handling expressiveness without
 ### Part A: CORS Triple-Module (`kestrel-*-features-cors`)
 
 1.  **Runtime (`kestrel-features-cors`)**:
-    *   Provide a library-agnostic programmatic `Cors` configuration implementing `ServerFeature` (via `HelidonServerFeature` or a zero-reflection `KestrelFilter`, without leaking Helidon CORS types to users):
+    *   Provide a library-agnostic, immutable programmatic `Cors` configuration implementing `HelidonServerFeature` (without leaking Helidon CORS types to users):
         ```java
         Kestrel.create()
             .feature(Cors.allowOrigins("https://app.example.com")
                 .allowMethods(HttpMethod.GET, HttpMethod.POST)
                 .allowHeaders("Content-Type", "Authorization")
+                .exposeHeaders("X-Job-ID")
                 .allowCredentials(true)
                 .maxAge(Duration.ofHours(1)))
         ```
-    *   Convenience presets such as `Cors.permissive()` (`*`).
+    *   Convenience preset `Cors.permissive()` (`*`) and `allowMethods(String...)`.
 2.  **Metadata (`kestrel-aot-features-cors-api`)**:
-    *   Standalone `@Cors` annotation placed on the `@Kestrel` application class:
+    *   Standalone `@Cors` annotation placed on the `@Kestrel` application class with `allowedOrigins`, `allowedMethods`, `allowedHeaders`, `exposedHeaders`, `allowCredentials`, and `maxAgeSeconds` (`-1` default):
         ```java
         @Kestrel
         @Cors(allowedOrigins = "*")
@@ -39,12 +40,12 @@ Extend Kestrel's declarative ecosystem and error-handling expressiveness without
 ### Part B: Controller-Scoped `@ExceptionHandler` (AOT & Programmatic)
 
 1.  **AOT Scoping Rule**:
-    *   Any `@ExceptionHandler` method declared inside a controller class (a class annotated with `@Path` or enclosing `@Get`/`@Post`/etc. route methods) applies **only to routes in that controller** instead of the global `KestrelGeneratedExceptionMapper`.
+    *   Any `@ExceptionHandler` method declared inside a controller class (a class annotated with `@Path` or enclosing `@Get`/`@Post`/`@Put`/`@Delete`/`@Patch` route methods) applies **only to routes in that controller** instead of the global `KestrelGeneratedExceptionMapper`.
     *   Dedicated non-controller classes holding `@ExceptionHandler` methods remain global and feed `KestrelGeneratedExceptionMapper`.
 2.  **Direct Invocation Code Generation**:
-    *   For controllers declaring scoped `@ExceptionHandler` methods, `RouteAnnotationExtension` wraps controller invocations with a controller-local pattern-matching helper method; if none of the local cases match, the exception propagates to `HelidonKestrelHandlerAdapter` where the global `ExceptionMapper` handles it.
+    *   For controllers declaring scoped `@ExceptionHandler` methods, `RouteAnnotationExtension` wraps controller invocations with a controller-local `handleControllerException(...)` pattern-matching `switch` helper; if none of the local cases match, `rethrowUnhandled(...)` propagates to `HelidonKestrelHandlerAdapter` where the global `ExceptionMapper` handles it.
 3.  **Programmatic Scoping**:
-    *   Optionally expose `router.exception(Class<E>, ExceptionHandler<E>)` scoped to a `Router` group so programmatic users retain 1:1 parity with AOT controller scoping.
+    *   Expose `router.exception(Class<E>, ExceptionHandler<E>)` and `router.exceptionMapper(ExceptionMapper)` scoped to a `Router` group (innermost scope evaluated first, falling through to parent groups and then global `ExceptionMapper`), giving programmatic users 1:1 parity with AOT controller scoping.
 
 ---
 

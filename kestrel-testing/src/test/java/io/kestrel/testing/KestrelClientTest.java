@@ -66,6 +66,13 @@ class KestrelClientTest {
   }
 
   @Test
+  void testOptionsRequest() {
+    var request = kestrelClient.options("/cors");
+    assertThat(request.httpMethod()).isEqualTo("OPTIONS");
+    assertThat(request.uri().toString()).isEqualTo("http://localhost:8080/cors");
+  }
+
+  @Test
   void testBodyWithMediaWriterSetsContentTypeWhenNonBlank() throws Exception {
     HttpClient mockClient = mock(HttpClient.class);
     when(mockClient.send(any(), any())).thenReturn(mock(HttpResponse.class));

@@ -11,11 +11,13 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import io.kestrel.Config;
 import io.kestrel.ConfigRef;
+import io.kestrel.HttpMethod;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
 import io.kestrel.Response;
 import io.kestrel.RouteProvider;
+import io.kestrel.cors.Cors;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 import io.kestrel.media.json.JsonTypes;
@@ -229,13 +231,36 @@ public class ExampleApp {
   }
 
   private static RouteProvider groupedRoutes() {
-    return router -> router.get("/status", (req, res) -> res.ok("Grouped API Status: OK"));
+    return router -> {
+      router.exception(
+          ProductNotFoundException.class,
+          (ex, req, res) -> res.status(410).send("Scoped: " + ex.getMessage()));
+      router.get("/status", (req, res) -> res.ok("Grouped API Status: OK"));
+      router.get(
+          "/error/{id}",
+          (req, res) -> {
+            long id = req.pathParam("id", Long.class).orElseThrow();
+            throw new ProductNotFoundException(id);
+          });
+    };
   }
 
   public static Kestrel app() {
     return Kestrel.create()
         .port(8080)
         .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
+        .feature(
+            Cors.allowOrigins("https://app.example.com")
+                .allowMethods(
+                    HttpMethod.GET,
+                    HttpMethod.POST,
+                    HttpMethod.PUT,
+                    HttpMethod.DELETE,
+                    HttpMethod.PATCH)
+                .allowHeaders("Content-Type", "Authorization")
+                .exposeHeaders("X-Job-ID")
+                .allowCredentials(true)
+                .maxAge(Duration.ofHours(1)))
         .exception(
             ProductNotFoundException.class,
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))

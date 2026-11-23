@@ -63,4 +63,14 @@ public class KestrelClient {
   public KestrelClientRequest post(String path) {
     return new KestrelClientRequest(httpClient, "POST", URI.create(baseUri + path));
   }
+
+  /**
+   * Begins building an OPTIONS request.
+   *
+   * @param path The request path.
+   * @return A new client request builder.
+   */
+  public KestrelClientRequest options(String path) {
+    return new KestrelClientRequest(httpClient, "OPTIONS", URI.create(baseUri + path));
+  }
 }

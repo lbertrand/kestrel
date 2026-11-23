@@ -79,6 +79,19 @@ class KestrelClientResponseTest {
   }
 
   @Test
+  void testExpectNoHeader() {
+    HttpHeaders empty = HttpHeaders.of(Map.of(), (n, v) -> true);
+    when(httpResponse.headers()).thenReturn(empty);
+    kestrelResponse.expectNoHeader("Access-Control-Allow-Origin");
+
+    HttpHeaders present =
+        HttpHeaders.of(Map.of("Access-Control-Allow-Origin", List.of("*")), (n, v) -> true);
+    when(httpResponse.headers()).thenReturn(present);
+    assertThatThrownBy(() -> kestrelResponse.expectNoHeader("Access-Control-Allow-Origin"))
+        .isInstanceOf(AssertionError.class);
+  }
+
+  @Test
   void testExpectBodyString() {
     when(httpResponse.body()).thenReturn("Hello");
     kestrelResponse.expectBody().isEqualTo("Hello");

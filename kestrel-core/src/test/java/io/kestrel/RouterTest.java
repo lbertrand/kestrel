@@ -121,4 +121,16 @@ class RouterTest {
     assertThat(router.getRoutes().get(0).filters()).hasSize(1);
     assertThat(router.getRoutes().get(0).filters().get(0)).isSameAs(filter);
   }
+
+  @Test
+  void scopedExceptionHandlerAndMapper() {
+    Router router = new Router();
+    router
+        .exception(IllegalArgumentException.class, (ex, req, res) -> res.status(400).send("bad"))
+        .exceptionMapper((ex, req, res) -> false);
+    router.get("/test", (req, res) -> {});
+
+    assertThat(router.getRoutes()).hasSize(1);
+    assertThat(router.getRoutes().get(0).exceptionMappers()).hasSize(1);
+  }
 }

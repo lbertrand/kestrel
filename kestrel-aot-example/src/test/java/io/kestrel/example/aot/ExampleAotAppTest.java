@@ -357,4 +357,43 @@ class ExampleAotAppTest {
               assertThat(info.region()).isEqualTo("default");
             });
   }
+
+  @Test
+  void corsHandlesAllowedAndDisallowedOrigins(KestrelClient client) {
+    client
+        .get("/hello")
+        .header("Origin", "https://app.example.com")
+        .exchange()
+        .expectStatus(200)
+        .expectHeader("Access-Control-Allow-Origin", "https://app.example.com")
+        .expectHeader("Access-Control-Allow-Credentials", "true")
+        .expectHeader("Access-Control-Expose-Headers", "X-Job-ID");
+
+    client
+        .options("/products")
+        .header("Origin", "https://app.example.com")
+        .header("Access-Control-Request-Method", "POST")
+        .header("Access-Control-Request-Headers", "Content-Type")
+        .exchange()
+        .expectStatus(204)
+        .expectHeader("Access-Control-Allow-Origin", "https://app.example.com")
+        .expectHeader("Access-Control-Max-Age", "3600");
+
+    client
+        .get("/hello")
+        .header("Origin", "https://evil.example.com")
+        .exchange()
+        .expectStatus(200)
+        .expectNoHeader("Access-Control-Allow-Origin");
+  }
+
+  @Test
+  void scopedExceptionHandlerOverridesGlobalForHelloRoutes(KestrelClient client) {
+    client
+        .get("/hello/scoped-error/42")
+        .exchange()
+        .expectStatus(410)
+        .expectBody()
+        .isEqualTo("Scoped: Product 42 not found");
+  }
 }

@@ -1,25 +1,26 @@
-package io.kestrel.helidon;
+package io.kestrel;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-import io.kestrel.ExceptionHandler;
-import io.kestrel.ExceptionMapper;
-import io.kestrel.KestrelRequest;
-import io.kestrel.KestrelResponse;
-
 /**
  * Composite {@link ExceptionMapper} evaluating custom mappers first and typed {@link
  * ExceptionHandler} entries in descending inheritance-depth order (most specific subtype first).
  */
-final class CompositeExceptionMapper implements ExceptionMapper {
+public final class CompositeExceptionMapper implements ExceptionMapper {
 
   private final List<ExceptionMapper> customMappers;
   private final List<TypedEntry<?>> typedEntries;
 
-  CompositeExceptionMapper(
+  /**
+   * Creates a composite exception mapper from custom mappers and typed exception handlers.
+   *
+   * @param customMappers Custom exception mappers evaluated in registration order.
+   * @param typedHandlers Typed exception handlers sorted by exception inheritance depth.
+   */
+  public CompositeExceptionMapper(
       List<ExceptionMapper> customMappers,
       Map<Class<? extends Throwable>, ExceptionHandler<? extends Throwable>> typedHandlers) {
     this.customMappers = List.copyOf(customMappers);

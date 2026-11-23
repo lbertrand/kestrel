@@ -3,6 +3,9 @@ package io.kestrel.routing;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.kestrel.CompositeExceptionMapper;
+import io.kestrel.ExceptionHandler;
+import io.kestrel.ExceptionMapper;
 import io.kestrel.HttpMethod;
 import io.kestrel.KestrelFilter;
 import io.kestrel.RouteHandler;
@@ -24,6 +27,27 @@ public class RouterTree {
    */
   public void addFilter(KestrelFilter filter) {
     this.root.filters.add(filter);
+  }
+
+  /**
+   * Adds a scoped typed exception handler to the root of the tree.
+   *
+   * @param exceptionType The exception class to handle.
+   * @param handler The handler invoked when a matching exception is thrown.
+   * @param <E> The exception type.
+   */
+  public <E extends Throwable> void addExceptionHandler(
+      Class<E> exceptionType, ExceptionHandler<E> handler) {
+    this.root.exceptionHandlers.put(exceptionType, handler);
+  }
+
+  /**
+   * Adds a scoped custom exception mapper to the root of the tree.
+   *
+   * @param mapper The exception mapper to add.
+   */
+  public void addExceptionMapper(ExceptionMapper mapper) {
+    this.root.exceptionMappers.add(mapper);
   }
 
   /**
@@ -71,7 +95,7 @@ public class RouterTree {
    */
   public List<Router.Route> getOrderedRoutes() {
     List<Router.Route> routes = new ArrayList<>();
-    traverse(root, "", routes, new ArrayList<>());
+    traverse(root, "", routes, new ArrayList<>(), List.of());
     return routes;
   }
 
@@ -86,14 +110,24 @@ public class RouterTree {
    * @param currentPath The path built up to this point in the traversal.
    * @param routes The list where the final ordered {@link Router.Route} objects are collected.
    * @param parentFilters The filters inherited from parent nodes.
+   * @param parentExceptionMappers The scoped exception mappers inherited from parent nodes.
    */
   private void traverse(
       RouterNode node,
       String currentPath,
       List<Router.Route> routes,
-      List<KestrelFilter> parentFilters) {
+      List<KestrelFilter> parentFilters,
+      List<ExceptionMapper> parentExceptionMappers) {
     List<KestrelFilter> currentFilters = new ArrayList<>(parentFilters);
     currentFilters.addAll(node.filters);
+
+    List<ExceptionMapper> currentExceptionMappers = parentExceptionMappers;
+    if (!node.exceptionMappers.isEmpty() || !node.exceptionHandlers.isEmpty()) {
+      var scoped = new ArrayList<ExceptionMapper>(1 + parentExceptionMappers.size());
+      scoped.add(new CompositeExceptionMapper(node.exceptionMappers, node.exceptionHandlers));
+      scoped.addAll(parentExceptionMappers);
+      currentExceptionMappers = List.copyOf(scoped);
+    }
 
     // Add handlers for the current node
     for (var entry : node.handlers.entrySet()) {
@@ -102,12 +136,18 @@ public class RouterTree {
               entry.getKey(),
               currentPath.isEmpty() ? "/" : currentPath,
               entry.getValue(),
-              List.copyOf(currentFilters)));
+              List.copyOf(currentFilters),
+              currentExceptionMappers));
     }
 
     // Traverse static children first
     for (var entry : node.staticChildren.entrySet()) {
-      traverse(entry.getValue(), currentPath + "/" + entry.getKey(), routes, currentFilters);
+      traverse(
+          entry.getValue(),
+          currentPath + "/" + entry.getKey(),
+          routes,
+          currentFilters,
+          currentExceptionMappers);
     }
 
     // Traverse dynamic child last
@@ -116,7 +156,8 @@ public class RouterTree {
           node.dynamicChild,
           currentPath + "/{" + node.dynamicChildName + "}",
           routes,
-          currentFilters);
+          currentFilters,
+          currentExceptionMappers);
     }
   }
 
@@ -141,6 +182,8 @@ public class RouterTree {
     mergeNode.handlers.putAll(otherTree.root.handlers);
     mergeNode.staticChildren.putAll(otherTree.root.staticChildren);
     mergeNode.filters.addAll(otherTree.root.filters);
+    mergeNode.exceptionMappers.addAll(otherTree.root.exceptionMappers);
+    mergeNode.exceptionHandlers.putAll(otherTree.root.exceptionHandlers);
     if (otherTree.root.dynamicChild != null) {
       if (mergeNode.dynamicChild != null
           && !mergeNode.dynamicChildName.equals(otherTree.root.dynamicChildName)) {

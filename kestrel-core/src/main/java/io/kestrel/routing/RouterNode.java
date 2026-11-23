@@ -3,9 +3,12 @@ package io.kestrel.routing;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import io.kestrel.ExceptionHandler;
+import io.kestrel.ExceptionMapper;
 import io.kestrel.HttpMethod;
 import io.kestrel.KestrelFilter;
 import io.kestrel.RouteHandler;
@@ -24,6 +27,13 @@ class RouterNode {
 
   /** Filters associated with this specific node. */
   final List<KestrelFilter> filters = new ArrayList<>();
+
+  /** Scoped custom exception mappers associated with this specific node. */
+  final List<ExceptionMapper> exceptionMappers = new ArrayList<>();
+
+  /** Scoped typed exception handlers associated with this specific node. */
+  final Map<Class<? extends Throwable>, ExceptionHandler<? extends Throwable>> exceptionHandlers =
+      new LinkedHashMap<>();
 
   /** Child nodes representing static path segments (e.g., /users, /profile). */
   final Map<String, RouterNode> staticChildren = new HashMap<>();

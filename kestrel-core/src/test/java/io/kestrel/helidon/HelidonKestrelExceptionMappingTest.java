@@ -87,6 +87,36 @@ class HelidonKestrelExceptionMappingTest {
                         throw new IllegalStateException("unmapped-boom");
                       });
                   router.get("/filtered", (req, res) -> res.ok("ok"));
+                  router.group(
+                      "/scoped",
+                      scoped -> {
+                        scoped.exception(
+                            DomainException.class,
+                            (ex, req, res) -> res.status(410).send("scoped:" + ex.getMessage()));
+                        scoped.get(
+                            "/domain",
+                            (req, res) -> {
+                              throw new DomainException("override");
+                            });
+                        scoped.get(
+                            "/fallthrough",
+                            (req, res) -> {
+                              throw new SecurityException("global-fallback");
+                            });
+                        scoped.group(
+                            "/inner",
+                            inner -> {
+                              inner.exception(
+                                  DomainException.class,
+                                  (ex, req, res) ->
+                                      res.status(418).send("inner:" + ex.getMessage()));
+                              inner.get(
+                                  "/domain",
+                                  (req, res) -> {
+                                    throw new DomainException("nested");
+                                  });
+                            });
+                      });
                 })
             .start();
 
@@ -132,6 +162,26 @@ class HelidonKestrelExceptionMappingTest {
     HttpResponse<String> response = get("/unmapped");
 
     assertThat(response.statusCode()).isEqualTo(500);
+  }
+
+  @Test
+  void shouldPreferInnermostScopedExceptionHandlerAndFallThroughToGlobal() throws Exception {
+    HttpResponse<String> scoped = get("/scoped/domain");
+    assertThat(scoped.statusCode()).isEqualTo(410);
+    assertThat(scoped.body()).isEqualTo("scoped:override");
+
+    HttpResponse<String> inner = get("/scoped/inner/domain");
+    assertThat(inner.statusCode()).isEqualTo(418);
+    assertThat(inner.body()).isEqualTo("inner:nested");
+
+    HttpResponse<String> fallthrough = get("/scoped/fallthrough");
+    assertThat(fallthrough.statusCode()).isEqualTo(403);
+    assertThat(fallthrough.body()).isEqualTo("forbidden:global-fallback");
+
+    // Sibling /domain route still uses global mapper
+    HttpResponse<String> global = get("/domain");
+    assertThat(global.statusCode()).isEqualTo(422);
+    assertThat(global.body()).isEqualTo("domain:invalid");
   }
 
   private HttpResponse<String> get(String path) throws Exception {

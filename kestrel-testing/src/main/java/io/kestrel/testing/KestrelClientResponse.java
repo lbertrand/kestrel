@@ -44,6 +44,17 @@ public class KestrelClientResponse {
   }
 
   /**
+   * Asserts that the response does not contain a header with the given name.
+   *
+   * @param name The name of the header expected to be absent.
+   * @return This response instance for chaining.
+   */
+  public KestrelClientResponse expectNoHeader(String name) {
+    assertThat(response.headers().firstValue(name)).isEmpty();
+    return this;
+  }
+
+  /**
    * Returns an assertion object for the raw response body as a String.
    *
    * @return A {@link BodyAssertion} for the String body.

@@ -10,16 +10,36 @@ import io.kestrel.routing.RouterTree;
 public class Router {
 
   /**
-   * A record representing a single route definition, containing the HTTP method, path, and handler.
+   * A record representing a single route definition, containing the HTTP method, path, handler,
+   * filters, and scoped exception mappers.
    *
    * @param httpMethod The HTTP method.
    * @param path The path pattern.
    * @param handler The handler, which must be a {@link RouteHandler} (e.g., a {@link
    *     RequestHandler} or {@link ConfigRequestHandler}).
    * @param filters The list of filters to apply to this route.
+   * @param exceptionMappers The scoped exception mappers ordered innermost-first.
    */
   public record Route(
-      HttpMethod httpMethod, String path, RouteHandler handler, List<KestrelFilter> filters) {}
+      HttpMethod httpMethod,
+      String path,
+      RouteHandler handler,
+      List<KestrelFilter> filters,
+      List<ExceptionMapper> exceptionMappers) {
+
+    /**
+     * Convenience constructor with no scoped exception mappers.
+     *
+     * @param httpMethod The HTTP method.
+     * @param path The path pattern.
+     * @param handler The handler.
+     * @param filters The list of filters to apply to this route.
+     */
+    public Route(
+        HttpMethod httpMethod, String path, RouteHandler handler, List<KestrelFilter> filters) {
+      this(httpMethod, path, handler, filters, List.of());
+    }
+  }
 
   private final RouterTree tree = new RouterTree();
 
@@ -31,6 +51,35 @@ public class Router {
    */
   public Router filter(KestrelFilter filter) {
     this.tree.addFilter(filter);
+    return this;
+  }
+
+  /**
+   * Registers a scoped typed handler for exceptions matching {@code exceptionType} (including
+   * subtypes) on all routes in this router and its sub-groups.
+   *
+   * @param exceptionType The exception class to handle.
+   * @param handler The handler invoked when a matching exception is thrown.
+   * @param <E> The exception type.
+   * @return This router instance for chaining.
+   */
+  public <E extends Throwable> Router exception(
+      Class<E> exceptionType, ExceptionHandler<E> handler) {
+    Objects.requireNonNull(exceptionType, "exceptionType must not be null");
+    Objects.requireNonNull(handler, "handler must not be null");
+    this.tree.addExceptionHandler(exceptionType, handler);
+    return this;
+  }
+
+  /**
+   * Registers a scoped {@link ExceptionMapper} on all routes in this router and its sub-groups.
+   *
+   * @param mapper The exception mapper to add.
+   * @return This router instance for chaining.
+   */
+  public Router exceptionMapper(ExceptionMapper mapper) {
+    Objects.requireNonNull(mapper, "mapper must not be null");
+    this.tree.addExceptionMapper(mapper);
     return this;
   }
 

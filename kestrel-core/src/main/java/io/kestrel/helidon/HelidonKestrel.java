@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import io.kestrel.CompositeExceptionMapper;
 import io.kestrel.Config;
 import io.kestrel.Defaults;
 import io.kestrel.ExceptionHandler;

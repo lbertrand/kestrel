@@ -50,11 +50,24 @@ class HelidonKestrelHandlerAdapter {
         new FilterChainImpl(route.filters(), route.handler(), kestrelReq, kestrelRes, this.config)
             .next();
       } catch (Throwable ex) {
-        if (!this.exceptionMapper.handle(ex, kestrelReq, kestrelRes)) {
+        if (!handleException(route.exceptionMappers(), ex, kestrelReq, kestrelRes)) {
           rethrowUnhandled(ex);
         }
       }
     };
+  }
+
+  private boolean handleException(
+      List<ExceptionMapper> scopedMappers,
+      Throwable ex,
+      KestrelRequest kestrelReq,
+      KestrelResponse kestrelRes) {
+    for (ExceptionMapper scoped : scopedMappers) {
+      if (scoped.handle(ex, kestrelReq, kestrelRes)) {
+        return true;
+      }
+    }
+    return this.exceptionMapper.handle(ex, kestrelReq, kestrelRes);
   }
 
   private static void rethrowUnhandled(Throwable ex) throws Exception {
