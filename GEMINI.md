@@ -49,7 +49,9 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 ## Current Tasks & Roadmap
 
 ### Tier 1: Core Enhancements (Active)
-1.  **Phase 7 — Resilience & Observability**: RFC 9457 Problem Details (via `MediaWriter<T>`), AOT validation stubs, and `ScopedValue`-backed observability (`docs/features/07_RESILIENCE_AND_OBSERVABILITY.md`).
+1.  **Phase 7 — RFC 9457 Problem Details**: `ProblemDetail` record, standard domain exceptions, zero-reflection `MediaWriter<ProblemDetail>`, and `KestrelClientResponse` test assertions (`docs/features/07_PROBLEM_DETAILS.md`).
+2.  **Phase 17 — AOT Type-Safe Request Validation**: Zero-reflection compile-time `@Valid` / constraint code generation and programmatic `Validator<T>` (`docs/features/17_AOT_VALIDATION.md`).
+3.  **Phase 18 — Contextual Observability & `ScopedValue`**: Triple-module `Observability` wrapping Helidon `ObserveFeature` (`/observe/health`, `/observe/metrics`, tracing) and Java 25 `ScopedValue` trace context (`docs/features/18_OBSERVABILITY.md`).
 
 ### Tier 2: IoC & Lifecycle (Planned)
 1.  **AOT DI Integration**: Transition generated code to compile-time direct constructor wiring via `kestrel-aot-di` (`docs/features/08_AOT_DI_AND_LIFECYCLE.md`).
@@ -90,8 +92,8 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 - **Phase 6: Developer Ergonomics (Part 2)** [DONE] 👉 See [`06_DEVELOPER_ERGONOMICS_P2.md`](./docs/features/06_DEVELOPER_ERGONOMICS_P2.md)  
   *Goal: Add global exception mapping (`ExceptionMapper` + `@ExceptionHandler`), return-style handlers (`Response<T>`), zero-reflection `Kestrel.run()`, composable `@StaticFiles`, and `@KestrelAotTest`.*
 
-- **Phase 7: Resilience & Observability** 👉 See [`07_RESILIENCE_AND_OBSERVABILITY.md`](./docs/features/07_RESILIENCE_AND_OBSERVABILITY.md)  
-  *Goal: Implement RFC 9457 Problem Details (via `MediaWriter<T>`), AOT validation stubs, and `ScopedValue`-backed observability.*
+- **Phase 7: RFC 9457 Problem Details** 👉 See [`07_PROBLEM_DETAILS.md`](./docs/features/07_PROBLEM_DETAILS.md)  
+  *Goal: Implement `io.kestrel.ProblemDetail`, standard domain exceptions, zero-reflection `MediaWriter<ProblemDetail>`, and `KestrelClientResponse` helpers.*
 
 - **Phase 8: AOT DI & Lifecycle Automation** 👉 See [`08_AOT_DI_AND_LIFECYCLE.md`](./docs/features/08_AOT_DI_AND_LIFECYCLE.md)  
   *Goal: Transition to reflection-free, compile-time DI via a generated DIContext.*
@@ -119,3 +121,9 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 
 - **Phase 16: Dynamic Configuration** [DONE] 👉 See [`16_DYNAMIC_CONFIGURATION.md`](./docs/features/16_DYNAMIC_CONFIGURATION.md)  
   *Goal: Add live-reload `Config.onChange` / `ConfigRef<T>` refresh SPI, AOT `ConfigRef<T>` injection, and `kestrel-features-config` backed by Helidon Config + YAML.*
+
+- **Phase 17: AOT Type-Safe Request Validation** 👉 See [`17_AOT_VALIDATION.md`](./docs/features/17_AOT_VALIDATION.md)  
+  *Goal: Generate zero-reflection compile-time bean/parameter validators (`@Valid`, JSR-380 constraints) and provide programmatic `Validator<T>` parity.*
+
+- **Phase 18: Contextual Observability & `ScopedValue`** 👉 See [`18_OBSERVABILITY.md`](./docs/features/18_OBSERVABILITY.md)  
+  *Goal: Wrap Helidon `ObserveFeature` (`/observe/health`, `/observe/metrics`, tracing) in a library-agnostic Triple-Module with Java 25 `ScopedValue` context propagation.*
