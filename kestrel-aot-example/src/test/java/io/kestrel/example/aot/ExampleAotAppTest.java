@@ -440,4 +440,25 @@ class ExampleAotAppTest {
         .hasTitle("Bad Request")
         .satisfies(problem -> assertThat(problem.extensions()).containsKey("violations"));
   }
+
+  @Test
+  void observabilityEndpointsAndTraceContextWork(KestrelClient client) {
+    String healthBody =
+        client.get("/observe/health/ready").exchange().expectStatus(200).expectBody().get();
+    assertThat(healthBody).contains("\"status\":\"UP\"").contains("\"catalog\"");
+
+    client.get("/observe/metrics").exchange().expectStatus(200).expectBody().contains("# TYPE");
+
+    client
+        .get("/products/trace")
+        .header("X-Trace-Id", "aot-trace-789")
+        .exchange()
+        .expectStatus(200)
+        .expectBody()
+        .isEqualTo("aot-trace-789");
+
+    String generated =
+        client.get("/products/trace").exchange().expectStatus(200).expectBody().get();
+    assertThat(generated).matches("[0-9a-f]{32}");
+  }
 }

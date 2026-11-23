@@ -5,11 +5,13 @@ import static io.kestrel.Kestrel.run;
 import io.kestrel.aot.annotations.Kestrel;
 import io.kestrel.aot.config.ConfigSource;
 import io.kestrel.aot.cors.Cors;
+import io.kestrel.aot.observability.Observe;
 import io.kestrel.aot.staticfiles.StaticFiles;
 
 /** AOT example application entry point. */
 @Kestrel
 @ConfigSource(classpath = "application.properties", optional = true)
+@Observe
 @Cors(
     allowedOrigins = "https://app.example.com",
     allowedMethods = {"GET", "POST", "PUT", "DELETE", "PATCH"},

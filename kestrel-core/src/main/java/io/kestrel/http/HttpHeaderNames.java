@@ -86,6 +86,10 @@ public final class HttpHeaderNames {
   public static final String ACCESS_CONTROL_REQUEST_METHOD = "Access-Control-Request-Method";
   public static final String ACCESS_CONTROL_REQUEST_HEADERS = "Access-Control-Request-Headers";
 
+  // Observability & Tracing
+  public static final String TRACEPARENT = "traceparent";
+  public static final String X_TRACE_ID = "X-Trace-Id";
+
   // Other
   public static final String RANGE = "Range";
   public static final String TE = "TE";

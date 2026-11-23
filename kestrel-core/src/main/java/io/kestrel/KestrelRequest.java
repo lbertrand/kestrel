@@ -84,4 +84,23 @@ public interface KestrelRequest {
    * @return The raw request body as a String.
    */
   String body();
+
+  /**
+   * Returns the active trace identifier bound to the current request scope, or {@code "none"} if
+   * unbound.
+   *
+   * @return The active trace ID.
+   */
+  default String traceId() {
+    return TraceContext.currentTraceId();
+  }
+
+  /**
+   * Returns the active {@link TraceContext} bound to the current request scope, if any.
+   *
+   * @return An {@link Optional} containing the current {@link TraceContext}.
+   */
+  default Optional<TraceContext> traceContext() {
+    return TraceContext.current();
+  }
 }

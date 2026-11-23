@@ -10,6 +10,7 @@ import java.util.Optional;
 import io.kestrel.HttpMethod;
 import io.kestrel.helidon.HelidonServerFeature;
 
+import io.helidon.common.Weighted;
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.spi.ServerFeature;
 
@@ -229,12 +230,19 @@ public final class Cors implements HelidonServerFeature {
     return normalized;
   }
 
-  private static final class HelidonCorsServerFeature implements ServerFeature {
+  private static final class HelidonCorsServerFeature implements ServerFeature, Weighted {
+
+    private static final double CORS_WEIGHT = 1000.0;
 
     private final Cors cors;
 
     private HelidonCorsServerFeature(Cors cors) {
       this.cors = cors;
+    }
+
+    @Override
+    public double weight() {
+      return CORS_WEIGHT;
     }
 
     @Override

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.kestrel.Config;
@@ -22,8 +23,12 @@ import io.kestrel.RequestHandler;
 import io.kestrel.Response;
 import io.kestrel.ResponseHandler;
 import io.kestrel.Router;
+import io.kestrel.TraceContext;
+import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaWriter;
 
+import io.helidon.http.HeaderNames;
+import io.helidon.http.ServerRequestHeaders;
 import io.helidon.webserver.http.ServerRequest;
 import io.helidon.webserver.http.ServerResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -237,6 +242,53 @@ class HelidonKestrelHandlerAdapterTest {
                     .handle(helidonReq, helidonRes))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("requires a MediaWriter");
+  }
+
+  @Test
+  void testTraceContextBoundFromTraceparentAndXTraceIdAndGenerated() throws Exception {
+    String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    var tpHeaders = mock(ServerRequestHeaders.class);
+    when(tpHeaders.first(HeaderNames.create(HttpHeaderNames.TRACEPARENT)))
+        .thenReturn(Optional.of(traceparent));
+
+    var helidonReq = mock(ServerRequest.class);
+    when(helidonReq.headers()).thenReturn(tpHeaders);
+    var helidonRes = mock(ServerResponse.class);
+
+    StringBuilder captured = new StringBuilder();
+    adapter
+        .adapt(
+            new Router.Route(
+                HttpMethod.GET,
+                "/",
+                (RequestHandler)
+                    (req, res) ->
+                        captured
+                            .append(req.traceId())
+                            .append("|")
+                            .append(req.traceContext().orElseThrow().parentSpanId()),
+                List.of()))
+        .handle(helidonReq, helidonRes);
+    assertThat(captured.toString()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736|00f067aa0ba902b7");
+
+    var xHeaders = mock(ServerRequestHeaders.class);
+    when(xHeaders.first(HeaderNames.create(HttpHeaderNames.TRACEPARENT)))
+        .thenReturn(Optional.empty());
+    when(xHeaders.first(HeaderNames.create(HttpHeaderNames.X_TRACE_ID)))
+        .thenReturn(Optional.of("custom-trace-42"));
+    when(helidonReq.headers()).thenReturn(xHeaders);
+
+    StringBuilder customCaptured = new StringBuilder();
+    adapter
+        .adapt(
+            new Router.Route(
+                HttpMethod.GET,
+                "/",
+                (RequestHandler) (req, res) -> customCaptured.append(req.traceId()),
+                List.of()))
+        .handle(helidonReq, helidonRes);
+    assertThat(customCaptured.toString()).isEqualTo("custom-trace-42");
+    assertThat(TraceContext.current()).isEmpty();
   }
 
   private static final class DirectThrowable extends Throwable {

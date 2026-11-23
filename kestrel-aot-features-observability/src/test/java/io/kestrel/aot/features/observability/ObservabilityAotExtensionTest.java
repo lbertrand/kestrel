@@ -1,0 +1,326 @@
+package io.kestrel.aot.features.observability;
+
+import static com.google.testing.compile.CompilationSubject.assertThat;
+import static com.google.testing.compile.Compiler.javac;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.charset.StandardCharsets;
+import javax.tools.JavaFileObject;
+
+import io.kestrel.aot.KestrelAotProcessor;
+
+import com.google.testing.compile.Compilation;
+import com.google.testing.compile.JavaFileObjects;
+import org.junit.jupiter.api.Test;
+
+class ObservabilityAotExtensionTest {
+
+  @Test
+  void shouldContributeDefaultObservabilityDirectly() throws Exception {
+    JavaFileObject app =
+        JavaFileObjects.forSourceLines(
+            "com.example.App",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel",
+            "@Observe",
+            "public class App {}");
+
+    Compilation compilation = javac().withProcessors(new KestrelAotProcessor()).compile(app);
+    assertThat(compilation).succeeded();
+
+    JavaFileObject generated =
+        compilation.generatedSourceFile("com.example.App_AotApplication").orElseThrow();
+    String content = generated.getCharContent(false).toString();
+    assertThat(content).contains("builder.feature(Observability.defaults());");
+  }
+
+  @Test
+  void shouldContributeCustomizedObserveAndSortedHealthChecks() throws Exception {
+    JavaFileObject app =
+        JavaFileObjects.forSourceLines(
+            "com.example.CustomApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.aot.observability.Observe;",
+            "import io.kestrel.observability.HealthResult;",
+            "@Kestrel",
+            "@Observe(",
+            "    endpoint = \"/status\",",
+            "    health = true,",
+            "    healthDetails = false,",
+            "    systemHealthChecks = true,",
+            "    metrics = false,",
+            "    tracing = false)",
+            "public class CustomApp {",
+            "  @HealthCheck(name = \"startup\", type = HealthCheck.Type.STARTUP)",
+            "  public static class StartupCheck implements io.kestrel.observability.HealthCheck {",
+            "    @Override public HealthResult check() { return HealthResult.up(); }",
+            "  }",
+            "  @HealthCheck(name = \"alive\", type = HealthCheck.Type.LIVENESS)",
+            "  public static class AliveCheck implements io.kestrel.observability.HealthCheck {",
+            "    @Override public HealthResult check() { return HealthResult.up(); }",
+            "  }",
+            "}");
+
+    Compilation compilation = javac().withProcessors(new KestrelAotProcessor()).compile(app);
+    assertThat(compilation).succeeded();
+
+    JavaFileObject generated =
+        compilation.generatedSourceFile("com.example.CustomApp_AotApplication").orElseThrow();
+    String content = new String(generated.openInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertThat(content)
+        .contains("Observability.defaults()")
+        .contains(".endpoint(\"/status\")")
+        .contains(".healthDetails(false)")
+        .contains(".systemHealthChecks(true)")
+        .contains(".metrics(false)")
+        .contains(".tracing(false)")
+        .contains(".healthCheck(\"alive\", HealthCheckType.LIVENESS, new CustomApp.AliveCheck())")
+        .contains(
+            ".healthCheck(\"startup\", HealthCheckType.STARTUP, new CustomApp.StartupCheck())");
+  }
+
+  @Test
+  void shouldSynthesizeDefaultsWhenOnlyHealthCheckIsDeclared() throws Exception {
+    JavaFileObject app =
+        JavaFileObjects.forSourceLines(
+            "com.example.HealthOnlyApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.observability.HealthResult;",
+            "@Kestrel",
+            "public class HealthOnlyApp {",
+            "  @HealthCheck(name = \"ready\")",
+            "  public static class ReadyCheck implements io.kestrel.observability.HealthCheck {",
+            "    @Override public HealthResult check() { return HealthResult.up(); }",
+            "  }",
+            "}");
+
+    Compilation compilation = javac().withProcessors(new KestrelAotProcessor()).compile(app);
+    assertThat(compilation).succeeded();
+
+    JavaFileObject generated =
+        compilation.generatedSourceFile("com.example.HealthOnlyApp_AotApplication").orElseThrow();
+    String content = generated.getCharContent(false).toString();
+    assertThat(content)
+        .contains(
+            "builder.feature(Observability.defaults().healthCheck(\"ready\","
+                + " HealthCheckType.READINESS, new HealthOnlyApp.ReadyCheck()));");
+  }
+
+  @Test
+  void shouldRejectInvalidObserveDeclarations() {
+    JavaFileObject missingKestrel =
+        JavaFileObjects.forSourceLines(
+            "com.example.MissingKestrel",
+            "package com.example;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Observe",
+            "public class MissingKestrel {}");
+    Compilation c1 = javac().withProcessors(new KestrelAotProcessor()).compile(missingKestrel);
+    assertThat(c1).failed();
+    assertThat(c1)
+        .hadErrorContaining("@Observe must be declared on a class annotated with @Kestrel");
+
+    JavaFileObject duplicate1 =
+        JavaFileObjects.forSourceLines(
+            "com.example.AppOne",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel @Observe public class AppOne {}");
+    JavaFileObject duplicate2 =
+        JavaFileObjects.forSourceLines(
+            "com.example.AppTwo",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel @Observe public class AppTwo {}");
+    Compilation c2 =
+        javac().withProcessors(new KestrelAotProcessor()).compile(duplicate1, duplicate2);
+    assertThat(c2).failed();
+    assertThat(c2).hadErrorContaining("Duplicate @Observe declaration");
+
+    JavaFileObject badEndpoint =
+        JavaFileObjects.forSourceLines(
+            "com.example.BadEndpoint",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel @Observe(endpoint = \"observe\") public class BadEndpoint {}");
+    Compilation c3 = javac().withProcessors(new KestrelAotProcessor()).compile(badEndpoint);
+    assertThat(c3).failed();
+    assertThat(c3).hadErrorContaining("must be non-blank and start with '/'");
+
+    JavaFileObject disabledWithCheck =
+        JavaFileObjects.forSourceLines(
+            "com.example.DisabledWithCheck",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.aot.observability.Observe;",
+            "import io.kestrel.observability.HealthResult;",
+            "@Kestrel @Observe(health = false)",
+            "public class DisabledWithCheck {",
+            "  @HealthCheck(name = \"db\")",
+            "  public static class DbCheck implements io.kestrel.observability.HealthCheck {",
+            "    @Override public HealthResult check() { return HealthResult.up(); }",
+            "  }",
+            "}");
+    Compilation c4 = javac().withProcessors(new KestrelAotProcessor()).compile(disabledWithCheck);
+    assertThat(c4).failed();
+    assertThat(c4).hadErrorContaining("@HealthCheck cannot be used when @Observe(health = false)");
+  }
+
+  @Test
+  void shouldRejectInvalidHealthCheckDeclarations() {
+    JavaFileObject abstractCheck =
+        JavaFileObjects.forSourceLines(
+            "com.example.AbstractCheck",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "@HealthCheck(name = \"abs\")",
+            "public abstract class AbstractCheck implements io.kestrel.observability.HealthCheck {}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(abstractCheck))
+        .hadErrorContaining("concrete non-private class");
+
+    JavaFileObject nonStaticInner =
+        JavaFileObjects.forSourceLines(
+            "com.example.Outer",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.observability.HealthResult;",
+            "public class Outer {",
+            "  @HealthCheck(name = \"inner\")",
+            "  public class Inner implements io.kestrel.observability.HealthCheck {",
+            "    @Override public HealthResult check() { return HealthResult.up(); }",
+            "  }",
+            "}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(nonStaticInner))
+        .hadErrorContaining("must be static");
+
+    JavaFileObject wrongContract =
+        JavaFileObjects.forSourceLines(
+            "com.example.WrongContract",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "@HealthCheck(name = \"wrong\")",
+            "public class WrongContract {}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(wrongContract))
+        .hadErrorContaining("must implement io.kestrel.observability.HealthCheck");
+
+    JavaFileObject noDefaultCtor =
+        JavaFileObjects.forSourceLines(
+            "com.example.NoDefaultCtor",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.observability.HealthResult;",
+            "@HealthCheck(name = \"ctor\")",
+            "public class NoDefaultCtor implements io.kestrel.observability.HealthCheck {",
+            "  public NoDefaultCtor(String arg) {}",
+            "  @Override public HealthResult check() { return HealthResult.up(); }",
+            "}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(noDefaultCtor))
+        .hadErrorContaining("accessible no-arg constructor");
+
+    JavaFileObject blankName =
+        JavaFileObjects.forSourceLines(
+            "com.example.BlankName",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.observability.HealthResult;",
+            "@HealthCheck(name = \"   \")",
+            "public class BlankName implements io.kestrel.observability.HealthCheck {",
+            "  @Override public HealthResult check() { return HealthResult.up(); }",
+            "}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(blankName))
+        .hadErrorContaining("@HealthCheck name must not be blank");
+
+    JavaFileObject dup1 =
+        JavaFileObjects.forSourceLines(
+            "com.example.DupOne",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.observability.HealthResult;",
+            "@HealthCheck(name = \"dup\")",
+            "public class DupOne implements io.kestrel.observability.HealthCheck {",
+            "  @Override public HealthResult check() { return HealthResult.up(); }",
+            "}");
+    JavaFileObject dup2 =
+        JavaFileObjects.forSourceLines(
+            "com.example.DupTwo",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.observability.HealthResult;",
+            "@HealthCheck(name = \"dup\")",
+            "public class DupTwo implements io.kestrel.observability.HealthCheck {",
+            "  @Override public HealthResult check() { return HealthResult.up(); }",
+            "}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(dup1, dup2))
+        .hadErrorContaining("Duplicate @HealthCheck name 'dup'");
+  }
+
+  @Test
+  void shouldHandleHealthDisabledAndPrivateCtorAndPlainApp() throws Exception {
+    JavaFileObject healthDisabled =
+        JavaFileObjects.forSourceLines(
+            "com.example.MetricsOnlyApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel @Observe(health = false)",
+            "public class MetricsOnlyApp {}");
+    Compilation c1 = javac().withProcessors(new KestrelAotProcessor()).compile(healthDisabled);
+    assertThat(c1).succeeded();
+    String generated =
+        c1.generatedSourceFile("com.example.MetricsOnlyApp_AotApplication")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(generated).contains(".health(false)");
+
+    JavaFileObject plainApp =
+        JavaFileObjects.forSourceLines(
+            "com.example.PlainApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "@Kestrel public class PlainApp {}");
+    Compilation c2 = javac().withProcessors(new KestrelAotProcessor()).compile(plainApp);
+    assertThat(c2).succeeded();
+    String plainGenerated =
+        c2.generatedSourceFile("com.example.PlainApp_AotApplication")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(plainGenerated).doesNotContain("Observability");
+
+    JavaFileObject privateCtor =
+        JavaFileObjects.forSourceLines(
+            "com.example.PrivateCtorCheck",
+            "package com.example;",
+            "import io.kestrel.aot.observability.HealthCheck;",
+            "import io.kestrel.observability.HealthResult;",
+            "@HealthCheck(name = \"priv\")",
+            "public class PrivateCtorCheck implements io.kestrel.observability.HealthCheck {",
+            "  private PrivateCtorCheck() {}",
+            "  @Override public HealthResult check() { return HealthResult.up(); }",
+            "}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(privateCtor))
+        .hadErrorContaining("accessible no-arg constructor");
+
+    JavaFileObject blankEndpoint =
+        JavaFileObjects.forSourceLines(
+            "com.example.BlankEndpointApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel @Observe(endpoint = \"   \")",
+            "public class BlankEndpointApp {}");
+    assertThat(javac().withProcessors(new KestrelAotProcessor()).compile(blankEndpoint))
+        .hadErrorContaining("must be non-blank and start with '/'");
+  }
+}

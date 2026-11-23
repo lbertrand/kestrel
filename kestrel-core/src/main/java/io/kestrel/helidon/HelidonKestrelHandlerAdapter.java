@@ -15,6 +15,11 @@ import io.kestrel.Response;
 import io.kestrel.ResponseHandler;
 import io.kestrel.RouteHandler;
 import io.kestrel.Router;
+import io.kestrel.TraceContext;
+import io.kestrel.http.HttpHeaderNames;
+
+import io.helidon.http.HeaderNames;
+import io.helidon.webserver.http.ServerRequest;
 
 /**
  * Adapts a Kestrel {@link RouteHandler} to a Helidon {@link io.helidon.webserver.http.Handler}.
@@ -43,18 +48,40 @@ class HelidonKestrelHandlerAdapter {
    */
   io.helidon.webserver.http.Handler adapt(Router.Route route) {
     return (helidonReq, helidonRes) -> {
+      var traceContext = resolveTraceContext(helidonReq);
       var kestrelReq = new HelidonKestrelRequest(helidonReq);
       var kestrelRes = new HelidonKestrelResponse(helidonRes);
 
-      try {
-        new FilterChainImpl(route.filters(), route.handler(), kestrelReq, kestrelRes, this.config)
-            .next();
-      } catch (Throwable ex) {
-        if (!handleException(route.exceptionMappers(), ex, kestrelReq, kestrelRes)) {
-          rethrowUnhandled(ex);
-        }
-      }
+      traceContext.call(
+          () -> {
+            try {
+              new FilterChainImpl(
+                      route.filters(), route.handler(), kestrelReq, kestrelRes, this.config)
+                  .next();
+            } catch (Throwable ex) {
+              if (!handleException(route.exceptionMappers(), ex, kestrelReq, kestrelRes)) {
+                rethrowUnhandled(ex);
+              }
+            }
+            return null;
+          });
     };
+  }
+
+  private static TraceContext resolveTraceContext(ServerRequest helidonReq) {
+    var headers = helidonReq.headers();
+    if (headers == null) {
+      return TraceContext.create();
+    }
+    return headers
+        .first(HeaderNames.create(HttpHeaderNames.TRACEPARENT))
+        .flatMap(TraceContext::fromTraceparent)
+        .or(
+            () ->
+                headers
+                    .first(HeaderNames.create(HttpHeaderNames.X_TRACE_ID))
+                    .flatMap(TraceContext::fromTraceId))
+        .orElseGet(TraceContext::create);
   }
 
   private boolean handleException(

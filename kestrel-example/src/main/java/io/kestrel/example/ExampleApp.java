@@ -24,6 +24,8 @@ import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 import io.kestrel.media.json.JsonTypes;
+import io.kestrel.observability.HealthResult;
+import io.kestrel.observability.Observability;
 import io.kestrel.staticfiles.StaticFiles;
 import io.kestrel.validation.Validation;
 import io.kestrel.validation.Validator;
@@ -292,6 +294,10 @@ public class ExampleApp {
                 .exposeHeaders("X-Job-ID")
                 .allowCredentials(true)
                 .maxAge(Duration.ofHours(1)))
+        .feature(
+            Observability.defaults()
+                .readinessCheck(
+                    "catalog", () -> HealthResult.up(Map.of("products", PRODUCTS_DB.size()))))
         .exception(
             ProductNotFoundException.class,
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
@@ -328,6 +334,8 @@ public class ExampleApp {
                     String name = req.queryParam("name").orElse("stranger");
                     res.ok("Hello, " + name + "!");
                   });
+
+              r.get("/trace", (req, res) -> res.ok(req.traceId()));
             })
         .build();
   }

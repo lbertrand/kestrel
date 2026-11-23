@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import io.kestrel.KestrelResponse;
 import io.kestrel.Response;
+import io.kestrel.TraceContext;
 import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.Delete;
 import io.kestrel.aot.annotations.Get;
@@ -97,6 +98,11 @@ public class ApiRoutes {
   @Json
   public Optional<Product> getValidatedById(@PathParam("id") @Positive long id) {
     return Optional.ofNullable(PRODUCTS_DB.get(id));
+  }
+
+  @Get("/trace")
+  public String currentTraceId() {
+    return TraceContext.currentTraceId();
   }
 
   @Post("/accepted")

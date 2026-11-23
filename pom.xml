@@ -16,6 +16,7 @@
         <module>kestrel-media-json</module>
         <module>kestrel-features-config</module>
         <module>kestrel-features-cors</module>
+        <module>kestrel-features-observability</module>
         <module>kestrel-features-static-files</module>
         <module>kestrel-features-validation</module>
         <module>kestrel-testing</module>
@@ -29,6 +30,8 @@
         <module>kestrel-aot-features-config</module>
         <module>kestrel-aot-features-cors-api</module>
         <module>kestrel-aot-features-cors</module>
+        <module>kestrel-aot-features-observability-api</module>
+        <module>kestrel-aot-features-observability</module>
         <module>kestrel-aot-features-static-files-api</module>
         <module>kestrel-aot-features-static-files</module>
         <module>kestrel-aot-features-validation-api</module>
@@ -212,6 +215,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-observability</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-observability-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-static-files</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -263,6 +276,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-cors</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-observability</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

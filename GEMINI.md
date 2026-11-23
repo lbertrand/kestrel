@@ -28,7 +28,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 ## Current Implementation State
 
 * **Platform Baseline**: Java 25 LTS, **Helidon `4.5.7` LTS** (Níma SE), and **Avaje JsonB `3.16`**.
-* **Tier 0 (Core)**: `kestrel-core` is the programmatic engine with zero-reflection `MediaCodec<T>` / `MediaReader<T>` / `MediaWriter<T>` SPI, RFC 9457 `ProblemDetail` (`ProblemDetail.codec()`, `ProblemDetailMapper`, `EntityNotFoundException`, `KestrelConstraintException`, `KestrelResponse.problem(...)`, `Response.problem(...)`), global & group-scoped exception mapping (`ExceptionHandler` / `ExceptionMapper` / `CompositeExceptionMapper` / `Router.exception(...)`), return-style handlers (`Response<T>`, `ResponseHandler`, `ResultHandler<T>`), `KestrelApplication` / `Kestrel.run()` bootstrap SPI, and zero-reflection typesafe configuration (`Config`, `ConfigReader<T>`, `ConfigRef<T>`, `Config.Subscription`, live `watch` / `onChange`, `ConfigRouteProvider`, `DefaultConfig` 4-tier precedence with profiles, `KestrelBuilder.config()`, and `AutoCloseable` config shutdown).
+* **Tier 0 (Core)**: `kestrel-core` is the programmatic engine with zero-reflection `MediaCodec<T>` / `MediaReader<T>` / `MediaWriter<T>` SPI, RFC 9457 `ProblemDetail` (`ProblemDetail.codec()`, `ProblemDetailMapper`, `EntityNotFoundException`, `KestrelConstraintException`, `KestrelResponse.problem(...)`, `Response.problem(...)`), global & group-scoped exception mapping (`ExceptionHandler` / `ExceptionMapper` / `CompositeExceptionMapper` / `Router.exception(...)`), return-style handlers (`Response<T>`, `ResponseHandler`, `ResultHandler<T>`), `KestrelApplication` / `Kestrel.run()` bootstrap SPI, Java 25 `ScopedValue` request trace propagation (`TraceContext`, `KestrelRequest.traceId()`, `KestrelRequest.traceContext()`, `HttpHeaderNames.TRACEPARENT` / `X_TRACE_ID`), and zero-reflection typesafe configuration (`Config`, `ConfigReader<T>`, `ConfigRef<T>`, `Config.Subscription`, live `watch` / `onChange`, `ConfigRouteProvider`, `DefaultConfig` 4-tier precedence with profiles, `KestrelBuilder.config()`, and `AutoCloseable` config shutdown).
 * **AOT Engine**: `kestrel-aot-core` orchestrates build-time generation, compiling routes (including `Response<T>` unwrapping and `ProblemDetailMediaGenerator` `res.problem(...)` support) into `*_RouteProvider`, `@ConfigPrefix` / `@DefaultValue` records into zero-reflection `<Record>_ConfigReader` implementations with startup controller/route injection (`RouteProvider.configure(Router, Config)`, including live `ConfigRef<T>` binding via `startupConfig.watch(...)`) and extended `@Value` types (`boolean`, `double`, `Duration`, `List<String>`), global & controller-scoped `@ExceptionHandler` methods into Java 25 pattern-matching `switch` dispatch (`KestrelGeneratedExceptionMapper` / `*_RouteProvider`), and direct extension contributions (`KestrelAotExtension.contributeToApplication`) into `<App>_AotApplication implements KestrelApplication` with zero runtime `ServiceLoader` lookups.
 * **Media Ecosystem**:
     *   `kestrel-aot-media-json-api`: Generic JSON annotations (`@io.kestrel.json.Json`).
@@ -37,12 +37,15 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 * **Feature Ecosystem**:
     *   `kestrel-features-static-files`: High-performance programmatic asset serving (`StaticFiles`).
     *   `kestrel-features-validation`: Zero-reflection programmatic request validation (`Validator<T>`, `Validation`, `ValidationContext`).
+    *   `kestrel-features-observability`: Library-agnostic `Observability` feature (`HealthCheck`, `HealthResult`, `HealthStatus`, `HealthCheckType`, `NamedHealthCheck`) wrapping Helidon `ObserveFeature` (`/observe/health*`, `/observe/metrics`, tracing).
     *   `kestrel-features-config`: Library-agnostic dynamic configuration provider (`DynamicConfig` / `DynamicConfigBuilder`) backed internally by Helidon Config `4.5.7` + YAML with file watching, polling, and Kubernetes directory support.
     *   `kestrel-features-cors`: Immutable, library-agnostic programmatic CORS feature (`Cors`).
     *   `kestrel-aot-features-config-api`: Repeatable `@ConfigSource` metadata annotation (`@io.kestrel.aot.config.ConfigSource`).
     *   `kestrel-aot-features-config`: Compile-time `@ConfigSource` validation and direct `DynamicConfig.builder()` wiring (`ConfigAotExtension`, eliminating runtime `ServiceLoader` lookups).
     *   `kestrel-aot-features-cors-api`: `@Cors` metadata annotation (`@io.kestrel.aot.cors.Cors`).
     *   `kestrel-aot-features-cors`: Compile-time `@Cors` validation and direct `Cors` feature wiring (`CorsAotExtension`).
+    *   `kestrel-aot-features-observability-api`: `@Observe` and `@HealthCheck` metadata annotations (`io.kestrel.aot.observability`).
+    *   `kestrel-aot-features-observability`: Compile-time `@Observe` / `@HealthCheck` validation and direct `Observability` feature wiring (`ObservabilityAotExtension`).
     *   `kestrel-aot-features-static-files-api`: Repeatable `@StaticFiles` metadata annotation (`@io.kestrel.aot.staticfiles.StaticFiles`).
     *   `kestrel-aot-features-static-files`: AOT validation and direct builder contribution (`StaticFilesAotExtension`).
     *   `kestrel-aot-features-validation-api`: Library-agnostic validation metadata annotations (`@Valid`, `@NotNull`, `@NotBlank`, `@NotEmpty`, `@Size`, `@Min`, `@Max`, `@Positive`, `@PositiveOrZero`, `@Pattern`, `@Email`).
@@ -51,10 +54,10 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 
 ## Current Tasks & Roadmap
 
-### Tier 1: Core Enhancements (Active)
-1.  **Phase 18 — Contextual Observability & `ScopedValue`**: Triple-module `Observability` wrapping Helidon `ObserveFeature` (`/observe/health`, `/observe/metrics`, tracing) and Java 25 `ScopedValue` trace context (`docs/features/18_OBSERVABILITY.md`).
+### Tier 1: Core Enhancements (Complete)
+All Tier 1 core enhancements (Phases 1–7, 12, 14–18) are complete.
 
-### Tier 2: IoC & Lifecycle (Planned)
+### Tier 2: IoC & Lifecycle (Active)
 1.  **AOT DI Integration**: Transition generated code to compile-time direct constructor wiring via `kestrel-aot-di` (`docs/features/08_AOT_DI_AND_LIFECYCLE.md`).
 
 ### Tier 3: Cloud-Native (Future)
@@ -126,5 +129,5 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 - **Phase 17: AOT Type-Safe Request Validation** [DONE] 👉 See [`17_AOT_VALIDATION.md`](./docs/features/17_AOT_VALIDATION.md)  
   *Goal: Generate zero-reflection compile-time bean/parameter validators (`@Valid`, JSR-380 constraints) and provide programmatic `Validator<T>` parity.*
 
-- **Phase 18: Contextual Observability & `ScopedValue`** 👉 See [`18_OBSERVABILITY.md`](./docs/features/18_OBSERVABILITY.md)  
+- **Phase 18: Contextual Observability & `ScopedValue`** [DONE] 👉 See [`18_OBSERVABILITY.md`](./docs/features/18_OBSERVABILITY.md)  
   *Goal: Wrap Helidon `ObserveFeature` (`/observe/health`, `/observe/metrics`, tracing) in a library-agnostic Triple-Module with Java 25 `ScopedValue` context propagation.*
