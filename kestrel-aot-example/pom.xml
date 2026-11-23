@@ -118,10 +118,11 @@
                             </descriptorRefs>
                             <finalName>${project.artifactId}-${project.version}</finalName>
                             <appendAssemblyId>true</appendAssemblyId>
-                            <transformers>
-                                <transformer implementation="org.apache.maven.plugins.assembly.plugin.DontIncludeClassInJarTransformer"/>
-                                <transformer implementation="org.apache.maven.plugins.assembly.plugin.ServicesResourceTransformer"/>
-                            </transformers>
+                            <containerDescriptorHandlers>
+                                <containerDescriptorHandler>
+                                    <handlerName>metaInf-services</handlerName>
+                                </containerDescriptorHandler>
+                            </containerDescriptorHandlers>
                         </configuration>
                     </execution>
                 </executions>

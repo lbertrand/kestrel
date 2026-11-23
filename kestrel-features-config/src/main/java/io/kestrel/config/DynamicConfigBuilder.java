@@ -19,6 +19,7 @@ import java.util.function.Supplier;
 import io.kestrel.exception.ConfigException;
 
 import io.helidon.common.media.type.MediaType;
+import io.helidon.config.ConfigParsers;
 import io.helidon.config.ConfigSources;
 import io.helidon.config.DirectoryConfigSource;
 import io.helidon.config.FileConfigSource;
@@ -31,6 +32,7 @@ import io.helidon.config.spi.ConfigSource;
 import io.helidon.config.spi.ParsableSource;
 import io.helidon.config.spi.PollableSource;
 import io.helidon.config.spi.PollingStrategy;
+import io.helidon.config.yaml.YamlConfigParser;
 
 /**
  * Fluent, library-agnostic builder for constructing {@link DynamicConfig} instances.
@@ -264,7 +266,10 @@ public final class DynamicConfigBuilder {
     io.helidon.config.Config.Builder helidonBuilder =
         io.helidon.config.Config.builder()
             .disableSystemPropertiesSource()
-            .disableEnvironmentVariablesSource();
+            .disableEnvironmentVariablesSource()
+            .disableParserServices()
+            .addParser(ConfigParsers.properties())
+            .addParser(YamlConfigParser.create());
     if (!helidonSources.isEmpty()) {
       helidonBuilder.sources(helidonSources);
     }
