@@ -41,6 +41,7 @@ import io.kestrel.aot.annotations.QueryParam;
 import io.kestrel.aot.annotations.Text;
 import io.kestrel.aot.annotations.Value;
 import io.kestrel.aot.api.MediaGenerator;
+import io.kestrel.aot.api.ParameterValidatorGenerator;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -59,6 +60,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
   private final List<ClassName> generatedProviderClasses = new ArrayList<>();
   private List<MediaGenerator> mediaGenerators;
   private MediaProcessor mediaProcessor;
+  private List<ParameterValidatorGenerator> paramValidators;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -71,6 +73,12 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       mediaGenerators.add(generator);
     }
     this.mediaProcessor = new MediaProcessor(processingEnv, mediaGenerators);
+    this.paramValidators = new ArrayList<>();
+    for (ParameterValidatorGenerator validator :
+        ServiceLoader.load(ParameterValidatorGenerator.class, getClass().getClassLoader())) {
+      validator.init(processingEnv);
+      paramValidators.add(validator);
+    }
   }
 
   @Override
@@ -198,16 +206,17 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
 
     String basePath =
         Optional.ofNullable(controller.getAnnotation(Path.class)).map(Path::value).orElse("");
+    ProviderContext providerCtx =
+        new ProviderContext(
+            typeBuilder,
+            configureMethod,
+            basePath,
+            mediaContext,
+            startupRouteVars,
+            hasScopedExceptions);
 
     for (var method : methods) {
-      generateRoute(
-          configureMethod,
-          controller,
-          method,
-          basePath,
-          mediaContext,
-          startupRouteVars,
-          hasScopedExceptions);
+      generateRoute(providerCtx, method);
     }
 
     typeBuilder.addMethod(configureMethod.build());
@@ -243,29 +252,29 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     return bound;
   }
 
-  private void generateRoute(
-      MethodSpec.Builder configureMethod,
-      TypeElement controller,
-      ExecutableElement method,
-      String basePath,
-      MediaContext mediaContext,
-      Map<VariableElement, String> startupRouteVars,
-      boolean hasScopedExceptions) {
-    String fullPath = basePath + getSubPath(method);
+  private void generateRoute(ProviderContext ctx, ExecutableElement method) {
+    RouteMeta routeMeta = resolveRouteMeta(method);
+    String fullPath = ctx.basePath() + routeMeta.subPath();
     validatePathParams(fullPath, method);
 
     CodeBlock.Builder lambdaBody = CodeBlock.builder();
-    if (hasScopedExceptions) {
+    if (ctx.hasScopedExceptions()) {
       lambdaBody.beginControlFlow("try");
     }
     List<String> args = new ArrayList<>();
     boolean methodNeedsConfig =
-        processParameters(lambdaBody, args, method, mediaContext, startupRouteVars);
+        processParameters(
+            lambdaBody,
+            args,
+            method,
+            ctx.mediaContext(),
+            ctx.startupRouteVars(),
+            ctx.typeBuilder());
 
     CodeBlock methodCall =
         CodeBlock.of("controller.$L($L)", method.getSimpleName(), String.join(", ", args));
-    processReturn(lambdaBody, method, methodCall, mediaContext);
-    if (hasScopedExceptions) {
+    processReturn(lambdaBody, method, methodCall, ctx.mediaContext());
+    if (ctx.hasScopedExceptions()) {
       lambdaBody.nextControlFlow("catch (Throwable kestrelThrown)");
       lambdaBody.beginControlFlow(
           "if (!handleControllerException(controller, kestrelThrown, req, res))");
@@ -283,7 +292,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
             .add("}")
             .build();
 
-    configureMethod.addCode("router.$L($S, $L);\n", getVerb(method), fullPath, lambda);
+    ctx.configureMethod().addCode("router.$L($S, $L);\n", routeMeta.verb(), fullPath, lambda);
   }
 
   private boolean processParameters(
@@ -291,7 +300,8 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       List<String> args,
       ExecutableElement method,
       MediaContext context,
-      Map<VariableElement, String> startupRouteVars) {
+      Map<VariableElement, String> startupRouteVars,
+      TypeSpec.Builder typeBuilder) {
     boolean needsConfig = false;
     for (VariableElement param : method.getParameters()) {
       String argName = param.getSimpleName().toString();
@@ -309,13 +319,16 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         ConfigCodegen.emitValueInjection(body, argName, "config", param, valueAnno, processingEnv);
       } else if (pathAnno != null) {
         generateLookup(body, "pathParam", pathAnno.value(), argName, type, false);
+        emitParameterValidations(body, param, argName, typeBuilder);
       } else if (queryAnno != null) {
         generateLookup(body, "queryParam", queryAnno.value(), argName, type, true);
+        emitParameterValidations(body, param, argName, typeBuilder);
       } else if (bodyAnno != null) {
         String fieldName = context.typeToField.get(param.asType().toString());
         MediaGenerator gen = context.typeToGenerator.get(param.asType().toString());
         if (gen != null) {
           body.add("var $L = $L;\n", argName, gen.generateRead(fieldName, "req", param.asType()));
+          emitParameterValidations(body, param, argName, typeBuilder);
         }
       } else if (type.toString().contains("KestrelResponse")) {
         argName = "res";
@@ -326,6 +339,21 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     }
     return needsConfig;
   }
+
+  private void emitParameterValidations(
+      CodeBlock.Builder body, VariableElement param, String argName, TypeSpec.Builder typeBuilder) {
+    for (ParameterValidatorGenerator validator : paramValidators) {
+      validator.generateParameterValidation(param, argName, typeBuilder).ifPresent(body::add);
+    }
+  }
+
+  private record ProviderContext(
+      TypeSpec.Builder typeBuilder,
+      MethodSpec.Builder configureMethod,
+      String basePath,
+      MediaContext mediaContext,
+      Map<VariableElement, String> startupRouteVars,
+      boolean hasScopedExceptions) {}
 
   private void processReturn(
       CodeBlock.Builder body,
@@ -441,43 +469,22 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     }
   }
 
-  private String getVerb(ExecutableElement m) {
+  private RouteMeta resolveRouteMeta(ExecutableElement m) {
     if (m.getAnnotation(Post.class) != null) {
-      return "post";
+      return new RouteMeta("post", m.getAnnotation(Post.class).value());
     }
     if (m.getAnnotation(Put.class) != null) {
-      return "put";
+      return new RouteMeta("put", m.getAnnotation(Put.class).value());
     }
     if (m.getAnnotation(Delete.class) != null) {
-      return "delete";
+      return new RouteMeta("delete", m.getAnnotation(Delete.class).value());
     }
     if (m.getAnnotation(Patch.class) != null) {
-      return "patch";
+      return new RouteMeta("patch", m.getAnnotation(Patch.class).value());
     }
-    return "get";
+    Get g = m.getAnnotation(Get.class);
+    return new RouteMeta("get", g != null ? g.value() : "/");
   }
 
-  private String getSubPath(ExecutableElement m) {
-    Get g = m.getAnnotation(Get.class);
-    if (g != null) {
-      return g.value();
-    }
-    Post po = m.getAnnotation(Post.class);
-    if (po != null) {
-      return po.value();
-    }
-    Put pu = m.getAnnotation(Put.class);
-    if (pu != null) {
-      return pu.value();
-    }
-    Delete d = m.getAnnotation(Delete.class);
-    if (d != null) {
-      return d.value();
-    }
-    Patch pa = m.getAnnotation(Patch.class);
-    if (pa != null) {
-      return pa.value();
-    }
-    return "/";
-  }
+  private record RouteMeta(String verb, String subPath) {}
 }

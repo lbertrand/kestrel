@@ -17,6 +17,7 @@
         <module>kestrel-features-config</module>
         <module>kestrel-features-cors</module>
         <module>kestrel-features-static-files</module>
+        <module>kestrel-features-validation</module>
         <module>kestrel-testing</module>
 
         <!-- AOT Stack -->
@@ -30,6 +31,8 @@
         <module>kestrel-aot-features-cors</module>
         <module>kestrel-aot-features-static-files-api</module>
         <module>kestrel-aot-features-static-files</module>
+        <module>kestrel-aot-features-validation-api</module>
+        <module>kestrel-aot-features-validation</module>
         <module>kestrel-aot-testing</module>
 
         <!-- Examples -->
@@ -219,6 +222,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-validation</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-validation-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-media-json</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -255,6 +268,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-static-files</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-validation</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

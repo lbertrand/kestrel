@@ -16,6 +16,8 @@ import io.kestrel.aot.annotations.Path;
 import io.kestrel.aot.annotations.PathParam;
 import io.kestrel.aot.annotations.Post;
 import io.kestrel.aot.annotations.Put;
+import io.kestrel.aot.validation.Positive;
+import io.kestrel.aot.validation.Valid;
 import io.kestrel.exception.EntityNotFoundException;
 import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.json.Json;
@@ -80,6 +82,21 @@ public class ApiRoutes {
         new Product(ID_GENERATOR.incrementAndGet(), productRequest.name(), productRequest.price());
     PRODUCTS_DB.put(newProduct.id(), newProduct);
     return newProduct;
+  }
+
+  @Post("/validated")
+  @Json
+  public Product createValidated(@Valid @Body ValidatedProductRequest request) {
+    Product newProduct =
+        new Product(ID_GENERATOR.incrementAndGet(), request.name(), request.price());
+    PRODUCTS_DB.put(newProduct.id(), newProduct);
+    return newProduct;
+  }
+
+  @Get("/validated/{id}")
+  @Json
+  public Optional<Product> getValidatedById(@PathParam("id") @Positive long id) {
+    return Optional.ofNullable(PRODUCTS_DB.get(id));
   }
 
   @Post("/accepted")

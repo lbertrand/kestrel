@@ -25,6 +25,8 @@ import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 import io.kestrel.media.json.JsonTypes;
 import io.kestrel.staticfiles.StaticFiles;
+import io.kestrel.validation.Validation;
+import io.kestrel.validation.Validator;
 
 public class ExampleApp {
 
@@ -34,6 +36,12 @@ public class ExampleApp {
       JsonCodec.mapOf(JsonTypes.listOf(Product.class));
   public static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
   public static final JsonCodec<AppInfo> APP_INFO_CODEC = JsonCodec.of(AppInfo.class);
+  private static final Validator<Product> PRODUCT_VALIDATOR =
+      Validation.of(
+          (product, ctx) ->
+              ctx.notBlank("name", product.name())
+                  .size("name", product.name(), 2, 100)
+                  .positive("price", product.price()));
 
   // In-memory "database" for products
   private static final Map<Long, Product> PRODUCTS_DB = new ConcurrentHashMap<>();
@@ -94,6 +102,7 @@ public class ExampleApp {
           "/", (req, res) -> res.ok(new ArrayList<>(PRODUCTS_DB.values()), PRODUCT_LIST_CODEC));
       router.get("/{id}", ExampleApp::handleGetProduct);
       router.post("/", ExampleApp::handleCreateProduct);
+      router.post("/validated", ExampleApp::handleCreateValidatedProduct);
       router.post("/accepted", ExampleApp::handleAcceptedProduct);
       router.put("/{id}", ExampleApp::handleUpdateProduct);
       router.delete("/{id}", ExampleApp::handleDeleteProduct);
@@ -172,6 +181,14 @@ public class ExampleApp {
     } catch (Exception e) {
       res.badRequest(new ErrorResponse("Invalid product data: " + e.getMessage()), ERROR_CODEC);
     }
+  }
+
+  private static void handleCreateValidatedProduct(KestrelRequest req, KestrelResponse res) {
+    Product productRequest = PRODUCT_VALIDATOR.validateOrThrow(req.body(PRODUCT_CODEC));
+    Product newProduct =
+        new Product(ID_GENERATOR.incrementAndGet(), productRequest.name(), productRequest.price());
+    PRODUCTS_DB.put(newProduct.id(), newProduct);
+    res.created(newProduct, PRODUCT_CODEC);
   }
 
   private static void handleUpdateProduct(KestrelRequest req, KestrelResponse res) {

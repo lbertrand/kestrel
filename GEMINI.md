@@ -36,6 +36,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-media-json`: Zero-reflection JSON runtime (`JsonCodec<T>` / `JsonTypes`) implementing `MediaCodec<T>` backed by Avaje JsonB `3.16`, shared by both Programmatic and AOT modes (Yasson and dynamic `MediaSupport`/`MediaContext` removed).
 * **Feature Ecosystem**:
     *   `kestrel-features-static-files`: High-performance programmatic asset serving (`StaticFiles`).
+    *   `kestrel-features-validation`: Zero-reflection programmatic request validation (`Validator<T>`, `Validation`, `ValidationContext`).
     *   `kestrel-features-config`: Library-agnostic dynamic configuration provider (`DynamicConfig` / `DynamicConfigBuilder`) backed internally by Helidon Config `4.5.7` + YAML with file watching, polling, and Kubernetes directory support.
     *   `kestrel-features-cors`: Immutable, library-agnostic programmatic CORS feature (`Cors`).
     *   `kestrel-aot-features-config-api`: Repeatable `@ConfigSource` metadata annotation (`@io.kestrel.aot.config.ConfigSource`).
@@ -44,13 +45,14 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-aot-features-cors`: Compile-time `@Cors` validation and direct `Cors` feature wiring (`CorsAotExtension`).
     *   `kestrel-aot-features-static-files-api`: Repeatable `@StaticFiles` metadata annotation (`@io.kestrel.aot.staticfiles.StaticFiles`).
     *   `kestrel-aot-features-static-files`: AOT validation and direct builder contribution (`StaticFilesAotExtension`).
+    *   `kestrel-aot-features-validation-api`: Library-agnostic validation metadata annotations (`@Valid`, `@NotNull`, `@NotBlank`, `@NotEmpty`, `@Size`, `@Min`, `@Max`, `@Positive`, `@PositiveOrZero`, `@Pattern`, `@Email`).
+    *   `kestrel-aot-features-validation`: Compile-time `*_Validator` class generation and direct route parameter validation (`ValidationAotExtension`, `ValidationParameterGenerator`).
 * **Testing**: `kestrel-testing` (meta-annotation-aware `@KestrelTest` via JUnit `AnnotationSupport.findAnnotation`, `KestrelClient.options(...)`, `expectNoHeader(...)`, `expectProblemDetail(...)`) and `kestrel-aot-testing` (`@KestrelAotTest` and `AotAppProvider` delegating directly to generated `KestrelApplication`) provide zero-reflection integration testing utilities using `MediaReader<T>` / `MediaWriter<T>`.
 
 ## Current Tasks & Roadmap
 
 ### Tier 1: Core Enhancements (Active)
-1.  **Phase 17 — AOT Type-Safe Request Validation**: Zero-reflection compile-time `@Valid` / constraint code generation and programmatic `Validator<T>` (`docs/features/17_AOT_VALIDATION.md`).
-2.  **Phase 18 — Contextual Observability & `ScopedValue`**: Triple-module `Observability` wrapping Helidon `ObserveFeature` (`/observe/health`, `/observe/metrics`, tracing) and Java 25 `ScopedValue` trace context (`docs/features/18_OBSERVABILITY.md`).
+1.  **Phase 18 — Contextual Observability & `ScopedValue`**: Triple-module `Observability` wrapping Helidon `ObserveFeature` (`/observe/health`, `/observe/metrics`, tracing) and Java 25 `ScopedValue` trace context (`docs/features/18_OBSERVABILITY.md`).
 
 ### Tier 2: IoC & Lifecycle (Planned)
 1.  **AOT DI Integration**: Transition generated code to compile-time direct constructor wiring via `kestrel-aot-di` (`docs/features/08_AOT_DI_AND_LIFECYCLE.md`).
@@ -121,7 +123,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
 - **Phase 16: Dynamic Configuration** [DONE] 👉 See [`16_DYNAMIC_CONFIGURATION.md`](./docs/features/16_DYNAMIC_CONFIGURATION.md)  
   *Goal: Add live-reload `Config.onChange` / `ConfigRef<T>` refresh SPI, AOT `ConfigRef<T>` injection, and `kestrel-features-config` backed by Helidon Config + YAML.*
 
-- **Phase 17: AOT Type-Safe Request Validation** 👉 See [`17_AOT_VALIDATION.md`](./docs/features/17_AOT_VALIDATION.md)  
+- **Phase 17: AOT Type-Safe Request Validation** [DONE] 👉 See [`17_AOT_VALIDATION.md`](./docs/features/17_AOT_VALIDATION.md)  
   *Goal: Generate zero-reflection compile-time bean/parameter validators (`@Valid`, JSR-380 constraints) and provide programmatic `Validator<T>` parity.*
 
 - **Phase 18: Contextual Observability & `ScopedValue`** 👉 See [`18_OBSERVABILITY.md`](./docs/features/18_OBSERVABILITY.md)  

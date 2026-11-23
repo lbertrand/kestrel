@@ -477,4 +477,23 @@ class ExampleAppTest {
         .hasDetailContaining("must not be blank")
         .satisfies(problem -> assertThat(problem.extensions()).containsKey("violations"));
   }
+
+  @Test
+  void validatedProductEndpointAcceptsValidAndRejectsInvalid(KestrelClient client) {
+    client
+        .post("/products/validated")
+        .body("{\"name\":\"Monitor\",\"price\":299.0}")
+        .exchange()
+        .expectStatus(201)
+        .expectBody(ExampleApp.PRODUCT_CODEC)
+        .satisfies(p -> assertThat(p.name()).isEqualTo("Monitor"));
+
+    client
+        .post("/products/validated")
+        .body("{\"name\":\"\",\"price\":-1.0}")
+        .exchange()
+        .expectProblemDetail(400)
+        .hasTitle("Bad Request")
+        .satisfies(problem -> assertThat(problem.extensions()).containsKey("violations"));
+  }
 }
