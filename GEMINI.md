@@ -112,7 +112,7 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 10: Performance Audit & Virtual Thread Insights** [DONE] 👉 See [`10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md`](./docs/features/10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md)  
   *Goal: Deep JFR analysis for allocation/GC pressure, pool queuing, `ThreadLocal` hygiene, Leyden warmup metrics, and pinning guardrails.*
 
-- **Phase 11: Modern OSS Tooling & Quality Guardrails** 👉 See [`11_MODERN_OSS_TOOLING.md`](./docs/features/11_MODERN_OSS_TOOLING.md)
+- **Phase 11: Modern OSS Tooling & Quality Guardrails** [DONE] 👉 See [`11_MODERN_OSS_TOOLING.md`](./docs/features/11_MODERN_OSS_TOOLING.md)
   *Goal: Integrate ArchUnit (zero-reflection & facade checks), JSpecify 1.0 + NullAway (Error Prone), and Pitest mutation testing.*
 
 - **Phase 12: Clean Code Enforcement** [DONE] 👉 See [`12_CLEAN_CODE_ENFORCEMENT.md`](./docs/features/12_CLEAN_CODE_ENFORCEMENT.md)

@@ -71,7 +71,7 @@ public class RouterTree {
         if (currentNode.dynamicChild == null) {
           currentNode.dynamicChild = new RouterNode();
           currentNode.dynamicChildName = paramName;
-        } else if (!currentNode.dynamicChildName.equals(paramName)) {
+        } else if (!java.util.Objects.equals(currentNode.dynamicChildName, paramName)) {
           throw new IllegalStateException(
               "Cannot have multiple dynamic children with different names at the same level: "
                   + currentNode.dynamicChildName
@@ -186,7 +186,8 @@ public class RouterTree {
     mergeNode.exceptionHandlers.putAll(otherTree.root.exceptionHandlers);
     if (otherTree.root.dynamicChild != null) {
       if (mergeNode.dynamicChild != null
-          && !mergeNode.dynamicChildName.equals(otherTree.root.dynamicChildName)) {
+          && !java.util.Objects.equals(
+              mergeNode.dynamicChildName, otherTree.root.dynamicChildName)) {
         throw new IllegalStateException("Cannot merge trees with conflicting dynamic children.");
       }
       mergeNode.dynamicChild = otherTree.root.dynamicChild;

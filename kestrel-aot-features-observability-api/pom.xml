@@ -15,6 +15,11 @@
         <jacoco.skip>true</jacoco.skip>
     </properties>
 
-    <dependencies/>
+    <dependencies>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
+    </dependencies>
 
 </project>

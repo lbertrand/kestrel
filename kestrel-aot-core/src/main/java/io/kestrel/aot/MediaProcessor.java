@@ -25,6 +25,7 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
+@org.jspecify.annotations.NullUnmarked
 class MediaProcessor {
 
   private static final ClassName RESPONSE_CLASS = ClassName.get("io.kestrel", "Response");

@@ -8,6 +8,8 @@ import java.util.Objects;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaWriter;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Immutable representation of an HTTP response returned from return-style handlers.
  *
@@ -17,10 +19,11 @@ public final class Response<T> {
 
   private final int status;
   private final Map<String, String> headers;
-  private final T body;
-  private final MediaWriter<T> writer;
+  private final @Nullable T body;
+  private final @Nullable MediaWriter<T> writer;
 
-  private Response(int status, Map<String, String> headers, T body, MediaWriter<T> writer) {
+  private Response(
+      int status, Map<String, String> headers, @Nullable T body, @Nullable MediaWriter<T> writer) {
     this.status = status;
     this.headers = Collections.unmodifiableMap(new LinkedHashMap<>(headers));
     this.body = body;
@@ -263,7 +266,7 @@ public final class Response<T> {
    *
    * @return The response body or {@code null}.
    */
-  public T body() {
+  public @Nullable T body() {
     return this.body;
   }
 
@@ -272,7 +275,7 @@ public final class Response<T> {
    *
    * @return The explicit writer or {@code null}.
    */
-  public MediaWriter<T> writer() {
+  public @Nullable MediaWriter<T> writer() {
     return this.writer;
   }
 

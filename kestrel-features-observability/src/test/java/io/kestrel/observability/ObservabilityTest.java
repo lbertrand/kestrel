@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
 
+import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 
 class ObservabilityTest {
@@ -50,6 +51,7 @@ class ObservabilityTest {
   }
 
   @Test
+  @NullUnmarked
   void validationRejectsInvalidArguments() {
     Observability base = Observability.defaults();
 

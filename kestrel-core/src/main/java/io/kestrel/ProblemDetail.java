@@ -8,6 +8,8 @@ import java.util.Set;
 
 import io.kestrel.media.MediaCodec;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Immutable representation of an RFC 9457 Problem Details payload ({@code
  * application/problem+json}).
@@ -23,9 +25,9 @@ public record ProblemDetail(
     String type,
     String title,
     int status,
-    String detail,
-    String instance,
-    Map<String, Object> extensions) {
+    @Nullable String detail,
+    @Nullable String instance,
+    Map<String, @Nullable Object> extensions) {
 
   private static final String DEFAULT_TYPE = "about:blank";
   private static final Set<String> RESERVED_KEYS =
@@ -43,11 +45,11 @@ public record ProblemDetail(
     extensions = sanitizeExtensions(extensions);
   }
 
-  private static Map<String, Object> sanitizeExtensions(Map<String, ?> raw) {
+  private static Map<String, @Nullable Object> sanitizeExtensions(@Nullable Map<String, ?> raw) {
     if (raw == null || raw.isEmpty()) {
       return Map.of();
     }
-    Map<String, Object> copy = new LinkedHashMap<>(raw.size());
+    Map<String, @Nullable Object> copy = new LinkedHashMap<>(raw.size());
     for (var entry : raw.entrySet()) {
       String key = entry.getKey();
       if (key == null || key.isBlank()) {
@@ -79,7 +81,7 @@ public record ProblemDetail(
    * @param detail Occurrence-specific explanation.
    * @return A new {@link ProblemDetail}.
    */
-  public static ProblemDetail of(int status, String title, String detail) {
+  public static ProblemDetail of(int status, String title, @Nullable String detail) {
     return new ProblemDetail(DEFAULT_TYPE, title, status, detail, null, Map.of());
   }
 
@@ -92,42 +94,42 @@ public record ProblemDetail(
    * @param detail Occurrence-specific explanation.
    * @return A new {@link ProblemDetail}.
    */
-  public static ProblemDetail of(String type, String title, int status, String detail) {
+  public static ProblemDetail of(String type, String title, int status, @Nullable String detail) {
     return new ProblemDetail(type, title, status, detail, null, Map.of());
   }
 
   /** Creates a 400 Bad Request {@link ProblemDetail}. */
-  public static ProblemDetail badRequest(String detail) {
+  public static ProblemDetail badRequest(@Nullable String detail) {
     return of(400, "Bad Request", detail);
   }
 
   /** Creates a 401 Unauthorized {@link ProblemDetail}. */
-  public static ProblemDetail unauthorized(String detail) {
+  public static ProblemDetail unauthorized(@Nullable String detail) {
     return of(401, "Unauthorized", detail);
   }
 
   /** Creates a 403 Forbidden {@link ProblemDetail}. */
-  public static ProblemDetail forbidden(String detail) {
+  public static ProblemDetail forbidden(@Nullable String detail) {
     return of(403, "Forbidden", detail);
   }
 
   /** Creates a 404 Not Found {@link ProblemDetail}. */
-  public static ProblemDetail notFound(String detail) {
+  public static ProblemDetail notFound(@Nullable String detail) {
     return of(404, "Not Found", detail);
   }
 
   /** Creates a 409 Conflict {@link ProblemDetail}. */
-  public static ProblemDetail conflict(String detail) {
+  public static ProblemDetail conflict(@Nullable String detail) {
     return of(409, "Conflict", detail);
   }
 
   /** Creates a 422 Unprocessable Entity {@link ProblemDetail}. */
-  public static ProblemDetail unprocessableEntity(String detail) {
+  public static ProblemDetail unprocessableEntity(@Nullable String detail) {
     return of(422, "Unprocessable Entity", detail);
   }
 
   /** Creates a 500 Internal Server Error {@link ProblemDetail}. */
-  public static ProblemDetail internalServerError(String detail) {
+  public static ProblemDetail internalServerError(@Nullable String detail) {
     return of(500, "Internal Server Error", detail);
   }
 
@@ -158,14 +160,14 @@ public record ProblemDetail(
    * @param value Extension member value.
    * @return A new {@link ProblemDetail}.
    */
-  public ProblemDetail withExtension(String key, Object value) {
+  public ProblemDetail withExtension(String key, @Nullable Object value) {
     if (key == null || key.isBlank()) {
       throw new IllegalArgumentException("extension key must not be blank");
     }
     if (RESERVED_KEYS.contains(key)) {
       throw new IllegalArgumentException("extension key collides with RFC 9457 member: " + key);
     }
-    Map<String, Object> updated = new LinkedHashMap<>(extensions);
+    Map<String, @Nullable Object> updated = new LinkedHashMap<>(extensions);
     updated.put(key, value);
     return new ProblemDetail(type, title, status, detail, instance, updated);
   }
@@ -178,7 +180,7 @@ public record ProblemDetail(
    */
   public ProblemDetail withExtensions(Map<String, ?> extra) {
     Objects.requireNonNull(extra, "extra must not be null");
-    Map<String, Object> updated = new LinkedHashMap<>(extensions);
+    Map<String, @Nullable Object> updated = new LinkedHashMap<>(extensions);
     updated.putAll(sanitizeExtensions(extra));
     return new ProblemDetail(type, title, status, detail, instance, updated);
   }

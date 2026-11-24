@@ -38,6 +38,7 @@ import com.palantir.javapoet.WildcardTypeName;
  * bootstrap class implementing {@code KestrelApplication} with direct programmatic wiring.
  */
 @AutoService(KestrelAotExtension.class)
+@org.jspecify.annotations.NullUnmarked
 public class CoreAotExtension implements KestrelAotExtension {
 
   private ProcessingEnvironment processingEnv;

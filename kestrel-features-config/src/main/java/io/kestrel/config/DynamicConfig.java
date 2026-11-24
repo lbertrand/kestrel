@@ -20,6 +20,7 @@ import io.kestrel.Config;
 import io.kestrel.Defaults;
 
 import io.helidon.config.ConfigSources;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Library-agnostic dynamic {@link Config} implementation supporting external files, directories,
@@ -39,8 +40,8 @@ public final class DynamicConfig implements Config, AutoCloseable {
 
   private final AtomicReference<SnapshotState> current;
   private final Supplier<io.helidon.config.Config> snapshotSupplier;
-  private final Function<String, String> systemPropertyLookup;
-  private final Function<String, String> envLookup;
+  private final @Nullable Function<String, String> systemPropertyLookup;
+  private final @Nullable Function<String, String> envLookup;
   private final CopyOnWriteArrayList<Consumer<Config>> listeners = new CopyOnWriteArrayList<>();
   private final List<Runnable> shutdownHooks;
   private final AtomicBoolean closed = new AtomicBoolean(false);
@@ -65,8 +66,8 @@ public final class DynamicConfig implements Config, AutoCloseable {
   private DynamicConfig(
       io.helidon.config.Config initialConfig,
       Supplier<io.helidon.config.Config> snapshotSupplier,
-      Function<String, String> systemPropertyLookup,
-      Function<String, String> envLookup,
+      @Nullable Function<String, String> systemPropertyLookup,
+      @Nullable Function<String, String> envLookup,
       List<Runnable> shutdownHooks) {
     this.snapshotSupplier = snapshotSupplier;
     this.systemPropertyLookup = systemPropertyLookup;
@@ -196,7 +197,7 @@ public final class DynamicConfig implements Config, AutoCloseable {
   }
 
   private static void configureRefreshStrategy(
-      DynamicConfigBuilder builder, String rawPoll, String rawLocation) {
+      DynamicConfigBuilder builder, @Nullable String rawPoll, @Nullable String rawLocation) {
     if (rawPoll != null && !rawPoll.isBlank()) {
       Duration pollInterval =
           Config.fromMap(Map.of(POLL_INTERVAL_KEY, rawPoll))
@@ -208,7 +209,8 @@ public final class DynamicConfig implements Config, AutoCloseable {
     }
   }
 
-  private static void addExternalLocations(DynamicConfigBuilder builder, String rawLocation) {
+  private static void addExternalLocations(
+      DynamicConfigBuilder builder, @Nullable String rawLocation) {
     if (rawLocation == null || rawLocation.isBlank()) {
       return;
     }
@@ -225,7 +227,8 @@ public final class DynamicConfig implements Config, AutoCloseable {
     }
   }
 
-  private static void addProfileSources(DynamicConfigBuilder builder, String rawProfiles) {
+  private static void addProfileSources(
+      DynamicConfigBuilder builder, @Nullable String rawProfiles) {
     if (rawProfiles == null || rawProfiles.isBlank()) {
       return;
     }
@@ -243,10 +246,10 @@ public final class DynamicConfig implements Config, AutoCloseable {
     builder.optionalClasspath(baseName + ".properties");
   }
 
-  private static String resolveSetting(
+  private static @Nullable String resolveSetting(
       String key,
-      Function<String, String> sysProps,
-      Function<String, String> env,
+      @Nullable Function<String, String> sysProps,
+      @Nullable Function<String, String> env,
       io.helidon.config.Config baseProbe) {
     String value = sysProps != null ? sysProps.apply(key) : null;
     if (value == null && env != null) {
@@ -270,19 +273,19 @@ public final class DynamicConfig implements Config, AutoCloseable {
   record DynamicConfigState(
       io.helidon.config.Config helidonConfig,
       Supplier<io.helidon.config.Config> snapshotSupplier,
-      Function<String, String> systemPropertyLookup,
-      Function<String, String> envLookup,
+      @Nullable Function<String, String> systemPropertyLookup,
+      @Nullable Function<String, String> envLookup,
       List<Runnable> hooks) {}
 
   private static final class SnapshotConfig implements Config {
     private final io.helidon.config.Config helidon;
-    private final Function<String, String> systemPropertyLookup;
-    private final Function<String, String> envLookup;
+    private final @Nullable Function<String, String> systemPropertyLookup;
+    private final @Nullable Function<String, String> envLookup;
 
     private SnapshotConfig(
         io.helidon.config.Config helidon,
-        Function<String, String> systemPropertyLookup,
-        Function<String, String> envLookup) {
+        @Nullable Function<String, String> systemPropertyLookup,
+        @Nullable Function<String, String> envLookup) {
       this.helidon = helidon;
       this.systemPropertyLookup = systemPropertyLookup;
       this.envLookup = envLookup;

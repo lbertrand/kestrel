@@ -29,6 +29,7 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 
+@org.jspecify.annotations.NullUnmarked
 class KestrelTestExtensionTest {
 
   private KestrelTestExtension extension;

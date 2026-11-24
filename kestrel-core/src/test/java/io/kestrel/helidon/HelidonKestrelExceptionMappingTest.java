@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class HelidonKestrelExceptionMappingTest {
 
   private static final MediaWriter<String> JSON_ERROR_WRITER =

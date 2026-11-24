@@ -15,6 +15,7 @@ import io.kestrel.exception.ConfigException;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class ConfigTest {
 
   private static final class ReloadableMapConfig implements Config {

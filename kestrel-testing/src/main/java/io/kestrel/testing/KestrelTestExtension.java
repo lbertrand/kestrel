@@ -6,6 +6,7 @@ import java.util.ServiceLoader;
 
 import io.kestrel.Kestrel;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -95,7 +96,7 @@ public class KestrelTestExtension
   }
 
   @Override
-  public Object resolveParameter(
+  public @Nullable Object resolveParameter(
       ParameterContext parameterContext, ExtensionContext extensionContext) {
     return extensionContext.getStore(NAMESPACE).get(KESTREL_CLIENT_KEY, KestrelClient.class);
   }

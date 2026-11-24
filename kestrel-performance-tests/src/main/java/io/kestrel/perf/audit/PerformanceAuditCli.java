@@ -8,6 +8,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * CLI tool consuming JFR and Gatling outputs to print a Kestrel Performance Score and guardrails.
  */
@@ -46,7 +48,8 @@ public final class PerformanceAuditCli {
     }
 
     try {
-      JfrAuditReport jfr = JfrAuditAnalyzer.analyze(options.jfrPath);
+      JfrAuditReport jfr =
+          JfrAuditAnalyzer.analyze(java.util.Objects.requireNonNull(options.jfrPath));
       Optional<GatlingSummary> gatling =
           options.gatlingLogPath != null
               ? Optional.of(GatlingLogParser.parse(options.gatlingLogPath))
@@ -250,13 +253,13 @@ public final class PerformanceAuditCli {
   }
 
   private static final class CliOptions {
-    private Path jfrPath;
-    private Path gatlingLogPath;
-    private Path jsonOutPath;
+    private @Nullable Path jfrPath;
+    private @Nullable Path gatlingLogPath;
+    private @Nullable Path jsonOutPath;
     private OptionalDouble ttfrMs = OptionalDouble.empty();
     private OptionalDouble rssMb = OptionalDouble.empty();
     private boolean failOnRegression;
-    private RegressionThresholds thresholds;
+    private RegressionThresholds thresholds = RegressionThresholds.defaults();
   }
 
   private static final class ThresholdBuilder {

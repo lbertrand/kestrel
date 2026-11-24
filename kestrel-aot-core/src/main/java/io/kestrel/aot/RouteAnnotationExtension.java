@@ -54,6 +54,7 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
 @AutoService(KestrelAotExtension.class)
+@org.jspecify.annotations.NullUnmarked
 public class RouteAnnotationExtension implements KestrelAotExtension {
 
   private ProcessingEnvironment processingEnv;

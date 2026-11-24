@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.locks.LockSupport;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class TraceContextTest {
 
   @Test
@@ -109,7 +111,7 @@ class TraceContextTest {
                 () ->
                     ctx.call(
                         () -> {
-                          Thread.yield();
+                          LockSupport.parkNanos(1_000L);
                           return TraceContext.currentTraceId();
                         })));
       }

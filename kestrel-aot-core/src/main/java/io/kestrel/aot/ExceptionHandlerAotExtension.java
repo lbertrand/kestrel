@@ -42,6 +42,7 @@ import com.palantir.javapoet.TypeSpec;
  * ExceptionMapper} powered by a Java 25 pattern-matching {@code switch}.
  */
 @AutoService(KestrelAotExtension.class)
+@org.jspecify.annotations.NullUnmarked
 public class ExceptionHandlerAotExtension implements KestrelAotExtension {
 
   private static final String GENERATED_PACKAGE = "io.kestrel.generated";

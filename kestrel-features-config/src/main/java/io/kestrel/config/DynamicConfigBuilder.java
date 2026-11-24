@@ -33,6 +33,7 @@ import io.helidon.config.spi.ParsableSource;
 import io.helidon.config.spi.PollableSource;
 import io.helidon.config.spi.PollingStrategy;
 import io.helidon.config.yaml.YamlConfigParser;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Fluent, library-agnostic builder for constructing {@link DynamicConfig} instances.
@@ -45,13 +46,13 @@ public final class DynamicConfigBuilder {
   @FunctionalInterface
   private interface SourceFactory {
     Supplier<? extends ConfigSource> create(
-        ScheduledExecutorService scheduler, List<Runnable> hooks);
+        @Nullable ScheduledExecutorService scheduler, List<Runnable> hooks);
   }
 
   private final List<SourceFactory> sourceFactories = new ArrayList<>();
-  private Function<String, String> systemPropertyLookup = System::getProperty;
-  private Function<String, String> envLookup = System::getenv;
-  private Duration pollInterval;
+  private @Nullable Function<String, String> systemPropertyLookup = System::getProperty;
+  private @Nullable Function<String, String> envLookup = System::getenv;
+  private @Nullable Duration pollInterval;
   private boolean watchFiles;
 
   DynamicConfigBuilder() {}
@@ -257,7 +258,7 @@ public final class DynamicConfigBuilder {
   }
 
   private io.helidon.config.Config buildHelidonConfig(
-      ScheduledExecutorService scheduler, List<Runnable> hooks) {
+      @Nullable ScheduledExecutorService scheduler, List<Runnable> hooks) {
     List<Supplier<? extends ConfigSource>> helidonSources = new ArrayList<>(sourceFactories.size());
     for (SourceFactory factory : sourceFactories) {
       helidonSources.add(factory.create(scheduler, hooks));
@@ -298,7 +299,9 @@ public final class DynamicConfigBuilder {
   }
 
   private void attachWatchOrPoll(
-      FileConfigSource.Builder builder, ScheduledExecutorService scheduler, List<Runnable> hooks) {
+      FileConfigSource.Builder builder,
+      @Nullable ScheduledExecutorService scheduler,
+      List<Runnable> hooks) {
     if (scheduler == null) {
       return;
     }
@@ -311,7 +314,7 @@ public final class DynamicConfigBuilder {
 
   private void attachWatchOrPoll(
       DirectoryConfigSource.Builder builder,
-      ScheduledExecutorService scheduler,
+      @Nullable ScheduledExecutorService scheduler,
       List<Runnable> hooks) {
     if (scheduler == null) {
       return;
@@ -323,7 +326,7 @@ public final class DynamicConfigBuilder {
     }
   }
 
-  private ScheduledExecutorService createSchedulerIfNeeded(List<Runnable> hooks) {
+  private @Nullable ScheduledExecutorService createSchedulerIfNeeded(List<Runnable> hooks) {
     if (pollInterval == null && !watchFiles) {
       return null;
     }

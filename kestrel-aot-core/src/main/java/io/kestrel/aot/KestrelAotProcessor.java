@@ -29,6 +29,7 @@ import com.palantir.javapoet.CodeBlock;
  * rounds and that code generation occurs once analysis is complete.
  */
 @AutoService(Processor.class)
+@org.jspecify.annotations.NullUnmarked
 public class KestrelAotProcessor extends AbstractProcessor {
 
   private final List<KestrelAotExtension> extensions = new ArrayList<>();

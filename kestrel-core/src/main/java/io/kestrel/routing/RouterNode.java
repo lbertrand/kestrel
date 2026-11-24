@@ -13,6 +13,8 @@ import io.kestrel.HttpMethod;
 import io.kestrel.KestrelFilter;
 import io.kestrel.RouteHandler;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A node in the routing tree. Represents a single path segment. This class is package-private and
  * intended for internal use by the RouterTree.
@@ -42,8 +44,8 @@ class RouterNode {
    * A single child node representing a dynamic/parameterized path segment (e.g., /{id}). A node can
    * only have one dynamic child.
    */
-  RouterNode dynamicChild;
+  @Nullable RouterNode dynamicChild;
 
   /** The name of the dynamic child's parameter (e.g., "id" from "/{id}"). */
-  String dynamicChildName;
+  @Nullable String dynamicChildName;
 }

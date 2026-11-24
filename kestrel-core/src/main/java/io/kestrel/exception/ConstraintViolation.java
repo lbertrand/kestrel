@@ -1,5 +1,7 @@
 package io.kestrel.exception;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Describes a single field or parameter constraint failure.
  *
@@ -7,7 +9,7 @@ package io.kestrel.exception;
  * @param message Human-readable validation failure description.
  * @param rule Optional constraint rule name (for example {@code "NotBlank"} or {@code "Min"}).
  */
-public record ConstraintViolation(String field, String message, String rule) {
+public record ConstraintViolation(String field, String message, @Nullable String rule) {
 
   /** Validates required violation components. */
   public ConstraintViolation {

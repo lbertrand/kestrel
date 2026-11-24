@@ -7,6 +7,8 @@ import java.util.Map;
 
 import io.kestrel.exception.MediaMappingException;
 
+import org.jspecify.annotations.Nullable;
+
 /** Zero-reflection recursive-descent RFC 8259 parser for {@link ProblemDetail} payloads. */
 final class ProblemDetailJsonParser {
 
@@ -23,7 +25,7 @@ final class ProblemDetailJsonParser {
     }
     ProblemDetailJsonParser parser = new ProblemDetailJsonParser(raw);
     parser.skipWhitespace();
-    Map<String, Object> root = parser.parseObject();
+    Map<String, @Nullable Object> root = parser.parseObject();
     parser.skipWhitespace();
     if (parser.pos < parser.input.length()) {
       throw parser.error("Unexpected trailing content");
@@ -31,14 +33,14 @@ final class ProblemDetailJsonParser {
     return toProblemDetail(root);
   }
 
-  private static ProblemDetail toProblemDetail(Map<String, Object> root) {
+  private static ProblemDetail toProblemDetail(Map<String, @Nullable Object> root) {
     String type = asOptionalString(root.get("type"), "type");
     String title = asRequiredString(root.get("title"), "title");
     int status = asRequiredStatus(root.get("status"));
     String detail = asOptionalString(root.get("detail"), "detail");
     String instance = asOptionalString(root.get("instance"), "instance");
 
-    Map<String, Object> extensions = new LinkedHashMap<>();
+    Map<String, @Nullable Object> extensions = new LinkedHashMap<>();
     for (var entry : root.entrySet()) {
       String key = entry.getKey();
       if (!"type".equals(key)
@@ -50,20 +52,21 @@ final class ProblemDetailJsonParser {
       }
     }
     try {
-      return new ProblemDetail(type, title, status, detail, instance, extensions);
+      return new ProblemDetail(
+          type == null ? "" : type, title, status, detail, instance, extensions);
     } catch (IllegalArgumentException e) {
       throw new MediaMappingException("Invalid ProblemDetail fields: " + e.getMessage(), e);
     }
   }
 
-  private static String asRequiredString(Object value, String field) {
+  private static String asRequiredString(@Nullable Object value, String field) {
     if (!(value instanceof String s) || s.isBlank()) {
       throw new MediaMappingException("ProblemDetail missing required string '" + field + "'");
     }
     return s;
   }
 
-  private static String asOptionalString(Object value, String field) {
+  private static @Nullable String asOptionalString(@Nullable Object value, String field) {
     if (value == null) {
       return null;
     }
@@ -73,7 +76,7 @@ final class ProblemDetailJsonParser {
     throw new MediaMappingException("ProblemDetail field '" + field + "' must be a string");
   }
 
-  private static int asRequiredStatus(Object value) {
+  private static int asRequiredStatus(@Nullable Object value) {
     if (!(value instanceof Long l)) {
       throw new MediaMappingException("ProblemDetail missing integer 'status'");
     }
@@ -83,10 +86,10 @@ final class ProblemDetailJsonParser {
     return l.intValue();
   }
 
-  private Map<String, Object> parseObject() {
+  private Map<String, @Nullable Object> parseObject() {
     expect('{');
     skipWhitespace();
-    Map<String, Object> map = new LinkedHashMap<>();
+    Map<String, @Nullable Object> map = new LinkedHashMap<>();
     if (peek('}')) {
       pos++;
       return map;
@@ -111,10 +114,10 @@ final class ProblemDetailJsonParser {
     }
   }
 
-  private List<Object> parseArray() {
+  private List<@Nullable Object> parseArray() {
     expect('[');
     skipWhitespace();
-    List<Object> list = new ArrayList<>();
+    List<@Nullable Object> list = new ArrayList<>();
     if (peek(']')) {
       pos++;
       return list;
@@ -135,7 +138,7 @@ final class ProblemDetailJsonParser {
     }
   }
 
-  private Object parseValue() {
+  private @Nullable Object parseValue() {
     if (pos >= input.length()) {
       throw error("Unexpected end of JSON input");
     }
@@ -200,7 +203,7 @@ final class ProblemDetailJsonParser {
     }
   }
 
-  private Object parseLiteral(String literal, Object value) {
+  private @Nullable Object parseLiteral(String literal, @Nullable Object value) {
     if (!input.startsWith(literal, pos)) {
       throw error("Invalid JSON literal");
     }

@@ -14,6 +14,7 @@ import io.helidon.webserver.http.Filter;
 import io.helidon.webserver.http.FilterChain;
 import io.helidon.webserver.http.RoutingRequest;
 import io.helidon.webserver.http.RoutingResponse;
+import org.jspecify.annotations.Nullable;
 
 /** Package-private Helidon HTTP filter enforcing {@link Cors} rules with zero hot-path bloat. */
 final class CorsFilter implements Filter {
@@ -32,9 +33,9 @@ final class CorsFilter implements Filter {
   private final boolean allowAllHeaders;
   private final Set<String> allowedHeadersLower;
   private final String allowedHeadersHeader;
-  private final String exposedHeadersHeader;
+  private final @Nullable String exposedHeadersHeader;
   private final boolean allowCredentials;
-  private final String maxAgeHeader;
+  private final @Nullable String maxAgeHeader;
 
   CorsFilter(Cors cors) {
     this.allowAllOrigins = cors.allowedOrigins().contains("*");

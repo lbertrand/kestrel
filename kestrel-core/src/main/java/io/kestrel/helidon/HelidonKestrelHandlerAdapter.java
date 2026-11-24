@@ -165,6 +165,8 @@ class HelidonKestrelHandlerAdapter {
   }
 
   private static <T> void sendWithWriter(Response<T> response, KestrelResponse res) {
-    res.send(response.body(), response.writer());
+    res.send(
+        java.util.Objects.requireNonNull(response.body()),
+        java.util.Objects.requireNonNull(response.writer()));
   }
 }

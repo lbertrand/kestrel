@@ -10,6 +10,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class CompositeExceptionMapperTest {
 
   private final KestrelRequest req = mock(KestrelRequest.class);

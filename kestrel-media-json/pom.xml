@@ -11,6 +11,10 @@
     <name>Kestrel :: Media :: JSON</name>
     <description>Zero-reflection JSON codec implementation backed by Avaje JsonB.</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.avaje</groupId>
@@ -50,7 +54,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
-                    <annotationProcessorPaths>
+                    <annotationProcessorPaths combine.children="append">
                         <path>
                             <groupId>io.avaje</groupId>
                             <artifactId>avaje-jsonb-generator</artifactId>

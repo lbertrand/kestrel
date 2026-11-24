@@ -12,6 +12,7 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 
 /** Immutable compile-time wiring plan consumed by {@link CoreAotExtension}. */
+@org.jspecify.annotations.NullUnmarked
 final class BeanWiringPlan {
 
   static final String STARTUP_CONFIG_VAR = "startupConfig";

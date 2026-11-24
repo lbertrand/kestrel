@@ -10,6 +10,7 @@ import io.kestrel.testing.KestrelClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class CorsIntegrationTest {
 
   private Kestrel server;

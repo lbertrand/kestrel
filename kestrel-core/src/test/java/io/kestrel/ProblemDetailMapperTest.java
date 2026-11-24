@@ -18,6 +18,7 @@ import io.kestrel.http.HttpHeaderNames;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class ProblemDetailMapperTest {
 
   private Kestrel server;

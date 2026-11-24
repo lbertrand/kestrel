@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+@org.jspecify.annotations.NullUnmarked
 class KestrelClientTest {
 
   private KestrelClient kestrelClient;

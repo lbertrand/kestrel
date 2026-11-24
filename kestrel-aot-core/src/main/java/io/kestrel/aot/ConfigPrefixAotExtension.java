@@ -36,6 +36,7 @@ import com.palantir.javapoet.TypeSpec;
  * annotated with {@link ConfigPrefix} (or injected via {@link ConfigPrefix} parameters).
  */
 @AutoService(KestrelAotExtension.class)
+@org.jspecify.annotations.NullUnmarked
 public class ConfigPrefixAotExtension implements KestrelAotExtension {
 
   private static final ClassName CONFIG_READER_CLASS = ClassName.get("io.kestrel", "ConfigReader");

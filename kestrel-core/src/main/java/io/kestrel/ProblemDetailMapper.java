@@ -6,6 +6,8 @@ import io.kestrel.exception.EntityNotFoundException;
 import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.exception.MediaMappingException;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Opt-in {@link ExceptionMapper} converting standard Kestrel exceptions into RFC 9457 {@link
  * ProblemDetail} responses ({@code application/problem+json}).
@@ -53,7 +55,7 @@ public final class ProblemDetailMapper implements ExceptionMapper {
     return true;
   }
 
-  private ProblemDetail mapException(Throwable throwable) {
+  private @Nullable ProblemDetail mapException(Throwable throwable) {
     return switch (throwable) {
       case KestrelConstraintException ex -> mapConstraint(ex);
       case EntityNotFoundException ex -> ProblemDetail.notFound(ex.getMessage());

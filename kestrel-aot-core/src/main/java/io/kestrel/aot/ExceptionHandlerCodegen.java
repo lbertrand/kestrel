@@ -34,6 +34,7 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
 /** Shared validation and Java 25 pattern-matching switch codegen for {@link ExceptionHandler}. */
+@org.jspecify.annotations.NullUnmarked
 final class ExceptionHandlerCodegen {
 
   static final String KESTREL_REQUEST = "io.kestrel.KestrelRequest";

@@ -14,6 +14,7 @@ import io.kestrel.media.MediaWriter;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class ResponseTest {
 
   private static final MediaWriter<String> JSON_WRITER =

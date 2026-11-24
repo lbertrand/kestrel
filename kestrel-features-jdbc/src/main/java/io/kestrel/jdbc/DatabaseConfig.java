@@ -9,14 +9,15 @@ import io.kestrel.Config;
 import io.kestrel.exception.ConfigException;
 
 import com.zaxxer.hikari.HikariConfig;
+import org.jspecify.annotations.Nullable;
 
 /** Immutable, library-agnostic configuration for {@link Database} connection pools. */
 public final class DatabaseConfig {
 
   private final String jdbcUrl;
-  private final String username;
-  private final String password;
-  private final String driverClassName;
+  private final @Nullable String username;
+  private final @Nullable String password;
+  private final @Nullable String driverClassName;
   private final String poolName;
   private final int maximumPoolSize;
   private final int minimumIdle;
@@ -25,7 +26,7 @@ public final class DatabaseConfig {
   private final Duration maxLifetime;
   private final Duration leakDetectionThreshold;
   private final Duration validationTimeout;
-  private final String connectionTestQuery;
+  private final @Nullable String connectionTestQuery;
   private final boolean autoCommit;
   private final boolean readOnly;
   private final Map<String, String> dataSourceProperties;
@@ -187,9 +188,9 @@ public final class DatabaseConfig {
   public static final class Builder {
 
     private final String jdbcUrl;
-    private String username;
-    private String password;
-    private String driverClassName;
+    private @Nullable String username;
+    private @Nullable String password;
+    private @Nullable String driverClassName;
     private String poolName = "kestrel-db";
     private int maximumPoolSize = 10;
     private int minimumIdle = -1;
@@ -198,7 +199,7 @@ public final class DatabaseConfig {
     private Duration maxLifetime = Duration.ofMinutes(30);
     private Duration leakDetectionThreshold = Duration.ZERO;
     private Duration validationTimeout = Duration.ofSeconds(3);
-    private String connectionTestQuery;
+    private @Nullable String connectionTestQuery;
     private boolean autoCommit = true;
     private boolean readOnly;
     private final Map<String, String> dataSourceProperties = new LinkedHashMap<>();

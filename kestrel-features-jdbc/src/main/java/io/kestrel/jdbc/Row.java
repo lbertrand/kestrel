@@ -7,6 +7,8 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+
 /** Zero-reflection typed column reader facade over the current JDBC result row. */
 public interface Row {
 
@@ -16,7 +18,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The column string value, or {@code null}.
    */
-  String getString(String column);
+  @Nullable String getString(String column);
 
   /**
    * Reads a primitive {@code int} column value.
@@ -32,7 +34,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link Integer} value, or {@code null} if SQL NULL.
    */
-  Integer getNullableInt(String column);
+  @Nullable Integer getNullableInt(String column);
 
   /**
    * Reads a primitive {@code long} column value.
@@ -48,7 +50,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link Long} value, or {@code null} if SQL NULL.
    */
-  Long getNullableLong(String column);
+  @Nullable Long getNullableLong(String column);
 
   /**
    * Reads a primitive {@code double} column value.
@@ -64,7 +66,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link Double} value, or {@code null} if SQL NULL.
    */
-  Double getNullableDouble(String column);
+  @Nullable Double getNullableDouble(String column);
 
   /**
    * Reads a primitive {@code float} column value.
@@ -80,7 +82,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link Float} value, or {@code null} if SQL NULL.
    */
-  Float getNullableFloat(String column);
+  @Nullable Float getNullableFloat(String column);
 
   /**
    * Reads a primitive {@code short} column value.
@@ -96,7 +98,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link Short} value, or {@code null} if SQL NULL.
    */
-  Short getNullableShort(String column);
+  @Nullable Short getNullableShort(String column);
 
   /**
    * Reads a primitive {@code boolean} column value.
@@ -112,7 +114,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link Boolean} value, or {@code null} if SQL NULL.
    */
-  Boolean getNullableBoolean(String column);
+  @Nullable Boolean getNullableBoolean(String column);
 
   /**
    * Reads a {@link BigDecimal} column value.
@@ -120,7 +122,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link BigDecimal} value, or {@code null}.
    */
-  BigDecimal getBigDecimal(String column);
+  @Nullable BigDecimal getBigDecimal(String column);
 
   /**
    * Reads an {@link Instant} column value.
@@ -128,7 +130,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link Instant} value, or {@code null}.
    */
-  Instant getInstant(String column);
+  @Nullable Instant getInstant(String column);
 
   /**
    * Reads a {@link LocalDate} column value.
@@ -136,7 +138,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link LocalDate} value, or {@code null}.
    */
-  LocalDate getLocalDate(String column);
+  @Nullable LocalDate getLocalDate(String column);
 
   /**
    * Reads a {@link LocalDateTime} column value.
@@ -144,7 +146,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link LocalDateTime} value, or {@code null}.
    */
-  LocalDateTime getLocalDateTime(String column);
+  @Nullable LocalDateTime getLocalDateTime(String column);
 
   /**
    * Reads a {@link UUID} column value.
@@ -152,7 +154,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@link UUID} value, or {@code null}.
    */
-  UUID getUuid(String column);
+  @Nullable UUID getUuid(String column);
 
   /**
    * Reads a binary {@code byte[]} column value.
@@ -160,7 +162,7 @@ public interface Row {
    * @param column Column name or label.
    * @return The {@code byte[]} value, or {@code null}.
    */
-  byte[] getBytes(String column);
+  byte @Nullable [] getBytes(String column);
 
   /**
    * Checks whether the given column value is SQL NULL.

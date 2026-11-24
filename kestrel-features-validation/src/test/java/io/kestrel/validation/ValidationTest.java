@@ -11,6 +11,7 @@ import io.kestrel.exception.KestrelConstraintException;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class ValidationTest {
 
   private static final Pattern SKU_PATTERN = Pattern.compile("[A-Z]{3}-\\d+");

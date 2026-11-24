@@ -7,13 +7,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Immutable request trace context bound per-request via Java 25 {@link ScopedValue}.
  *
  * <p>Propagates W3C {@code traceparent} / {@code X-Trace-Id} identifiers cleanly across virtual
  * threads without {@link ThreadLocal} leakage.
  */
-public record TraceContext(String traceId, String spanId, String parentSpanId) {
+public record TraceContext(String traceId, String spanId, @Nullable String parentSpanId) {
 
   /** Fallback trace identifier returned when no {@link TraceContext} is bound. */
   public static final String NONE = "none";

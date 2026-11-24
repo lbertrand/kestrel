@@ -2,10 +2,12 @@ package io.kestrel.jdbc;
 
 import java.sql.SQLException;
 
+import org.jspecify.annotations.Nullable;
+
 /** Unchecked exception thrown when a JDBC database or mapping operation fails. */
 public class DatabaseException extends RuntimeException {
 
-  private final String sqlState;
+  private final @Nullable String sqlState;
   private final int errorCode;
 
   /**
@@ -41,7 +43,7 @@ public class DatabaseException extends RuntimeException {
    *
    * @return The SQLState string, or {@code null}.
    */
-  public String sqlState() {
+  public @Nullable String sqlState() {
     return sqlState;
   }
 

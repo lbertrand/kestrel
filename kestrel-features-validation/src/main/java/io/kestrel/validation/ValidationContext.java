@@ -10,23 +10,25 @@ import java.util.regex.Pattern;
 import io.kestrel.exception.ConstraintViolation;
 import io.kestrel.exception.KestrelConstraintException;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Fluent programmatic validation accumulator that allocates a backing list lazily only when a
  * constraint fails.
  */
 public final class ValidationContext {
 
-  private List<ConstraintViolation> violations;
+  private @Nullable List<ConstraintViolation> violations;
 
   ValidationContext() {}
 
   /** Records a non-null constraint check. */
-  public ValidationContext notNull(String field, Object value) {
+  public ValidationContext notNull(String field, @Nullable Object value) {
     return notNull(field, value, "must not be null");
   }
 
   /** Records a non-null constraint check with a custom message. */
-  public ValidationContext notNull(String field, Object value, String message) {
+  public ValidationContext notNull(String field, @Nullable Object value, String message) {
     if (value == null) {
       add(field, message, "NotNull");
     }
@@ -34,12 +36,12 @@ public final class ValidationContext {
   }
 
   /** Records a non-blank string constraint check. */
-  public ValidationContext notBlank(String field, String value) {
+  public ValidationContext notBlank(String field, @Nullable String value) {
     return notBlank(field, value, "must not be blank");
   }
 
   /** Records a non-blank string constraint check with a custom message. */
-  public ValidationContext notBlank(String field, String value, String message) {
+  public ValidationContext notBlank(String field, @Nullable String value, String message) {
     if (value == null || value.isBlank()) {
       add(field, message, "NotBlank");
     }
@@ -47,7 +49,7 @@ public final class ValidationContext {
   }
 
   /** Records a non-empty string constraint check. */
-  public ValidationContext notEmpty(String field, String value) {
+  public ValidationContext notEmpty(String field, @Nullable String value) {
     if (value == null || value.isEmpty()) {
       add(field, "must not be empty", "NotEmpty");
     }
@@ -55,7 +57,7 @@ public final class ValidationContext {
   }
 
   /** Records a non-empty collection constraint check. */
-  public ValidationContext notEmpty(String field, Collection<?> value) {
+  public ValidationContext notEmpty(String field, @Nullable Collection<?> value) {
     if (value == null || value.isEmpty()) {
       add(field, "must not be empty", "NotEmpty");
     }
@@ -63,7 +65,7 @@ public final class ValidationContext {
   }
 
   /** Records a non-empty map constraint check. */
-  public ValidationContext notEmpty(String field, Map<?, ?> value) {
+  public ValidationContext notEmpty(String field, @Nullable Map<?, ?> value) {
     if (value == null || value.isEmpty()) {
       add(field, "must not be empty", "NotEmpty");
     }
@@ -71,7 +73,7 @@ public final class ValidationContext {
   }
 
   /** Records a string length bounds check ({@code min}..{@code max}, ignoring {@code null}). */
-  public ValidationContext size(String field, String value, int min, int max) {
+  public ValidationContext size(String field, @Nullable String value, int min, int max) {
     if (value != null && (value.length() < min || value.length() > max)) {
       add(field, "size must be between " + min + " and " + max, "Size");
     }
@@ -79,7 +81,7 @@ public final class ValidationContext {
   }
 
   /** Records a collection size bounds check ({@code min}..{@code max}, ignoring {@code null}). */
-  public ValidationContext size(String field, Collection<?> value, int min, int max) {
+  public ValidationContext size(String field, @Nullable Collection<?> value, int min, int max) {
     if (value != null && (value.size() < min || value.size() > max)) {
       add(field, "size must be between " + min + " and " + max, "Size");
     }
@@ -87,7 +89,7 @@ public final class ValidationContext {
   }
 
   /** Records a map size bounds check ({@code min}..{@code max}, ignoring {@code null}). */
-  public ValidationContext size(String field, Map<?, ?> value, int min, int max) {
+  public ValidationContext size(String field, @Nullable Map<?, ?> value, int min, int max) {
     if (value != null && (value.size() < min || value.size() > max)) {
       add(field, "size must be between " + min + " and " + max, "Size");
     }
@@ -159,7 +161,8 @@ public final class ValidationContext {
   }
 
   /** Records a regex match check (ignoring {@code null}). */
-  public ValidationContext pattern(String field, String value, Pattern pattern, String message) {
+  public ValidationContext pattern(
+      String field, @Nullable String value, Pattern pattern, String message) {
     Objects.requireNonNull(pattern, "pattern must not be null");
     if (value != null && !pattern.matcher(value).matches()) {
       add(field, message, "Pattern");
@@ -168,12 +171,12 @@ public final class ValidationContext {
   }
 
   /** Records an email format check (ignoring {@code null}). */
-  public ValidationContext email(String field, String value) {
+  public ValidationContext email(String field, @Nullable String value) {
     return email(field, value, "must be a well-formed email address");
   }
 
   /** Records an email format check with a custom message (ignoring {@code null}). */
-  public ValidationContext email(String field, String value, String message) {
+  public ValidationContext email(String field, @Nullable String value, String message) {
     if (value != null && !Validation.isValidEmail(value)) {
       add(field, message, "Email");
     }
@@ -184,7 +187,7 @@ public final class ValidationContext {
    * Validates a nested object with {@code validator} when non-null, prefixing each reported field
    * with {@code prefix + "."}.
    */
-  public <T> ValidationContext nested(String prefix, T value, Validator<T> validator) {
+  public <T> ValidationContext nested(String prefix, @Nullable T value, Validator<T> validator) {
     Objects.requireNonNull(validator, "validator must not be null");
     if (value == null) {
       return this;
@@ -196,7 +199,7 @@ public final class ValidationContext {
   }
 
   /** Adds a constraint violation directly. */
-  public ValidationContext add(String field, String message, String rule) {
+  public ValidationContext add(String field, String message, @Nullable String rule) {
     if (violations == null) {
       violations = new ArrayList<>();
     }

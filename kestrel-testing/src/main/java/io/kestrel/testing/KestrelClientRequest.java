@@ -17,6 +17,8 @@ import java.util.stream.Collectors;
 
 import io.kestrel.media.MediaWriter;
 
+import org.jspecify.annotations.Nullable;
+
 /** Represents a client request that is ready to be sent. */
 public class KestrelClientRequest {
 
@@ -26,7 +28,7 @@ public class KestrelClientRequest {
   private final Map<String, List<String>> queryParams = new LinkedHashMap<>();
   private final Map<String, String> headers = new LinkedHashMap<>();
   private HttpRequest.BodyPublisher bodyPublisher = HttpRequest.BodyPublishers.noBody();
-  private String contentType;
+  private @Nullable String contentType;
 
   public KestrelClientRequest(HttpClient httpClient, String method, URI uri) {
     this.httpClient = httpClient;

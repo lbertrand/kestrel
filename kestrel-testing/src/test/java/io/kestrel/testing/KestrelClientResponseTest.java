@@ -26,6 +26,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
+@org.jspecify.annotations.NullUnmarked
 class KestrelClientResponseTest {
 
   private static final MediaReader<TestPojo> POJO_READER =

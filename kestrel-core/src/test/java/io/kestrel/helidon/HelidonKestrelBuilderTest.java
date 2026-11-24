@@ -19,6 +19,7 @@ import io.kestrel.Router;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class HelidonKestrelBuilderTest {
 
   @Test

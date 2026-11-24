@@ -37,6 +37,7 @@ import com.palantir.javapoet.TypeName;
  * Resolves compile-time bean dependencies, checks for missing/ambiguous/cyclic graphs, and builds a
  * deterministic topological instantiation plan for {@link CoreAotExtension}.
  */
+@org.jspecify.annotations.NullUnmarked
 final class BeanGraphPlanner {
 
   private static final String LIFECYCLE_COMPONENT = "io.kestrel.LifecycleComponent";

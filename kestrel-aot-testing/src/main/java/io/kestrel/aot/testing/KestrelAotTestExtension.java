@@ -11,6 +11,7 @@ import java.util.Set;
 import io.kestrel.Kestrel;
 import io.kestrel.testing.KestrelClient;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
@@ -75,7 +76,7 @@ public class KestrelAotTestExtension
   }
 
   @Override
-  public Object resolveParameter(
+  public @Nullable Object resolveParameter(
       ParameterContext parameterContext, ExtensionContext extensionContext) {
     return extensionContext.getStore(NAMESPACE).get(CLIENT_KEY, KestrelClient.class);
   }
@@ -118,8 +119,8 @@ public class KestrelAotTestExtension
     return Set.of(annotation.get().controllers());
   }
 
-  private static Map<Class<?>, Object> collectOverrides(Class<?> testClass, Object testInstance)
-      throws IllegalAccessException {
+  private static Map<Class<?>, Object> collectOverrides(
+      Class<?> testClass, @Nullable Object testInstance) throws IllegalAccessException {
     Map<Class<?>, Object> overrides = new LinkedHashMap<>();
     for (Field field : testClass.getDeclaredFields()) {
       if (!field.isAnnotationPresent(MockBean.class)) {

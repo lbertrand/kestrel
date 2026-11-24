@@ -10,6 +10,7 @@ import io.kestrel.HttpMethod;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class CorsTest {
 
   @Test

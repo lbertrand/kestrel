@@ -21,11 +21,12 @@ import io.kestrel.ServerFeature;
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.WebServerConfig;
 import io.helidon.webserver.http.HttpRouting;
+import org.jspecify.annotations.Nullable;
 
 /** Helidon-specific implementation of the Kestrel server. */
 public final class HelidonKestrel implements Kestrel {
 
-  private WebServer server;
+  private @Nullable WebServer server;
   private final List<LifecycleComponent> components;
   private final Config config;
   private final List<RouteProvider> routeProviders;

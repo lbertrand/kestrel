@@ -151,7 +151,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
     inTransaction(
         tx -> {
           work.accept(tx);
-          return null;
+          return Boolean.TRUE;
         });
   }
 

@@ -21,6 +21,7 @@ import io.kestrel.observability.HealthStatus;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class DatabaseIntegrationTest {
 
   enum Status {

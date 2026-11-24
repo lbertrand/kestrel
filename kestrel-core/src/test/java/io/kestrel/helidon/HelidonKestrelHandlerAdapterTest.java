@@ -38,6 +38,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
+@org.jspecify.annotations.NullUnmarked
 class HelidonKestrelHandlerAdapterTest {
 
   @Mock private Config config;

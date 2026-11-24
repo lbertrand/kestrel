@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class HelidonKestrelReturnHandlerTest {
 
   private static final MediaWriter<Item> ITEM_WRITER =

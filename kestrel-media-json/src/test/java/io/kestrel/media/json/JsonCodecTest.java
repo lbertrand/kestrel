@@ -17,6 +17,7 @@ import io.kestrel.MimeTypes;
 import io.kestrel.exception.MediaMappingException;
 
 import io.avaje.jsonb.Json;
+import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 
 public class JsonCodecTest {
@@ -110,6 +111,7 @@ public class JsonCodecTest {
   }
 
   @Test
+  @NullUnmarked
   void shouldHandleNullValues() {
     JsonCodec<Person> codec = JsonCodec.of(Person.class);
 
@@ -122,6 +124,7 @@ public class JsonCodecTest {
   }
 
   @Test
+  @NullUnmarked
   void shouldRejectNullArguments() {
     JsonCodec<Person> codec = JsonCodec.of(Person.class);
 

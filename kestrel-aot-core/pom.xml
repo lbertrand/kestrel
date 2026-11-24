@@ -11,6 +11,10 @@
     <name>Kestrel :: AOT :: Core</name>
     <description>The main annotation processor for Kestrel's Ahead-Of-Time compilation feature.</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.palantir.javapoet</groupId>
@@ -66,7 +70,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
-                    <annotationProcessorPaths>
+                    <annotationProcessorPaths combine.children="append">
                         <path>
                             <groupId>com.google.auto.service</groupId>
                             <artifactId>auto-service</artifactId>

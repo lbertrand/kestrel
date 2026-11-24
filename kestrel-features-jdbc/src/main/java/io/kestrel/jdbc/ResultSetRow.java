@@ -10,6 +10,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+
 final class ResultSetRow implements Row {
 
   private final ResultSet resultSet;
@@ -19,7 +21,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public String getString(String column) {
+  public @Nullable String getString(String column) {
     try {
       return resultSet.getString(column);
     } catch (SQLException e) {
@@ -37,7 +39,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public Integer getNullableInt(String column) {
+  public @Nullable Integer getNullableInt(String column) {
     try {
       int value = resultSet.getInt(column);
       return resultSet.wasNull() ? null : value;
@@ -56,7 +58,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public Long getNullableLong(String column) {
+  public @Nullable Long getNullableLong(String column) {
     try {
       long value = resultSet.getLong(column);
       return resultSet.wasNull() ? null : value;
@@ -75,7 +77,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public Double getNullableDouble(String column) {
+  public @Nullable Double getNullableDouble(String column) {
     try {
       double value = resultSet.getDouble(column);
       return resultSet.wasNull() ? null : value;
@@ -94,7 +96,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public Float getNullableFloat(String column) {
+  public @Nullable Float getNullableFloat(String column) {
     try {
       float value = resultSet.getFloat(column);
       return resultSet.wasNull() ? null : value;
@@ -113,7 +115,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public Short getNullableShort(String column) {
+  public @Nullable Short getNullableShort(String column) {
     try {
       short value = resultSet.getShort(column);
       return resultSet.wasNull() ? null : value;
@@ -132,7 +134,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public Boolean getNullableBoolean(String column) {
+  public @Nullable Boolean getNullableBoolean(String column) {
     try {
       boolean value = resultSet.getBoolean(column);
       return resultSet.wasNull() ? null : value;
@@ -142,7 +144,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public BigDecimal getBigDecimal(String column) {
+  public @Nullable BigDecimal getBigDecimal(String column) {
     try {
       return resultSet.getBigDecimal(column);
     } catch (SQLException e) {
@@ -151,7 +153,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public Instant getInstant(String column) {
+  public @Nullable Instant getInstant(String column) {
     try {
       Timestamp timestamp = resultSet.getTimestamp(column);
       return timestamp != null ? timestamp.toInstant() : null;
@@ -161,7 +163,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public LocalDate getLocalDate(String column) {
+  public @Nullable LocalDate getLocalDate(String column) {
     try {
       Date date = resultSet.getDate(column);
       return date != null ? date.toLocalDate() : null;
@@ -171,7 +173,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public LocalDateTime getLocalDateTime(String column) {
+  public @Nullable LocalDateTime getLocalDateTime(String column) {
     try {
       Timestamp timestamp = resultSet.getTimestamp(column);
       return timestamp != null ? timestamp.toLocalDateTime() : null;
@@ -181,7 +183,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public UUID getUuid(String column) {
+  public @Nullable UUID getUuid(String column) {
     try {
       Object raw = resultSet.getObject(column);
       if (raw == null) {
@@ -201,7 +203,7 @@ final class ResultSetRow implements Row {
   }
 
   @Override
-  public byte[] getBytes(String column) {
+  public byte @Nullable [] getBytes(String column) {
     try {
       return resultSet.getBytes(column);
     } catch (SQLException e) {

@@ -17,6 +17,7 @@ import io.kestrel.KestrelApplication;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+@org.jspecify.annotations.NullUnmarked
 class AotAppProviderTest {
 
   private static final Kestrel STUB_KESTREL =

@@ -27,6 +27,7 @@ import io.kestrel.exception.ConfigException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+@org.jspecify.annotations.NullUnmarked
 class DynamicConfigTest {
 
   private record AppSettings(String name, int maxConnections, Duration timeout, List<String> tags) {

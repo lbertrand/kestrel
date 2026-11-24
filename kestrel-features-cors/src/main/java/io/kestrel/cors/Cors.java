@@ -13,6 +13,7 @@ import io.kestrel.helidon.HelidonServerFeature;
 import io.helidon.common.Weighted;
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.spi.ServerFeature;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Configures Cross-Origin Resource Sharing (CORS) for Kestrel applications.
@@ -30,7 +31,7 @@ public final class Cors implements HelidonServerFeature {
   private final List<String> allowedHeaders;
   private final List<String> exposedHeaders;
   private final boolean allowCredentials;
-  private final Duration maxAge;
+  private final @Nullable Duration maxAge;
 
   private Cors(
       List<String> allowedOrigins,
@@ -38,7 +39,7 @@ public final class Cors implements HelidonServerFeature {
       List<String> allowedHeaders,
       List<String> exposedHeaders,
       boolean allowCredentials,
-      Duration maxAge) {
+      @Nullable Duration maxAge) {
     this.allowedOrigins = List.copyOf(allowedOrigins);
     this.allowedMethods = List.copyOf(allowedMethods);
     this.allowedHeaders = List.copyOf(allowedHeaders);

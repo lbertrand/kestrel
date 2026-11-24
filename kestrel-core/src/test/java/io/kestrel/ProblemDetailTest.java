@@ -13,6 +13,7 @@ import io.kestrel.exception.KestrelConstraintException;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class ProblemDetailTest {
 
   @Test

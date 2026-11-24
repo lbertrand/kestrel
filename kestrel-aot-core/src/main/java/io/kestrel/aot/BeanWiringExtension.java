@@ -29,6 +29,7 @@ import com.google.auto.service.AutoService;
  * compile-time flat wiring in {@code *_AotApplication}.
  */
 @AutoService(KestrelAotExtension.class)
+@org.jspecify.annotations.NullUnmarked
 public class BeanWiringExtension implements KestrelAotExtension {
 
   private ProcessingEnvironment processingEnv;

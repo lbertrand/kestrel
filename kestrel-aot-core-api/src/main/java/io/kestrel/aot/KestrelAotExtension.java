@@ -10,6 +10,7 @@ import javax.lang.model.element.TypeElement;
 import io.kestrel.aot.api.BeanWiringContext;
 
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Service Provider Interface (SPI) for Kestrel AOT extensions. *
@@ -94,7 +95,7 @@ public interface KestrelAotExtension {
    * Returns an optional expression producing the startup {@code io.kestrel.Config} instance (for
    * example {@code DynamicConfig.builder()...build()}), or {@code null} if not overridden.
    */
-  default CodeBlock configExpression() {
+  default @Nullable CodeBlock configExpression() {
     return null;
   }
 }

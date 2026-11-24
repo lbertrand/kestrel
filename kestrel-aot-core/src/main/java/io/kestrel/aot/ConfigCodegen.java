@@ -28,6 +28,7 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeName;
 
+@org.jspecify.annotations.NullUnmarked
 final class ConfigCodegen {
 
   static final ClassName CONFIG_CLASS = ClassName.get("io.kestrel", "Config");
