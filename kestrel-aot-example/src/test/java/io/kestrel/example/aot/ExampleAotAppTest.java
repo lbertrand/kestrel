@@ -445,7 +445,10 @@ class ExampleAotAppTest {
   void observabilityEndpointsAndTraceContextWork(KestrelClient client) {
     String healthBody =
         client.get("/observe/health/ready").exchange().expectStatus(200).expectBody().get();
-    assertThat(healthBody).contains("\"status\":\"UP\"").contains("\"catalog\"");
+    assertThat(healthBody)
+        .contains("\"status\":\"UP\"")
+        .contains("\"catalog\"")
+        .contains("\"database\"");
 
     client.get("/observe/metrics").exchange().expectStatus(200).expectBody().contains("# TYPE");
 
@@ -460,5 +463,40 @@ class ExampleAotAppTest {
     String generated =
         client.get("/products/trace").exchange().expectStatus(200).expectBody().get();
     assertThat(generated).matches("[0-9a-f]{32}");
+  }
+
+  @Test
+  void jdbcNotesCrudWorks(KestrelClient client) {
+    JsonCodec<Note> noteCodec = JsonCodec.of(Note.class);
+    JsonCodec<List<Note>> noteListCodec = JsonCodec.listOf(Note.class);
+
+    Note created =
+        client
+            .post("/notes")
+            .body("{\"title\":\"AOT Note\",\"body\":\"Stored via RowMapper\"}")
+            .exchange()
+            .expectStatus(201)
+            .expectBody(noteCodec)
+            .get();
+    assertThat(created.title()).isEqualTo("AOT Note");
+    assertThat(created.body()).isEqualTo("Stored via RowMapper");
+
+    client
+        .get("/notes/" + created.id())
+        .exchange()
+        .expectStatus(200)
+        .expectBody(noteCodec)
+        .satisfies(n -> assertThat(n.body()).isEqualTo("Stored via RowMapper"));
+
+    client
+        .get("/notes")
+        .exchange()
+        .expectStatus(200)
+        .expectBodyList(noteListCodec)
+        .satisfies(
+            list -> assertThat(list).anySatisfy(n -> assertThat(n.id()).isEqualTo(created.id())));
+
+    client.delete("/notes/" + created.id()).exchange().expectStatus(204);
+    client.get("/notes/" + created.id()).exchange().expectStatus(404);
   }
 }

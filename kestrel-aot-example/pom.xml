@@ -17,6 +17,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-core-api</artifactId>
         </dependency>
@@ -27,6 +31,10 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-cors-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-jdbc-api</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
@@ -58,6 +66,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-observability</artifactId>
         </dependency>
         <dependency>
@@ -80,6 +92,11 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-cors</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-jdbc</artifactId>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -177,6 +194,11 @@
                         <path>
                             <groupId>io.kestrel</groupId>
                             <artifactId>kestrel-aot-features-cors</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.kestrel</groupId>
+                            <artifactId>kestrel-aot-features-jdbc</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>

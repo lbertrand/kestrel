@@ -40,10 +40,13 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-features-observability`: Library-agnostic `Observability` feature (`HealthCheck`, `HealthResult`, `HealthStatus`, `HealthCheckType`, `NamedHealthCheck`) wrapping Helidon `ObserveFeature` (`/observe/health*`, `/observe/metrics`, tracing).
     *   `kestrel-features-config`: Library-agnostic dynamic configuration provider (`DynamicConfig` / `DynamicConfigBuilder`) backed internally by Helidon Config `4.5.7` + YAML with file watching, polling, and Kubernetes directory support.
     *   `kestrel-features-cors`: Immutable, library-agnostic programmatic CORS feature (`Cors`).
+    *   `kestrel-features-jdbc`: Zero-reflection virtual-thread JDBC facade (`Database`, `DatabaseConfig`, `DatabaseStats`, `DatabaseException`, `Row`, `RowMapper<T>`, `QueryOperations`, `Transaction`, `DatabaseHealthCheck`) wrapping HikariCP (JEP 491).
     *   `kestrel-aot-features-config-api`: Repeatable `@ConfigSource` metadata annotation (`@io.kestrel.aot.config.ConfigSource`).
     *   `kestrel-aot-features-config`: Compile-time `@ConfigSource` validation and direct `DynamicConfig.builder()` wiring (`ConfigAotExtension`, eliminating runtime `ServiceLoader` lookups).
     *   `kestrel-aot-features-cors-api`: `@Cors` metadata annotation (`@io.kestrel.aot.cors.Cors`).
     *   `kestrel-aot-features-cors`: Compile-time `@Cors` validation and direct `Cors` feature wiring (`CorsAotExtension`).
+    *   `kestrel-aot-features-jdbc-api`: `@RowMapped` and `@Column` metadata annotations (`@io.kestrel.aot.jdbc`).
+    *   `kestrel-aot-features-jdbc`: Compile-time `<Record>_RowMapper` generator (`RowMapperAotExtension`, `RowMapperClassGenerator`).
     *   `kestrel-aot-features-observability-api`: `@Observe` and `@HealthCheck` metadata annotations (`io.kestrel.aot.observability`).
     *   `kestrel-aot-features-observability`: Compile-time `@Observe` / `@HealthCheck` validation and direct `Observability` feature wiring (`ObservabilityAotExtension`).
     *   `kestrel-aot-features-static-files-api`: Repeatable `@StaticFiles` metadata annotation (`@io.kestrel.aot.staticfiles.StaticFiles`).
@@ -61,7 +64,7 @@ All Tier 1 core enhancements (Phases 1–7, 12, 14–18) are complete.
 All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, and slice testing) are complete.
 
 ### Tier 3: Cloud-Native & Ecosystem (Active)
-1.  **Phase 9 — Zero-Reflection Virtual-Thread JDBC**: Triple-module `Database` (`kestrel-features-jdbc`, `kestrel-aot-features-jdbc-api`, `kestrel-aot-features-jdbc`) wrapping HikariCP (JEP 491) with compile-time `RowMapper<T>` codegen (`docs/features/09_ZERO_REFLECTION_JDBC.md`).
+1.  **Phase 9 — Zero-Reflection Virtual-Thread JDBC [DONE]**: Triple-module `Database` (`kestrel-features-jdbc`, `kestrel-aot-features-jdbc-api`, `kestrel-aot-features-jdbc`) wrapping HikariCP (JEP 491) with compile-time `RowMapper<T>` codegen (`docs/features/09_ZERO_REFLECTION_JDBC.md`).
 2.  **Phase 19 — Java 25 Project Leyden AOT Cache & Compact Object Headers [DONE]**: Tier-1 fast-startup, warmup, and memory-footprint target (`-XX:AOTCacheOutput` / `-XX:AOTCache`, `-XX:+UseCompactObjectHeaders`), keeping full C2 JIT peak performance and JFR diagnostics (`docs/features/19_PROJECT_LEYDEN_AND_COMPACT_HEADERS.md`).
 3.  **Phase 20 — GraalVM Native Image Hardening (Optional Tier 2)**: With Avaje behind `MediaCodec<T>`, DTO `reflect-config.json` is largely unnecessary; focus scopes to Helidon Níma internals for scale-to-zero workloads (`docs/features/20_GRAALVM_NATIVE_IMAGE.md`).
 
@@ -103,7 +106,7 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 8: AOT DI & Lifecycle Automation** [DONE] 👉 See [`08_AOT_DI_AND_LIFECYCLE.md`](./docs/features/08_AOT_DI_AND_LIFECYCLE.md)  
   *Goal: Compile-time flat constructor wiring (`@Singleton`, `@Factory`, `@Bean`, `@Inject`), automated `LifecycleComponent`/`AutoCloseable` registration, and `@KestrelAotTest(controllers = ...)` + `@MockBean` slice testing.*
 
-- **Phase 9: Zero-Reflection Virtual-Thread JDBC** 👉 See [`09_ZERO_REFLECTION_JDBC.md`](./docs/features/09_ZERO_REFLECTION_JDBC.md)  
+- **Phase 9: Zero-Reflection Virtual-Thread JDBC** [DONE] 👉 See [`09_ZERO_REFLECTION_JDBC.md`](./docs/features/09_ZERO_REFLECTION_JDBC.md)  
   *Goal: HikariCP-backed `Database` facade (JEP 491) + compile-time zero-reflection `RowMapper<T>` codegen.*
 
 - **Phase 10: Performance Audit & Virtual Thread Insights** 👉 See [`10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md`](./docs/features/10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md)  

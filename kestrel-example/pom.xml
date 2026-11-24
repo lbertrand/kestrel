@@ -17,6 +17,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-media-json-api</artifactId>
         </dependency>
@@ -27,6 +31,10 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-cors</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-jdbc</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>

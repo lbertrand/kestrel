@@ -21,6 +21,8 @@ import io.kestrel.RouteProvider;
 import io.kestrel.cors.Cors;
 import io.kestrel.exception.EntityNotFoundException;
 import io.kestrel.exception.KestrelConstraintException;
+import io.kestrel.jdbc.Database;
+import io.kestrel.jdbc.DatabaseHealthCheck;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 import io.kestrel.media.json.JsonTypes;
@@ -279,8 +281,10 @@ public class ExampleApp {
   }
 
   public static Kestrel app() {
+    Database notesDb = NoteRoutes.createDatabase();
     return Kestrel.create()
         .port(8080)
+        .addComponent(notesDb)
         .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
         .feature(
             Cors.allowOrigins("https://app.example.com")
@@ -297,7 +301,8 @@ public class ExampleApp {
         .feature(
             Observability.defaults()
                 .readinessCheck(
-                    "catalog", () -> HealthResult.up(Map.of("products", PRODUCTS_DB.size()))))
+                    "catalog", () -> HealthResult.up(Map.of("products", PRODUCTS_DB.size())))
+                .readinessCheck("database", DatabaseHealthCheck.of(notesDb)))
         .exception(
             ProductNotFoundException.class,
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
@@ -315,6 +320,9 @@ public class ExampleApp {
 
               // Group product routes under a "/products" prefix
               r.group("/products", productRoutes());
+
+              // Group JDBC notes routes under a "/notes" prefix
+              r.group("/notes", NoteRoutes.routes(notesDb));
 
               // Grouped API example
               r.group("/grouped-api", groupedRoutes());

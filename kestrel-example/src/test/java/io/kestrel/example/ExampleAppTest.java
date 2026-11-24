@@ -501,7 +501,10 @@ class ExampleAppTest {
   void observabilityEndpointsAndTraceContextWork(KestrelClient client) {
     String healthBody =
         client.get("/observe/health/ready").exchange().expectStatus(200).expectBody().get();
-    assertThat(healthBody).contains("\"status\":\"UP\"").contains("\"catalog\"");
+    assertThat(healthBody)
+        .contains("\"status\":\"UP\"")
+        .contains("\"catalog\"")
+        .contains("\"database\"");
 
     client.get("/observe/metrics").exchange().expectStatus(200).expectBody().contains("# TYPE");
 
@@ -515,5 +518,37 @@ class ExampleAppTest {
 
     String generated = client.get("/trace").exchange().expectStatus(200).expectBody().get();
     assertThat(generated).matches("[0-9a-f]{32}");
+  }
+
+  @Test
+  void jdbcNotesCrudWorks(KestrelClient client) {
+    NoteRoutes.Note created =
+        client
+            .post("/notes")
+            .body("{\"title\":\"Jdbc Note\",\"body\":\"Stored in H2\"}")
+            .exchange()
+            .expectStatus(201)
+            .expectBody(NoteRoutes.NOTE_CODEC)
+            .get();
+    assertThat(created.title()).isEqualTo("Jdbc Note");
+    assertThat(created.body()).isEqualTo("Stored in H2");
+
+    client
+        .get("/notes/" + created.id())
+        .exchange()
+        .expectStatus(200)
+        .expectBody(NoteRoutes.NOTE_CODEC)
+        .satisfies(n -> assertThat(n.title()).isEqualTo("Jdbc Note"));
+
+    client
+        .get("/notes")
+        .exchange()
+        .expectStatus(200)
+        .expectBodyList(NoteRoutes.NOTE_LIST_CODEC)
+        .satisfies(
+            list -> assertThat(list).anySatisfy(n -> assertThat(n.id()).isEqualTo(created.id())));
+
+    client.delete("/notes/" + created.id()).exchange().expectStatus(204);
+    client.get("/notes/" + created.id()).exchange().expectStatus(404);
   }
 }
