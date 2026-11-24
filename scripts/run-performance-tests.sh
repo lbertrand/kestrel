@@ -105,12 +105,30 @@ run_test_iteration() {
 
     kill_process_on_port "${KESTREL_PORT}"
 
-    local jvm_opts="${KESTREL_JVM_OPTS:--Xms256m -Xmx256m}"
+    local base_jvm_opts="${KESTREL_JVM_OPTS:--Xms256m -Xmx256m}"
+    local jvm_opts="${base_jvm_opts}"
+    if [ "${USE_COMPACT_HEADERS}" == "true" ] && [[ "${jvm_opts}" != *"UseCompactObjectHeaders"* ]]; then
+        jvm_opts="${jvm_opts} -XX:+UseCompactObjectHeaders"
+    fi
+    if [ "${USE_LEYDEN}" == "true" ]; then
+        local cache_path="$(dirname "${SCRIPT_DIR}")/${module}/target/${module}-1.0.0-SNAPSHOT.aot"
+        if [ ! -f "${cache_path}" ]; then
+            echo "Leyden AOT cache not found at ${cache_path}; building cache..."
+            "${SCRIPT_DIR}/build-leyden-cache.sh" --mode "${mode}" --port "${KESTREL_PORT}" --jvm-opts "${base_jvm_opts}"
+        fi
+        jvm_opts="${jvm_opts} -XX:AOTCache=${cache_path}"
+    fi
     echo "Starting Kestrel application (${mode}) on port ${KESTREL_PORT} with JFR (${jvm_opts})..."
-    java ${jvm_opts} \
-         -Dkestrel.port="${KESTREL_PORT}" \
-         -XX:StartFlightRecording=filename="${jfr_file}",jdk.VirtualThreadStart#enabled=true,jdk.VirtualThreadEnd#enabled=true,jdk.GCHeapMemoryUsage#enabled=true,jdk.GCHeapSummary#enabled=true,jdk.CPULoad#enabled=true,jdk.GCPhasePause#enabled=true,jdk.GarbageCollection#enabled=true,jdk.ThreadCPULoad#enabled=true \
-         -jar "${jar_path}" > "${output_dir}/kestrel-app-${mode}-stdout.log" 2>&1 &
+    if [ "${USE_LEYDEN:-false}" == "true" ]; then
+        java ${jvm_opts} \
+             -Dkestrel.port="${KESTREL_PORT}" \
+             -jar "${jar_path}" > "${output_dir}/kestrel-app-${mode}-stdout.log" 2>&1 &
+    else
+        java ${jvm_opts} \
+             -Dkestrel.port="${KESTREL_PORT}" \
+             -XX:StartFlightRecording=filename="${jfr_file}",jdk.VirtualThreadStart#enabled=true,jdk.VirtualThreadEnd#enabled=true,jdk.GCHeapMemoryUsage#enabled=true,jdk.GCHeapSummary#enabled=true,jdk.CPULoad#enabled=true,jdk.GCPhasePause#enabled=true,jdk.GarbageCollection#enabled=true,jdk.ThreadCPULoad#enabled=true \
+             -jar "${jar_path}" > "${output_dir}/kestrel-app-${mode}-stdout.log" 2>&1 &
+    fi
     KESTREL_PID=$!
     echo "Kestrel application started with PID: ${KESTREL_PID}"
     # Capture the VM command line to verify the executed main class
@@ -139,6 +157,27 @@ run_test_iteration() {
         sleep 2
     done
     echo "Kestrel application is up and running."
+
+    if [ "${USE_LEYDEN:-false}" == "true" ]; then
+        if command grep -Eqi "Unable to use AOT cache|error has occurred while processing the AOT cache" "${output_dir}/kestrel-app-${mode}-stdout.log"; then
+            echo "ERROR: Project Leyden AOT cache failed to load! See ${output_dir}/kestrel-app-${mode}-stdout.log"
+            tail -n 30 "${output_dir}/kestrel-app-${mode}-stdout.log"
+            cleanup
+            exit 1
+        fi
+        echo "Starting JFR recording dynamically via jcmd (PID: ${KESTREL_PID})..."
+        jcmd "${KESTREL_PID}" JFR.start \
+             name=kestrel-perf \
+             filename="${jfr_file}" \
+             jdk.VirtualThreadStart#enabled=true \
+             jdk.VirtualThreadEnd#enabled=true \
+             jdk.GCHeapMemoryUsage#enabled=true \
+             jdk.GCHeapSummary#enabled=true \
+             jdk.CPULoad#enabled=true \
+             jdk.GCPhasePause#enabled=true \
+             jdk.GarbageCollection#enabled=true \
+             jdk.ThreadCPULoad#enabled=true
+    fi
 
     echo "Running Gatling simulations..."
 
@@ -304,6 +343,9 @@ run_comparison() {
 # --- Main Script ---
 trap cleanup EXIT
 
+USE_COMPACT_HEADERS="false"
+USE_LEYDEN="false"
+
 while [[ $# -gt 0 ]]; do
   case $1 in
     --profile)
@@ -314,6 +356,15 @@ while [[ $# -gt 0 ]]; do
     --mode)
       MODE="$2"
       shift
+      shift
+      ;;
+    --compact-headers)
+      USE_COMPACT_HEADERS="true"
+      shift
+      ;;
+    --leyden)
+      USE_LEYDEN="true"
+      USE_COMPACT_HEADERS="true"
       shift
       ;;
     *)

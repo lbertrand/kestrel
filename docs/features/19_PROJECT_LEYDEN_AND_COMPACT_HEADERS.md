@@ -23,6 +23,67 @@ Kestrel's zero-reflection AOT architecture already eliminates classpath scanning
     *   Heap live set & process RSS (MB) under sustained load
 
 ## Implementation Plan
-1.  **Training & Launch Scripts**: Add `scripts/build-leyden-cache.sh` (or `--leyden` mode in `scripts/run-performance-tests.sh`) automating training-run warmup and `-XX:AOTCache` execution on Java 25.
+1.  **Training & Launch Scripts**: Add [`scripts/build-leyden-cache.sh`](../../scripts/build-leyden-cache.sh), [`scripts/benchmark-leyden.sh`](../../scripts/benchmark-leyden.sh), and `--leyden` / `--compact-headers` modes in [`scripts/run-performance-tests.sh`](../../scripts/run-performance-tests.sh) automating training-run warmup and `-XX:AOTCache` execution on Java 25.
 2.  **Maven Profile / Documentation**: Document recommended production JVM flags (`-XX:AOTCache`, `-XX:+UseCompactObjectHeaders`) and verify fat-JAR compatibility across all Kestrel features (`JsonCodec`, `DynamicConfig`, `Observability`, `Cors`, `StaticFiles`).
 3.  **Verification**: Run before/after startup, warmup, RSS, and Gatling benchmarks on `kestrel-example` and `kestrel-aot-example` and record observed baselines.
+
+## Usage & Production JVM Flags
+
+### 1. Build Fat JARs and Train Leyden AOT Caches
+```bash
+# Train caches for both kestrel-example and kestrel-aot-example (with -XX:+UseCompactObjectHeaders)
+./scripts/build-leyden-cache.sh --mode both --build
+```
+Outputs:
+*   `kestrel-example/target/kestrel-example-1.0.0-SNAPSHOT.aot` (~35.2 MB)
+*   `kestrel-aot-example/target/kestrel-aot-example-1.0.0-SNAPSHOT.aot` (~35.6 MB)
+
+### 2. Recommended Production Launch Flags
+```bash
+java -Xms256m -Xmx256m \
+  -XX:+UseCompactObjectHeaders \
+  -XX:AOTCache=kestrel-aot-example-1.0.0-SNAPSHOT.aot \
+  -jar kestrel-aot-example-1.0.0-SNAPSHOT-jar-with-dependencies.jar
+```
+
+> [!IMPORTANT]
+> **Java 25 Leyden Flag & Module-Graph Parity Rules**:
+> 1. Heap and object-layout flags (`-Xms`, `-Xmx`, `-XX:+UseCompactObjectHeaders`) **must match** between `-XX:AOTCacheOutput=...` training and `-XX:AOTCache=...` runtime.
+> 2. Passing `-XX:StartFlightRecording=...` at JVM startup implicitly adds `--add-modules jdk.jfr` (`jdk.module.addmods`), which invalidates an AOT cache trained without `jdk.jfr`. Attach JFR dynamically via `jcmd <pid> JFR.start` after boot (as `./scripts/run-performance-tests.sh --leyden` does), or pass `--add-modules jdk.jfr` during both training and runtime.
+
+### 3. Benchmark Commands
+```bash
+# Startup TTFR, 200-request warmup burst, and RSS comparison (5 runs per config)
+./scripts/benchmark-leyden.sh --runs 5
+
+# Full Gatling sustained-load comparison with Leyden + Compact Object Headers
+./scripts/run-performance-tests.sh --mode comparison --profile all --leyden
+```
+
+## Observed Benchmark Results (Java 25 Corretto `25.0.5.1+2-LTS`, `-Xms256m -Xmx256m`)
+
+### Startup TTFR, Early-Window Warmup & Process RSS (`benchmark-leyden.sh --runs 5`)
+
+#### Programmatic (`kestrel-example`)
+| Configuration | TTFR `/hello` (med / mean ms) | TTFR JSON `/products/1` (med / mean ms) | 200-Req Burst (med ms) | Burst p99 (med ms) | RSS (med MB) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `baseline` | `602.9` / `626.7` | `610.7` / `634.8` | `94.6` | `0.76` | `190.9` |
+| `compact-headers` | `613.3` / `597.3` | `620.8` / `604.8` | `90.4` | `0.77` | `190.0` |
+| `leyden-compact` | `278.0` / `404.0` (**-53.9%**) | `280.0` / `406.2` (**-54.2%**) | `88.1` | `0.89` | `145.0` (**-24.1%**) |
+
+#### AOT (`kestrel-aot-example`)
+| Configuration | TTFR `/hello` (med / mean ms) | TTFR JSON `/products/1` (med / mean ms) | 200-Req Burst (med ms) | Burst p99 (med ms) | RSS (med MB) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `baseline` | `572.2` / `578.7` | `579.3` / `585.6` | `101.9` | `0.75` | `200.2` |
+| `compact-headers` | `593.5` / `593.0` | `600.5` / `599.9` | `89.4` | `0.74` | `196.6` |
+| `leyden-compact` | `274.8` / `276.8` (**-52.0%**) | `276.9` / `278.9` (**-52.2%**) | `86.1` | `0.91` | `155.8` (**-22.2%**) |
+
+### Sustained Gatling Load Comparison (`--mode comparison --profile all --leyden`)
+| Profile | Metric | Programmatic (`--leyden`) | AOT (`--leyden`) |
+| :--- | :--- | :--- | :--- |
+| `string` | Mean / p95 / p99 (ms) | `1` / `3` / `13` | `1` / `2` / `21` |
+| `string` | Mean RPS / Requests / Errors | `1,500.17` / `135,015` / `0` | `1,499.61` / `135,015` / `50` (`PrematureCloseException`) |
+| `json` | Mean / p95 / p99 (ms) | `4` / `4` / `62` | `3` / `3` / `5` |
+| `json` | Mean RPS / Requests / Errors | `781.38` / `62,510` / `0` | `781.38` / `62,510` / `0` |
+| `staticfile` | Mean / p95 / p99 (ms) | `1` / `2` / `9` | `1` / `2` / `13` |
+| `staticfile` | Mean RPS / Requests / Errors | `1,500.17` / `135,015` / `0` | `1,500.17` / `135,015` / `0` |

@@ -42,3 +42,7 @@ out/
 
 # Performance test reports
 performance-reports/
+
+# Project Leyden AOT caches
+*.aot
+*.aotconf
