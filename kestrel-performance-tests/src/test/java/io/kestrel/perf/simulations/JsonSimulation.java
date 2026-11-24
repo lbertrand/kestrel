@@ -13,13 +13,7 @@ import io.gatling.javaapi.http.HttpProtocolBuilder;
 
 public class JsonSimulation extends Simulation {
 
-  HttpProtocolBuilder httpProtocol =
-      http.baseUrl("http://127.0.0.1:8080")
-          .acceptHeader("application/json")
-          .doNotTrackHeader("1")
-          .acceptLanguageHeader("en-US,en;q=0.5")
-          .acceptEncodingHeader("gzip, deflate")
-          .userAgentHeader("Gatling/KestrelPerformanceTest");
+  HttpProtocolBuilder httpProtocol = KestrelHttpProtocol.forAccept("application/json");
 
   ScenarioBuilder scn =
       scenario("Json Kestrel Scenario").exec(http("request_json").get("/products"));

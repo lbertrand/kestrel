@@ -4,6 +4,24 @@ When running high-concurrency performance tests for Kestrel applications on macO
 
 To alleviate these issues and allow for more robust client-side load generation, you can apply the following operating system-level tunings. Please be aware that modifying system `sysctl` settings should be done with caution, and changes are often temporary for the current session unless made persistent.
 
+## Quick Setup (Current Boot / Shell Session)
+
+```bash
+sudo sysctl -w kern.ipc.somaxconn=1024 net.inet.ip.portrange.first=1024 net.inet.ip.portrange.last=65535 net.inet.tcp.msl=1000
+ulimit -n 65535
+```
+
+## TCP Listen Queue Backlog (`kern.ipc.somaxconn`)
+
+Even though Helidon Níma binds with `backlog = 1024`, macOS clamps the kernel TCP listen queue to `kern.ipc.somaxconn = 128` by default. Under open-model high-RPS bursts (>128 simultaneous `SYN` arrivals), the accept queue overflows and causes `java.net.SocketException: Connection reset by peer (connect failed)` or `PrematureCloseException`.
+
+**Command:**
+```bash
+sudo sysctl -w kern.ipc.somaxconn=1024
+```
+
+*   **Verification:** Check the current value with `sysctl kern.ipc.somaxconn`.
+
 ## Ephemeral Port Range
 
 The operating system has a limited range of ephemeral ports it can use for outgoing connections. Increasing this range provides more ports for the load generator (Gatling) to use.
@@ -20,21 +38,17 @@ sudo sysctl -w net.inet.ip.portrange.first=1024 net.inet.ip.portrange.last=65535
 *   **Verification:** You can check the current range with `sysctl net.inet.ip.portrange.first` and `sysctl net.inet.ip.portrange.last`.
 *   **Persistence:** These changes are typically temporary for the current boot session. For persistent changes, you would need to add these lines to a `sysctl` configuration file (e.g., `/etc/sysctl.conf` or a custom `.conf` file in `/etc/sysctl.d/`, depending on your macOS version and setup).
 
-## TCP `FIN_WAIT_2` Timeout
+## TCP `TIME_WAIT` Maximum Segment Lifetime (`net.inet.tcp.msl`)
 
-When a TCP connection closes, it enters various states, including `FIN_WAIT_2`, and eventually `TIME_WAIT`. Ports remaining in these states for too long can prevent their reuse, leading to exhaustion. Reducing the `FIN_WAIT_2` timeout can help free up ports faster.
-
-**Problem:** Ports are stuck in `FIN_WAIT_2` state, delaying reuse.
-**Solution:** Decrease the `net.inet.tcp.fin_timeout` value.
+When a TCP connection closes, it remains in `TIME_WAIT` for `2 * MSL` (macOS default `net.inet.tcp.msl = 15000`, i.e., 30 seconds). Lowering `net.inet.tcp.msl` helps free ephemeral ports faster when running with `-Dgatling.shareConnections=false`.
 
 **Command:**
 ```bash
-sudo sysctl -w net.inet.tcp.fin_timeout=1000
+sudo sysctl -w net.inet.tcp.msl=1000
 ```
 
-*   **Explanation:** This command reduces the `FIN_WAIT_2` timeout to `1000` milliseconds (1 second). The default is often `60000` ms (60 seconds).
-*   **Verification:** Check the current value with `sysctl net.inet.tcp.fin_timeout`.
-*   **Caution:** Reducing TCP timeouts too aggressively can potentially lead to network instability in certain environments. For load testing, a reduced value is generally acceptable, but understand the trade-offs.
+*   **Verification:** Check the current value with `sysctl net.inet.tcp.msl`.
+*   **Caution:** Reducing TCP timeouts too aggressively can potentially lead to network instability in certain environments. For local load testing, a reduced value is generally acceptable, but understand the trade-offs.
 *   **Persistence:** Similar to `portrange`, this change is temporary unless added to a `sysctl` configuration file.
 
 ## File Descriptor Limits

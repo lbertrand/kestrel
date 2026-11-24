@@ -79,11 +79,15 @@ java -Xms256m -Xmx256m \
 | `leyden-compact` | `274.8` / `276.8` (**-52.0%**) | `276.9` / `278.9` (**-52.2%**) | `86.1` | `0.91` | `155.8` (**-22.2%**) |
 
 ### Sustained Gatling Load Comparison (`--mode comparison --profile all --leyden`)
+With HTTP/1.1 keep-alive connection sharing enabled by default (`KestrelHttpProtocol`, overridable via `-Dgatling.shareConnections=false`) and client G1GC pause tuning (`-Xms1G -Xmx1G -XX:MaxGCPauseMillis=10 -XX:+AlwaysPreTouch` in `kestrel-performance-tests/pom.xml`):
+
 | Profile | Metric | Programmatic (`--leyden`) | AOT (`--leyden`) |
 | :--- | :--- | :--- | :--- |
-| `string` | Mean / p95 / p99 (ms) | `1` / `3` / `13` | `1` / `2` / `21` |
-| `string` | Mean RPS / Requests / Errors | `1,500.17` / `135,015` / `0` | `1,499.61` / `135,015` / `50` (`PrematureCloseException`) |
-| `json` | Mean / p95 / p99 (ms) | `4` / `4` / `62` | `3` / `3` / `5` |
+| `string` | Mean / p95 / p99 (ms) | `1` / `2` / `5` | `1` / `2` / `5` |
+| `string` | Mean RPS / Requests / Errors | `1,500.17` / `135,015` / `0` | `1,498.93` / `135,015` / `111` (client `connect failed` during macOS `somaxconn=128` burst) |
+| `json` | Mean / p95 / p99 (ms) | `3` / `3` / `5` | `3` / `3` / `5` |
 | `json` | Mean RPS / Requests / Errors | `781.38` / `62,510` / `0` | `781.38` / `62,510` / `0` |
-| `staticfile` | Mean / p95 / p99 (ms) | `1` / `2` / `9` | `1` / `2` / `13` |
-| `staticfile` | Mean RPS / Requests / Errors | `1,500.17` / `135,015` / `0` | `1,500.17` / `135,015` / `0` |
+| `staticfile` | Mean / p95 / p99 (ms) | `1` / `1` / `5` | `1` / `1` / `4` |
+| `staticfile` | Mean RPS / Requests / Errors | `1,500.17` / `135,015` / `0` | `1,499.72` / `135,015` / `40` (client `connect failed` during macOS `somaxconn=128` burst) |
+
+*Note: Enabling `.shareConnections()` reduced JFR `Virtual Threads Created` across the full 3-simulation run from `332,491` down to `874` (Programmatic) / `911` (AOT). On macOS, raise the kernel listen backlog from its default `128` (`sudo sysctl -w kern.ipc.somaxconn=1024`) to prevent client-side `Connection reset by peer (connect failed)` during open-model arrival bursts; see [`docs/performance-tuning-macos.md`](../performance-tuning-macos.md).*

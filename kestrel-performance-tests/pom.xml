@@ -50,6 +50,12 @@
                 <configuration>
                     <resultsFolder>${gatling.results.directory}</resultsFolder>
                     <simulationClass>${gatling.simulationToRun}</simulationClass>
+                    <jvmArgs>
+                        <jvmArg>-Xms1G</jvmArg>
+                        <jvmArg>-Xmx1G</jvmArg>
+                        <jvmArg>-XX:MaxGCPauseMillis=10</jvmArg>
+                        <jvmArg>-XX:+AlwaysPreTouch</jvmArg>
+                    </jvmArgs>
                 </configuration>
             </plugin>
             <plugin>

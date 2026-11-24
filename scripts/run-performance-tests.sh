@@ -76,6 +76,16 @@ kill_process_on_port() {
     fi
 }
 
+check_macos_tuning() {
+    if [ "$(uname -s)" == "Darwin" ]; then
+        local somaxconn
+        somaxconn=$(sysctl -n kern.ipc.somaxconn 2>/dev/null || echo 1024)
+        if [ "${somaxconn}" -lt 1024 ]; then
+            echo "WARNING: macOS kern.ipc.somaxconn is ${somaxconn} (< 1024); high-RPS bursts may see Connection reset by peer. Run: sudo sysctl -w kern.ipc.somaxconn=1024 (see docs/performance-tuning-macos.md)"
+        fi
+    fi
+}
+
 run_test_iteration() {
     local mode=$1
     local simulation_profile=$2
@@ -376,6 +386,8 @@ done
 
 SIMULATION_PROFILE=${SIMULATION_PROFILE:-json}
 MODE=${MODE:-programmatic}
+
+check_macos_tuning
 
 if [ "${MODE}" == "comparison" ]; then
     run_comparison "${SIMULATION_PROFILE}"

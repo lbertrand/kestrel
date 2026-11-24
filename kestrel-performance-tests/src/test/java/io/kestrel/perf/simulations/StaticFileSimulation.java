@@ -13,13 +13,7 @@ import io.gatling.javaapi.http.HttpProtocolBuilder;
 
 public class StaticFileSimulation extends Simulation {
 
-  HttpProtocolBuilder httpProtocol =
-      http.baseUrl("http://127.0.0.1:8080")
-          .acceptHeader("text/plain")
-          .doNotTrackHeader("1")
-          .acceptLanguageHeader("en-US,en;q=0.5")
-          .acceptEncodingHeader("gzip, deflate")
-          .userAgentHeader("Gatling/KestrelPerformanceTest");
+  HttpProtocolBuilder httpProtocol = KestrelHttpProtocol.forAccept("text/plain");
 
   ScenarioBuilder scn =
       scenario("Static File Kestrel Scenario").exec(http("request_static_file").get("/test.txt"));
