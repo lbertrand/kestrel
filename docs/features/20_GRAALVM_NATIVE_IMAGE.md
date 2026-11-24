@@ -1,5 +1,8 @@
 # Feature: GraalVM Native Image Hardening (Optional Tier 2)
 
+> [!NOTE]
+> **Status: Not Needed** — Java 25 Project Leyden AOT Cache & Compact Object Headers (Phase 19) already cut startup TTFR by >52% and RSS by >22% while preserving full C2 JIT peak throughput and JFR diagnostics, eliminating the need for closed-world GraalVM Native Image maintenance.
+
 ## Vision
 Provide optional **GraalVM Native Image** support as Kestrel's Tier-2 deployment target for scale-to-zero and ultra-low-RSS serverless workloads, while keeping HotSpot + Project Leyden as the default Tier-1 production target.
 

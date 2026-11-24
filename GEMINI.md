@@ -63,10 +63,10 @@ All Tier 1 core enhancements (Phases 1–7, 12, 14–18) are complete.
 ### Tier 2: IoC & Lifecycle (Complete)
 All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, and slice testing) are complete.
 
-### Tier 3: Cloud-Native & Ecosystem (Active)
+### Tier 3: Cloud-Native & Ecosystem (Complete)
 1.  **Phase 9 — Zero-Reflection Virtual-Thread JDBC [DONE]**: Triple-module `Database` (`kestrel-features-jdbc`, `kestrel-aot-features-jdbc-api`, `kestrel-aot-features-jdbc`) wrapping HikariCP (JEP 491) with compile-time `RowMapper<T>` codegen (`docs/features/09_ZERO_REFLECTION_JDBC.md`).
 2.  **Phase 19 — Java 25 Project Leyden AOT Cache & Compact Object Headers [DONE]**: Tier-1 fast-startup, warmup, and memory-footprint target (`-XX:AOTCacheOutput` / `-XX:AOTCache`, `-XX:+UseCompactObjectHeaders`), keeping full C2 JIT peak performance and JFR diagnostics (`docs/features/19_PROJECT_LEYDEN_AND_COMPACT_HEADERS.md`).
-3.  **Phase 20 — GraalVM Native Image Hardening (Optional Tier 2)**: With Avaje behind `MediaCodec<T>`, DTO `reflect-config.json` is largely unnecessary; focus scopes to Helidon Níma internals for scale-to-zero workloads (`docs/features/20_GRAALVM_NATIVE_IMAGE.md`).
+3.  **Phase 20 — GraalVM Native Image Hardening (Optional Tier 2) [NOT NEEDED]**: Project Leyden AOT Cache & Compact Object Headers on Java 25 (Phase 19) already meet Kestrel's cloud-native startup and memory goals while retaining full C2 JIT peak performance and JFR diagnostics (`docs/features/20_GRAALVM_NATIVE_IMAGE.md`).
 
 ## CLI Usage Instructions
 
@@ -139,5 +139,5 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 19: Project Leyden AOT Cache & Compact Object Headers** [DONE] 👉 See [`19_PROJECT_LEYDEN_AND_COMPACT_HEADERS.md`](./docs/features/19_PROJECT_LEYDEN_AND_COMPACT_HEADERS.md)  
   *Goal: Benchmark and optimize Java 25 startup, warmup, and RSS with `-XX:AOTCacheOutput` / `-XX:AOTCache` and `-XX:+UseCompactObjectHeaders`.*
 
-- **Phase 20: GraalVM Native Image Hardening (Optional Tier 2)** 👉 See [`20_GRAALVM_NATIVE_IMAGE.md`](./docs/features/20_GRAALVM_NATIVE_IMAGE.md)  
+- **Phase 20: GraalVM Native Image Hardening (Optional Tier 2)** [NOT NEEDED] 👉 See [`20_GRAALVM_NATIVE_IMAGE.md`](./docs/features/20_GRAALVM_NATIVE_IMAGE.md)  
   *Goal: Provide an optional `-Pnative` Maven profile and scoped Helidon Níma reachability metadata for scale-to-zero native binaries.*
