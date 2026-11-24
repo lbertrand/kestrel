@@ -136,7 +136,7 @@ run_test_iteration() {
     else
         java ${jvm_opts} \
              -Dkestrel.port="${KESTREL_PORT}" \
-             -XX:StartFlightRecording=filename="${jfr_file}",jdk.VirtualThreadStart#enabled=true,jdk.VirtualThreadEnd#enabled=true,jdk.GCHeapMemoryUsage#enabled=true,jdk.GCHeapSummary#enabled=true,jdk.CPULoad#enabled=true,jdk.GCPhasePause#enabled=true,jdk.GarbageCollection#enabled=true,jdk.ThreadCPULoad#enabled=true \
+             -XX:StartFlightRecording=filename="${jfr_file}",jdk.VirtualThreadStart#enabled=true,jdk.VirtualThreadEnd#enabled=true,jdk.VirtualThreadPinned#enabled=true,jdk.VirtualThreadPinned#threshold=20ms,jdk.ThreadPark#enabled=true,jdk.ThreadPark#threshold=1ms,jdk.ObjectAllocationSample#enabled=true,jdk.GCHeapMemoryUsage#enabled=true,jdk.GCHeapSummary#enabled=true,jdk.CPULoad#enabled=true,jdk.GCPhasePause#enabled=true,jdk.GarbageCollection#enabled=true,jdk.ThreadCPULoad#enabled=true \
              -jar "${jar_path}" > "${output_dir}/kestrel-app-${mode}-stdout.log" 2>&1 &
     fi
     KESTREL_PID=$!
@@ -181,6 +181,11 @@ run_test_iteration() {
              filename="${jfr_file}" \
              jdk.VirtualThreadStart#enabled=true \
              jdk.VirtualThreadEnd#enabled=true \
+             jdk.VirtualThreadPinned#enabled=true \
+             jdk.VirtualThreadPinned#threshold=20ms \
+             jdk.ThreadPark#enabled=true \
+             jdk.ThreadPark#threshold=1ms \
+             jdk.ObjectAllocationSample#enabled=true \
              jdk.GCHeapMemoryUsage#enabled=true \
              jdk.GCHeapSummary#enabled=true \
              jdk.CPULoad#enabled=true \
@@ -212,6 +217,8 @@ run_test_iteration() {
         simulation_class="io.kestrel.perf.simulations.LiveConfigSimulation"
     elif [ "${simulation_profile}" == "cors" ]; then
         simulation_class="io.kestrel.perf.simulations.CorsSimulation"
+    elif [ "${simulation_profile}" == "jdbc" ]; then
+        simulation_class="io.kestrel.perf.simulations.JdbcSimulation"
     elif [ "${simulation_profile}" == "all" ]; then
         echo "--- Running ALL profile ---"
         # Define simulations to iterate through
@@ -254,6 +261,17 @@ run_test_iteration() {
 
         echo "Dumping JFR recording from Kestrel application (PID: ${KESTREL_PID})..."
         jcmd "${KESTREL_PID}" JFR.dump filename="${jfr_file}"
+
+        local guard_flag=()
+        if [ "${ENABLE_GUARD:-false}" == "true" ]; then
+            guard_flag=(--fail-on-regression)
+        fi
+        java -cp "$(dirname "${SCRIPT_DIR}")/${PERF_TESTS_MODULE}/target/classes" \
+            io.kestrel.perf.audit.PerformanceAuditCli \
+            --jfr "${jfr_file}" \
+            --gatling-log "${output_dir}/gatling_console_output.log" \
+            --json-out "${output_dir}/audit-summary.json" \
+            "${guard_flag[@]}"
 
         # RUN THE ANALYZER FOR THIS SPECIFIC SIMULATION
         echo "--- Generating local analysis for ${mode} ---"
@@ -355,6 +373,7 @@ trap cleanup EXIT
 
 USE_COMPACT_HEADERS="false"
 USE_LEYDEN="false"
+ENABLE_GUARD="false"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -375,6 +394,10 @@ while [[ $# -gt 0 ]]; do
     --leyden)
       USE_LEYDEN="true"
       USE_COMPACT_HEADERS="true"
+      shift
+      ;;
+    --guard)
+      ENABLE_GUARD="true"
       shift
       ;;
     *)

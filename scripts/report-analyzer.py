@@ -105,6 +105,7 @@ def extract_jfr_metrics(jfr_file_path, total_requests=0):
     jfr_metrics = {
         "virtual_threads_created": 0,
         "virtual_threads_pinned_count": 0,
+        "virtual_threads_pinned_over_20ms": 0,
         "virtual_threads_pinned_duration_ms": 0.0,
         "min_virtual_threads_pinned_duration_ms": float('inf'),
         "max_virtual_threads_pinned_duration_ms": 0.0,
@@ -112,6 +113,11 @@ def extract_jfr_metrics(jfr_file_path, total_requests=0):
         "virtual_threads_parked_duration_ms": 0.0,
         "min_virtual_threads_parked_duration_ms": float('inf'),
         "max_virtual_threads_parked_duration_ms": 0.0,
+        "allocation_sample_count": 0,
+        "allocation_sampled_mb": 0.0,
+        "thread_local_samples": 0,
+        "top_allocations": [],
+        "top_parking_hotspots": [],
         "jvm_cpu_load_avg": 0.0,
         "min_jvm_cpu_load": float('inf'),
         "max_jvm_cpu_load": 0.0,
@@ -158,6 +164,8 @@ def extract_jfr_metrics(jfr_file_path, total_requests=0):
         heaps_after_mb = []
         fallback_heap_mb = []
         fallback_committed_mb = []
+        alloc_by_class = {}
+        park_by_class = {}
 
         for event in events:
             event_name = event.get("type")
@@ -169,6 +177,8 @@ def extract_jfr_metrics(jfr_file_path, total_requests=0):
             elif event_name == "jdk.VirtualThreadPinned":
                 jfr_metrics["virtual_threads_pinned_count"] += 1
                 duration_ms = _parse_duration_ms(values.get("duration", 0))
+                if duration_ms >= 20.0:
+                    jfr_metrics["virtual_threads_pinned_over_20ms"] += 1
                 jfr_metrics["virtual_threads_pinned_duration_ms"] += duration_ms
                 jfr_metrics["min_virtual_threads_pinned_duration_ms"] = min(jfr_metrics["min_virtual_threads_pinned_duration_ms"], duration_ms)
                 jfr_metrics["max_virtual_threads_pinned_duration_ms"] = max(jfr_metrics["max_virtual_threads_pinned_duration_ms"], duration_ms)
@@ -180,6 +190,20 @@ def extract_jfr_metrics(jfr_file_path, total_requests=0):
                     jfr_metrics["virtual_threads_parked_duration_ms"] += duration_ms
                     jfr_metrics["min_virtual_threads_parked_duration_ms"] = min(jfr_metrics["min_virtual_threads_parked_duration_ms"], duration_ms)
                     jfr_metrics["max_virtual_threads_parked_duration_ms"] = max(jfr_metrics["max_virtual_threads_parked_duration_ms"], duration_ms)
+                    parked_cls = ((values.get("parkedClass") or {}).get("name")) or "unknown"
+                    entry = park_by_class.setdefault(parked_cls, [0, 0.0])
+                    entry[0] += 1
+                    entry[1] += duration_ms
+            elif event_name in ("jdk.ObjectAllocationSample", "jdk.ObjectAllocationInNewTLAB"):
+                jfr_metrics["allocation_sample_count"] += 1
+                size_bytes = values.get("weight", values.get("tlabSize", 0)) or 0
+                jfr_metrics["allocation_sampled_mb"] += size_bytes / (1024 * 1024)
+                obj_cls = ((values.get("objectClass") or {}).get("name")) or "unknown"
+                if "ThreadLocal" in obj_cls:
+                    jfr_metrics["thread_local_samples"] += 1
+                entry = alloc_by_class.setdefault(obj_cls, [0, 0])
+                entry[0] += 1
+                entry[1] += size_bytes
 
             # CPU Metrics (percentages)
             elif event_name == "jdk.CPULoad":
@@ -268,6 +292,17 @@ def extract_jfr_metrics(jfr_file_path, total_requests=0):
         if jfr_metrics["min_virtual_threads_pinned_duration_ms"] == float('inf'): jfr_metrics["min_virtual_threads_pinned_duration_ms"] = 0.0
         if jfr_metrics["min_virtual_threads_parked_duration_ms"] == float('inf'): jfr_metrics["min_virtual_threads_parked_duration_ms"] = 0.0
 
+        jfr_metrics["top_allocations"] = sorted(
+            [(cls, stats[0], stats[1] / (1024 * 1024)) for cls, stats in alloc_by_class.items()],
+            key=lambda x: x[2],
+            reverse=True,
+        )[:5]
+        jfr_metrics["top_parking_hotspots"] = sorted(
+            [(cls, stats[0], stats[1]) for cls, stats in park_by_class.items()],
+            key=lambda x: x[2],
+            reverse=True,
+        )[:5]
+
     except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
         print(f"Error processing JFR file {jfr_file_path}: {e}")
 
@@ -288,6 +323,27 @@ def generate_html_report(output_dir, gatling_stats, jfr_file_path, gatling_html_
     error_rate = 0.0
     if gatling_stats["total_requests"] > 0:
         error_rate = (gatling_stats["ko_requests"] / gatling_stats["total_requests"]) * 100
+
+    audit_html = ""
+    audit_json_path = os.path.join(output_dir, "audit-summary.json")
+    if os.path.exists(audit_json_path):
+        with open(audit_json_path, "r", encoding="utf-8") as af:
+            audit_data = json.load(af)
+        audit_html = (
+            f"<div class='summary'><strong>Kestrel Performance Score:</strong> "
+            f"{audit_data.get('totalScore', 0.0)} / 100.0 "
+            f"(Guardrails: {'PASS' if audit_data.get('passed') else 'FAIL'})</div>"
+        )
+
+    alloc_rows = "".join(
+        f"<tr><td>{cls}</td><td>{cnt}</td><td>{mb:.2f} MB</td></tr>"
+        for cls, cnt, mb in jfr_metrics["top_allocations"]
+    ) or "<tr><td colspan='3'>No allocation samples recorded</td></tr>"
+
+    park_rows = "".join(
+        f"<tr><td>{cls}</td><td>{cnt}</td><td>{dur:.2f} ms</td></tr>"
+        for cls, cnt, dur in jfr_metrics["top_parking_hotspots"]
+    ) or "<tr><td colspan='3'>No virtual-thread parking hotspots recorded</td></tr>"
 
     html_content = textwrap.dedent(f"""
     <!DOCTYPE html>
@@ -313,6 +369,7 @@ def generate_html_report(output_dir, gatling_stats, jfr_file_path, gatling_html_
             <p><strong>Date:</strong> {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}</p>
             <p><strong>Output Directory:</strong> {output_dir}</p>
         </div>
+        {audit_html}
 
         <h2>Gatling Summary</h2>
         <table>
@@ -337,6 +394,10 @@ def generate_html_report(output_dir, gatling_stats, jfr_file_path, gatling_html_
             <tr><th>Metric</th><th>Value</th></tr>
             <tr><td>Virtual Threads Created</td><td>{jfr_metrics["virtual_threads_created"]}</td></tr>
             <tr><td>Virtual Threads Pinned Count</td><td>{jfr_metrics["virtual_threads_pinned_count"]}</td></tr>
+            <tr><td>Virtual Threads Pinned (>= 20ms)</td><td>{jfr_metrics["virtual_threads_pinned_over_20ms"]}</td></tr>
+            <tr><td>Allocation Samples</td><td>{jfr_metrics["allocation_sample_count"]}</td></tr>
+            <tr><td>Sampled Allocations (MB)</td><td>{jfr_metrics["allocation_sampled_mb"]:.2f}</td></tr>
+            <tr><td>ThreadLocal Allocation Samples</td><td>{jfr_metrics["thread_local_samples"]}</td></tr>
             <tr><td>Virtual Threads Pinned Duration (ms)</td><td>{jfr_metrics["virtual_threads_pinned_duration_ms"]:.4f}</td></tr>
             <tr><td>Virtual Threads Pinned Duration (Min ms)</td><td>{jfr_metrics["min_virtual_threads_pinned_duration_ms"]:.4f}</td></tr>
             <tr><td>Virtual Threads Pinned Duration (Max ms)</td><td>{jfr_metrics["max_virtual_threads_pinned_duration_ms"]:.4f}</td></tr>
@@ -362,6 +423,18 @@ def generate_html_report(output_dir, gatling_stats, jfr_file_path, gatling_html_
             <tr><td>GC Pause Total (ms)</td><td>{jfr_metrics["gc_pause_total_ms"]:.4f}</td></tr>
             <tr><td>GC Pause (Min ms)</td><td>{jfr_metrics["min_gc_pause_ms"]:.4f}</td></tr>
             <tr><td>GC Pause (Max ms)</td><td>{jfr_metrics["max_gc_pause_ms"]:.4f}</td></tr>
+        </table>
+
+        <h2>Top Allocation Hotspots</h2>
+        <table>
+            <tr><th>Class</th><th>Samples</th><th>Sampled Volume</th></tr>
+            {alloc_rows}
+        </table>
+
+        <h2>Virtual Thread Parking Hotspots</h2>
+        <table>
+            <tr><th>Parked Class</th><th>Parks</th><th>Total Duration</th></tr>
+            {park_rows}
         </table>
 
         <h2>Artifacts</h2>

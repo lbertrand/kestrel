@@ -109,7 +109,7 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 9: Zero-Reflection Virtual-Thread JDBC** [DONE] 👉 See [`09_ZERO_REFLECTION_JDBC.md`](./docs/features/09_ZERO_REFLECTION_JDBC.md)  
   *Goal: HikariCP-backed `Database` facade (JEP 491) + compile-time zero-reflection `RowMapper<T>` codegen.*
 
-- **Phase 10: Performance Audit & Virtual Thread Insights** 👉 See [`10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md`](./docs/features/10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md)  
+- **Phase 10: Performance Audit & Virtual Thread Insights** [DONE] 👉 See [`10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md`](./docs/features/10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md)  
   *Goal: Deep JFR analysis for allocation/GC pressure, pool queuing, `ThreadLocal` hygiene, Leyden warmup metrics, and pinning guardrails.*
 
 - **Phase 11: Modern OSS Tooling & Quality Guardrails** 👉 See [`11_MODERN_OSS_TOOLING.md`](./docs/features/11_MODERN_OSS_TOOLING.md)

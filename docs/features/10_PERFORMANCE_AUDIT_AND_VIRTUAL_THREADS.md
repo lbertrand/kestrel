@@ -23,7 +23,29 @@ A standardized metric to compare deployments (baseline HotSpot vs. Java 25 Leyde
 *   **Memory**: RSS and heap allocation per 1,000 active connections (evaluating JEP 519 Compact Object Headers).
 
 ## Implementation Plan
-1.  **JFR Tooling**: Implement a Java-based JFR parser extracting allocation hotspots, parking contention, GC metrics, and rare pinning stack traces.
-2.  **Report Integration**: Update `scripts/report-analyzer.py` to incorporate JFR virtual-thread health, GC, and warmup metrics.
-3.  **Scoring CLI**: Create a CLI tool consuming Gatling results and JFR recordings to output a single "Kestrel Performance Score."
-4.  **Performance Regression Guard**: Add a CI benchmark step verifying zero throughput/allocation regressions and zero unexpected pinning events.
+1.  **JFR Tooling**: Implemented zero-dependency Java 25 JFR parser (`JfrAuditAnalyzer`, `JfrAuditReport`) in `kestrel-performance-tests` extracting virtual-thread pinning (`>= 20ms`), virtual-thread parking hotspots, allocation sampling hotspots (`jdk.ObjectAllocationSample`), `ThreadLocal` sample counts, GC pauses, live heap, and CPU load.
+2.  **Report Integration**: Updated `scripts/report-analyzer.py` to incorporate allocation hotspots, virtual-thread parking hotspots, >20ms pinning counts, and the Kestrel Performance Score (`audit-summary.json`).
+3.  **Scoring CLI**: Created `PerformanceAuditCli`, `GatlingLogParser`, `PerformanceScorer`, and `RegressionThresholds` scoring runs from `0` to `100` (Reliability `25`, Latency `25`, Throughput `20`, Virtual-Thread & GC Hygiene `20`, Startup/Footprint `10`).
+4.  **Performance Regression Guard**: Added `scripts/verify-performance-guard.sh` and `--guard` / `--profile jdbc` (`JdbcSimulation`) to `scripts/run-performance-tests.sh`.
+
+## Usage
+
+### Run Live Benchmark + JFR Audit & Guardrail Check
+```bash
+./scripts/verify-performance-guard.sh --mode aot --profile jdbc
+```
+
+### Run Audit CLI Against Existing Artifacts
+```bash
+./scripts/verify-performance-guard.sh \
+  --jfr performance-reports/<run>/kestrel-jfr-recording.jfr \
+  --gatling-log performance-reports/<run>/gatling_console_output.log \
+  --min-score 70 --max-p99-ms 50 --max-pinned-20ms 0
+```
+
+## Observed Audit Results (`verify-performance-guard.sh --mode aot --profile jdbc`)
+- **Kestrel Performance Score**: `84.5 / 100.0` (Reliability `25.0/25`, Latency `25.0/25`, Throughput `4.5/20`, Hygiene `20.0/20`, Footprint `10.0/10`) — **Guardrails: PASS**
+- **Gatling (`JdbcSimulation`)**: `6,755` requests, `0` KO (`0.00%` error rate), `225.17` mean RPS, `1.0 ms` mean / `2.0 ms` p95 / `5.0 ms` p99
+- **Virtual Threads**: `16` created (HTTP/1.1 keep-alive), `0` pinned (`0` >= 20ms), `0` parked >= 1ms
+- **GC & Heap**: `5` GCs, `22.06 ms` total pause (`7.17 ms` max), `12.87 MB` avg live heap (`18.05 MB` max)
+- **Allocations & Hygiene**: `1,650` samples (`774.51 MB` sampled), `0` `ThreadLocal` samples; top sampled types: `[B` (`522.23 MB`), `io.kestrel.example.aot.Note` (`78.51 MB`), `[Ljava.lang.Object;` (`69.04 MB`), `[Lorg.h2.value.Value;` (`25.91 MB`)

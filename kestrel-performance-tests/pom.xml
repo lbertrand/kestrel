@@ -13,7 +13,6 @@
 
     <properties>
         <gatling.results.directory>${project.build.directory}/gatling</gatling.results.directory>
-        <jacoco.skip>true</jacoco.skip>
     </properties>
 
     <dependencyManagement>
@@ -38,6 +37,16 @@
         <dependency>
             <groupId>io.gatling.highcharts</groupId>
             <artifactId>gatling-charts-highcharts</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
