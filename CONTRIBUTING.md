@@ -4,21 +4,23 @@ First off, thank you for considering contributing to Kestrel! We welcome any and
 
 ## Architectural Principles
 
-*   **No Runtime Reflection:** The framework avoids runtime reflection in its core components. This is crucial for performance, AOT compatibility, and to ensure that the framework is transparent and easy to understand.
-*   **"No Magic":** We prefer explicit configuration and conventions over "magical" behaviors that happen implicitly. Code should be easy to read and debug.
-*   **Facade Abstraction:** Kestrel's public API must remain pure and not expose underlying implementation details (such as Helidon types). All Helidon-specific logic must be confined to internal packages. For a full explanation of this principle, see the "Facade Abstraction" pillar in our [Design Document](docs/design.md).
-*   **Developer Experience (DX) First:** The framework should be a joy to use. This means clear APIs, helpful error messages, and a fast feedback loop.
+*   **No Runtime Reflection:** The framework avoids runtime reflection in all programmatic and AOT production modules. This is crucial for performance, Project Leyden AOT compatibility, and code transparency.
+*   **"No Magic":** We prefer explicit configuration and compile-time code generation over runtime `ServiceLoader` discovery or implicit reflection.
+*   **Facade Abstraction:** Kestrel's public API must remain pure and never expose underlying implementation types (such as Helidon, Avaje, or HikariCP). All implementation-specific logic must stay in internal packages. See [Design Document](docs/design.md).
+*   **Triple-Module Symmetry:** Every extension follows the `kestrel-aot-(media|features)-<name>-api`, `kestrel-aot-(media|features)-<name>`, and `kestrel-(media|features)-<name>` triple-module layout.
+*   **Thread-Safety & Virtual-Thread Hygiene:** Prefer Java 25 `ScopedValue` over `ThreadLocal`, avoid `synchronized` methods in runtime code to prevent virtual-thread pinning, and keep static state immutable.
+*   **Developer Experience (DX) First:** Clear APIs, helpful compile-time diagnostics, and a fast feedback loop.
 
 ## Getting Started
 
 Before you begin, please ensure your development environment is set up with:
 
-1.  **Java 25:** This is a firm requirement.
-2.  **Apache Maven:** We use Maven for dependency management and to enforce our build lifecycle.
+1.  **Java 25 LTS:** This is a firm requirement.
+2.  **Maven Wrapper (`./mvnw`):** Use `./mvnw` so `.mvn/jvm.config` automatically supplies the `jdk.compiler` exports required by Error Prone on Java 25.
 
-The project uses a standard Maven project structure. You can build the entire project from the root directory using:
+Build and verify the entire 31-module workspace from the root directory:
 ```shell
-mvn clean install
+./mvnw clean verify
 ```
 
 ## Development Workflow
@@ -51,44 +53,54 @@ We use the **Conventional Commits** specification for our commit messages. This 
 feat(http): add support for custom headers in responses
 ```
 
-## Code Quality and Style
+## Code Quality and Guardrails
 
-To maintain high standards, we enforce strict code quality rules via **Checkstyle** and **Spotless**, and use **OpenRewrite** for automated modernization.
+To maintain high standards, Kestrel enforces automated formatting, static analysis, null/thread safety, architectural guardrails, coverage, and mutation testing.
 
 ### 1. Code Formatting (Spotless)
-We use **Spotless** with **Google Java Format** to enforce a consistent style.
-*   **Automatic Check**: `mvn clean validate` runs formatting checks automatically.
-*   **Manual Fix**: Run `mvn spotless:apply` to automatically format your code.
+We use **Spotless** with **Google Java Format** and POM sorting to enforce a consistent style.
+*   **Automatic Check**: `./mvnw clean validate` runs formatting checks automatically.
+*   **Manual Fix**: Run `./mvnw spotless:apply` to automatically format Java sources and `pom.xml` files.
 
 ### 2. Static Analysis & Design Constraints (Checkstyle)
-We enforce strict design thresholds to prevent complexity creep.
+We enforce strict design thresholds via `kestrel_checkstyle.xml`:
 *   **Max Method Length**: 60 lines.
 *   **Max Cyclomatic Complexity**: 10.
 *   **Max Class Length**: 500 lines.
 *   **No Star Imports**: e.g., `import java.util.*` is forbidden.
 *   **Import Order**: `java.*`, `javax.*`, `io.kestrel.*`, then others.
 
-The build will fail if any rules are violated.
+### 3. Compile-Time Null Safety & Concurrency (JSpecify + Error Prone + NullAway)
+*   Public `io.kestrel.*` packages are annotated with JSpecify `@NullMarked` and checked at compile time with NullAway (`JSpecifyMode=true`, `OnlyNullMarked=true`).
+*   Error Prone promotes concurrency bug patterns (`DoubleCheckedLocking`, `SynchronizeOnNonFinalField`, `LockOnBoxedPrimitive`, `StaticGuardedByInstance`, `WaitNotInLoop`, `NonAtomicVolatileUpdate`, `LockNotBeforeTry`, `FutureReturnValueIgnored`, `ThreadPriorityCheck`, `ThreadJoinLoop`) to `ERROR`.
 
-### 3. Automated Refactoring (OpenRewrite)
-We use **OpenRewrite** to automate code cleanup and modernization (e.g., expanding star imports, removing unused imports).
+### 4. Architectural & Thread-Safety Guardrails (ArchUnit)
+`kestrel-architecture-tests` runs **13** ArchUnit rules during `./mvnw clean verify` enforcing:
+*   **Facade Integrity** (`FacadeIntegrityArchTest`)
+*   **Zero Runtime Reflection & Direct Invocation** (`ZeroReflectionArchTest`)
+*   **Thread-Safety & Virtual-Thread Hygiene** (`ThreadSafetyAndVirtualThreadArchTest`)
+*   **Triple-Module Symmetry** (`ModuleSymmetryArchTest`)
 
-*   **Dry Run**: Run `mvn rewrite:dryRun` to see pending changes without applying them.
-*   **Apply Fixes**: To apply fixes (and re-format code afterwards), run the following command sequence. We skip checks during the rewrite phase to avoid build failures from existing violations:
+### 5. Automated Refactoring (OpenRewrite)
+We use **OpenRewrite** to automate code cleanup and modernization.
+*   **Dry Run**: `./mvnw rewrite:dryRun`
+*   **Apply Fixes**:
     ```shell
-    mvn rewrite:run -Dcheckstyle.skip -Dspotless.check.skip && mvn spotless:apply
+    ./mvnw rewrite:run -Dcheckstyle.skip -Dspotless.check.skip && ./mvnw spotless:apply
     ```
 
-### 4. Testing
-All new features and bug fixes must be accompanied by tests.
-
-*   **Mandatory Coverage**: We aim for **90%+ line coverage**. Every PR should maintain or increase this threshold.
-*   **Checking Coverage**: Run `./mvnw clean test` to generate JaCoCo reports. Reports are generated for each module in `target/site/jacoco/index.html`.
-*   **Regression Testing**: Every bug fix must include a test case that specifically reproduces the reported issue.
-*   **Frameworks**: We use **JUnit 6**, **AssertJ** for fluent assertions, and **Mockito** for mocking.
-
-
-Tests should be placed in the standard `src/test/java` directory.
+### 6. Testing, Coverage & Mutation Thresholds
+All new features and bug fixes must be accompanied by tests using **JUnit 6**, **AssertJ**, and **Mockito**.
+*   **JaCoCo Gates**: `./mvnw clean verify` enforces **90%+ line coverage** and **80%+ complexity coverage** per module.
+*   **Mutation Testing (Pitest)**: Core modules (`kestrel-core`, `kestrel-aot-core`, `kestrel-media-json`, `kestrel-aot-media-json`) enforce **85%+ mutation coverage**:
+    ```shell
+    ./scripts/verify-quality-gates.sh --mutation
+    ```
+*   **Security Audit (OWASP Dependency-Check)**:
+    ```shell
+    ./scripts/verify-quality-gates.sh --security
+    ```
+*   **Regression Testing**: Every bug fix must include a test case reproducing the reported issue.
 
 ### Performance Testing on macOS
 
@@ -99,7 +111,7 @@ Please refer to the dedicated guide for detailed instructions:
 
 ## Documentation
 
-All public classes, methods, and fields must include clear and concise **Javadoc**. This is essential for maintaining the framework and for users who will rely on our APIs.
+All public classes, methods, and fields must include clear and concise **Javadoc**, and new features or architectural changes must be documented under `docs/features/XX_NAME.md`.
 
 ## Versioning and Release Process
 
@@ -111,15 +123,10 @@ We strictly follow **Semantic Versioning (SemVer)** (`MAJOR.MINOR.PATCH`).
 
 ### Continuous Integration (CI)
 
-We use GitHub Actions for CI. A workflow defined in `.github/workflows/ci.yml` runs on every pull request that targets the `main` branch. It executes the full Maven build (`./mvnw clean verify`) to ensure all tests pass and all code quality standards are met. Pull requests cannot be merged if this check fails.
-
-### Release Workflow
-
-Releases are created using a manual GitHub Actions workflow defined in `.github/workflows/release.yml`. This process is triggered by a maintainer and does the following:
-1.  Takes a release version number as input (e.g., `1.0.0`).
-2.  Updates the version in all `pom.xml` files.
-3.  Commits the version change.
-4.  Creates and pushes a Git tag for the new version.
+GitHub Actions CI is defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+1. **`verify`** (on `push` / `pull_request` to `main`, or manual dispatch): Runs `./mvnw clean verify` on JDK 25 (Spotless, Checkstyle, Enforcer, Error Prone + NullAway, Surefire, JaCoCo, and ArchUnit).
+2. **`mutation-testing`** (on `push` to `main` or manual dispatch): Runs Pitest (`-Pmutation-testing`) across core modules.
+3. **`security-audit`** (weekly schedule or manual dispatch): Runs OWASP Dependency-Check (`-Psecurity-audit`, failing on CVSS >= 7).
 
 ---
 
