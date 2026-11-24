@@ -60,9 +60,10 @@ All Tier 1 core enhancements (Phases 1–7, 12, 14–18) are complete.
 ### Tier 2: IoC & Lifecycle (Complete)
 All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, and slice testing) are complete.
 
-### Tier 3: Cloud-Native (Active)
-1.  **Java 25 Project Leyden AOT Cache & Compact Object Headers**: Tier-1 fast-startup and memory-footprint target (`-XX:AOTCacheOutput` / `-XX:AOTCache`, `-XX:+UseCompactObjectHeaders`), keeping full C2 JIT peak performance and JFR diagnostics.
-2.  **GraalVM Native Image Hardening (Optional Tier 2)**: With Avaje behind `MediaCodec<T>`, DTO `reflect-config.json` is largely unnecessary; focus scopes to Helidon Níma internals for scale-to-zero workloads.
+### Tier 3: Cloud-Native & Ecosystem (Active)
+1.  **Phase 9 — Zero-Reflection Virtual-Thread JDBC**: Triple-module `Database` (`kestrel-features-jdbc`, `kestrel-aot-features-jdbc-api`, `kestrel-aot-features-jdbc`) wrapping HikariCP (JEP 491) with compile-time `RowMapper<T>` codegen (`docs/features/09_ZERO_REFLECTION_JDBC.md`).
+2.  **Phase 19 — Java 25 Project Leyden AOT Cache & Compact Object Headers**: Tier-1 fast-startup, warmup, and memory-footprint target (`-XX:AOTCacheOutput` / `-XX:AOTCache`, `-XX:+UseCompactObjectHeaders`), keeping full C2 JIT peak performance and JFR diagnostics (`docs/features/19_PROJECT_LEYDEN_AND_COMPACT_HEADERS.md`).
+3.  **Phase 20 — GraalVM Native Image Hardening (Optional Tier 2)**: With Avaje behind `MediaCodec<T>`, DTO `reflect-config.json` is largely unnecessary; focus scopes to Helidon Níma internals for scale-to-zero workloads (`docs/features/20_GRAALVM_NATIVE_IMAGE.md`).
 
 ## CLI Usage Instructions
 
@@ -102,8 +103,8 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 8: AOT DI & Lifecycle Automation** [DONE] 👉 See [`08_AOT_DI_AND_LIFECYCLE.md`](./docs/features/08_AOT_DI_AND_LIFECYCLE.md)  
   *Goal: Compile-time flat constructor wiring (`@Singleton`, `@Factory`, `@Bean`, `@Inject`), automated `LifecycleComponent`/`AutoCloseable` registration, and `@KestrelAotTest(controllers = ...)` + `@MockBean` slice testing.*
 
-- **Phase 9: Ecosystem Expansion** 👉 See [`09_KESTREL_ECOSYSTEM_AND_NATIVE.md`](./docs/features/09_KESTREL_ECOSYSTEM_AND_NATIVE.md)  
-  *Goal: HikariCP + zero-reflection AOT JDBC row mappers (post-JEP 491) and Java 25 Leyden AOT Cache / Compact Object Headers (with optional Native Image hardening).*
+- **Phase 9: Zero-Reflection Virtual-Thread JDBC** 👉 See [`09_ZERO_REFLECTION_JDBC.md`](./docs/features/09_ZERO_REFLECTION_JDBC.md)  
+  *Goal: HikariCP-backed `Database` facade (JEP 491) + compile-time zero-reflection `RowMapper<T>` codegen.*
 
 - **Phase 10: Performance Audit & Virtual Thread Insights** 👉 See [`10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md`](./docs/features/10_PERFORMANCE_AUDIT_AND_VIRTUAL_THREADS.md)  
   *Goal: Deep JFR analysis for allocation/GC pressure, pool queuing, `ThreadLocal` hygiene, Leyden warmup metrics, and pinning guardrails.*
@@ -131,3 +132,9 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 
 - **Phase 18: Contextual Observability & `ScopedValue`** [DONE] 👉 See [`18_OBSERVABILITY.md`](./docs/features/18_OBSERVABILITY.md)  
   *Goal: Wrap Helidon `ObserveFeature` (`/observe/health`, `/observe/metrics`, tracing) in a library-agnostic Triple-Module with Java 25 `ScopedValue` context propagation.*
+
+- **Phase 19: Project Leyden AOT Cache & Compact Object Headers** 👉 See [`19_PROJECT_LEYDEN_AND_COMPACT_HEADERS.md`](./docs/features/19_PROJECT_LEYDEN_AND_COMPACT_HEADERS.md)  
+  *Goal: Benchmark and optimize Java 25 startup, warmup, and RSS with `-XX:AOTCacheOutput` / `-XX:AOTCache` and `-XX:+UseCompactObjectHeaders`.*
+
+- **Phase 20: GraalVM Native Image Hardening (Optional Tier 2)** 👉 See [`20_GRAALVM_NATIVE_IMAGE.md`](./docs/features/20_GRAALVM_NATIVE_IMAGE.md)  
+  *Goal: Provide an optional `-Pnative` Maven profile and scoped Helidon Níma reachability metadata for scale-to-zero native binaries.*
