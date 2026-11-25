@@ -156,3 +156,6 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 
 - **Phase 24: Zero-Reflection Security (JWT / RBAC & Permissions)** 👉 See [`24_ZERO_REFLECTION_SECURITY.md`](./docs/features/24_ZERO_REFLECTION_SECURITY.md) *(Planned)*  
   *Goal: Provide a library-agnostic `kestrel-features-security` triple-module with `ScopedValue<Principal>`, JWT verification, and compile-time `@Authenticated`, `@RolesAllowed`, and fine-grained `@RequiresPermission` checks.*
+
+- **Phase 25: AOT Zero-Reflection Record Mapping** 👉 See [`25_AOT_RECORD_MAPPING.md`](./docs/features/25_AOT_RECORD_MAPPING.md) *(Planned)*  
+  *Goal: Provide a zero-reflection `RecordMapper<S, T>` and compile-time `@Mapper` / `@Mapping` triple-module for type-safe DB $\leftrightarrow$ API record conversion with `@Singleton` DI and `@MockBean` support.*
