@@ -53,6 +53,16 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-http-client</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-http-client-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-jdbc</artifactId>
             <scope>test</scope>
         </dependency>
@@ -119,6 +129,11 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-cors</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-http-client</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

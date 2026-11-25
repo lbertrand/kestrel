@@ -182,7 +182,8 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
         || rawName.startsWith("java.util.Set")
         || rawName.startsWith("java.util.Map")
         || rawName.startsWith("java.util.Optional")
-        || "io.kestrel.Response".equals(rawName);
+        || "io.kestrel.Response".equals(rawName)
+        || "io.kestrel.httpclient.HttpClientResponse".equals(rawName);
   }
 
   private void unwrapAndCollect(DeclaredType declaredType) {

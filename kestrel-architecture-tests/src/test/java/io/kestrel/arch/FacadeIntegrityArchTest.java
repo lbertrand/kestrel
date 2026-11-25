@@ -54,6 +54,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.exception..",
             "io.kestrel.routing..",
             "io.kestrel.validation..",
+            "io.kestrel.httpclient..",
             "io.kestrel.jdbc..")
         .should()
         .dependOnClassesThat()
@@ -71,6 +72,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.json..",
             "io.kestrel.aot.config..",
             "io.kestrel.aot.cors..",
+            "io.kestrel.aot.httpclient..",
             "io.kestrel.aot.jdbc..",
             "io.kestrel.aot.observability..",
             "io.kestrel.aot.staticfiles..",
@@ -97,7 +99,7 @@ class FacadeIntegrityArchTest {
       if (!field.getModifiers().contains(JavaModifier.PUBLIC)) {
         continue;
       }
-      if (isLeakedType(field.getRawType())) {
+      if (isLeakedType(item, field.getRawType())) {
         events.add(
             SimpleConditionEvent.violated(
                 field,
@@ -112,7 +114,7 @@ class FacadeIntegrityArchTest {
         continue;
       }
       for (JavaClass paramType : ctor.getRawParameterTypes()) {
-        if (isLeakedType(paramType)) {
+        if (isLeakedType(item, paramType)) {
           events.add(
               SimpleConditionEvent.violated(
                   ctor,
@@ -134,7 +136,7 @@ class FacadeIntegrityArchTest {
       List<JavaClass> signatureTypes = new ArrayList<>(method.getRawParameterTypes());
       signatureTypes.add(method.getRawReturnType());
       for (JavaClass type : signatureTypes) {
-        if (isLeakedType(type)) {
+        if (isLeakedType(item, type)) {
           events.add(
               SimpleConditionEvent.violated(
                   method, method.getFullName() + " exposes leaked type " + type.getName()));
@@ -143,8 +145,12 @@ class FacadeIntegrityArchTest {
     }
   }
 
-  private static boolean isLeakedType(JavaClass type) {
+  private static boolean isLeakedType(JavaClass owner, JavaClass type) {
     String name = type.getName();
-    return name.startsWith("io.helidon.") || name.startsWith("io.avaje.");
+    if (name.startsWith("io.helidon.") || name.startsWith("io.avaje.")) {
+      return true;
+    }
+    return name.startsWith("java.net.http.")
+        && !owner.getPackageName().startsWith("io.kestrel.testing");
   }
 }

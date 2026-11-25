@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
@@ -114,8 +115,9 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
 
     for (var verb : verbs) {
       for (Element element : roundEnv.getElementsAnnotatedWith(verb)) {
-        if (element instanceof ExecutableElement method) {
-          TypeElement controller = (TypeElement) method.getEnclosingElement();
+        if (element instanceof ExecutableElement method
+            && method.getEnclosingElement() instanceof TypeElement controller
+            && controller.getKind() != ElementKind.INTERFACE) {
           routesToProcess.computeIfAbsent(controller, k -> new ArrayList<>()).add(method);
         }
       }

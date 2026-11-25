@@ -19,9 +19,11 @@ import io.kestrel.KestrelResponse;
 import io.kestrel.ProblemDetailMapper;
 import io.kestrel.Response;
 import io.kestrel.RouteProvider;
+import io.kestrel.Router;
 import io.kestrel.cors.Cors;
 import io.kestrel.exception.EntityNotFoundException;
 import io.kestrel.exception.KestrelConstraintException;
+import io.kestrel.httpclient.KestrelHttpClient;
 import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.DatabaseHealthCheck;
 import io.kestrel.json.Json;
@@ -300,23 +302,14 @@ public class ExampleApp {
 
   public static Kestrel app() {
     Database notesDb = NoteRoutes.createDatabase();
+    KestrelHttpClient echoClient = KestrelHttpClient.fromConfig(Config.load(), "services.echo");
     return Kestrel.create()
         .port(8080)
         .addComponent(notesDb)
+        .addComponent(echoClient)
         .filter("/inspect", ExampleApp::inspectFilter)
         .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
-        .feature(
-            Cors.allowOrigins("https://app.example.com")
-                .allowMethods(
-                    HttpMethod.GET,
-                    HttpMethod.POST,
-                    HttpMethod.PUT,
-                    HttpMethod.DELETE,
-                    HttpMethod.PATCH)
-                .allowHeaders("Content-Type", "Authorization")
-                .exposeHeaders("X-Job-ID")
-                .allowCredentials(true)
-                .maxAge(Duration.ofHours(1)))
+        .feature(corsFeature())
         .feature(
             Observability.defaults()
                 .readinessCheck(
@@ -326,45 +319,49 @@ public class ExampleApp {
             ProductNotFoundException.class,
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
         .exceptionMapper(ProblemDetailMapper.defaults())
-        .routes(
-            (r, startupConfig) -> {
-              // Bind typesafe configuration once at startup (static + live-refreshing reference)
-              AppInfo appInfo = startupConfig.read("app.info", AppInfo::read);
-              ConfigRef<AppInfo> liveAppInfo = startupConfig.watch("app.info", AppInfo::read);
-              r.get("/config/info", (req, res) -> res.ok(appInfo, APP_INFO_CODEC));
-              r.get("/config/live", (req, res) -> res.ok(liveAppInfo.get(), APP_INFO_CODEC));
-
-              // Group all the "hello" routes under a "/hello" prefix
-              r.group("/hello", helloRoutes());
-
-              // Group product routes under a "/products" prefix
-              r.group("/products", productRoutes());
-
-              // Group JDBC notes routes under a "/notes" prefix
-              r.group("/notes", NoteRoutes.routes(notesDb));
-
-              // Grouped API example
-              r.group("/grouped-api", groupedRoutes());
-
-              // This route remains at the top level
-              r.get(
-                  "/config-test",
-                  (req, res, config) -> {
-                    String message =
-                        config.getString("app.message").orElse("No message configured");
-                    res.ok("Hello from " + message + "!");
-                  });
-
-              r.get(
-                  "/query",
-                  (req, res) -> {
-                    String name = req.queryParam("name").orElse("stranger");
-                    res.ok("Hello, " + name + "!");
-                  });
-
-              r.get("/trace", (req, res) -> res.ok(req.traceId()));
-              r.get("/inspect", ExampleApp::handleInspect);
-            })
+        .routes((r, startupConfig) -> configureRoutes(r, startupConfig, notesDb, echoClient))
         .build();
+  }
+
+  private static Cors corsFeature() {
+    return Cors.allowOrigins("https://app.example.com")
+        .allowMethods(
+            HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE, HttpMethod.PATCH)
+        .allowHeaders("Content-Type", "Authorization")
+        .exposeHeaders("X-Job-ID")
+        .allowCredentials(true)
+        .maxAge(Duration.ofHours(1));
+  }
+
+  private static void configureRoutes(
+      Router r, Config startupConfig, Database notesDb, KestrelHttpClient echoClient) {
+    AppInfo appInfo = startupConfig.read("app.info", AppInfo::read);
+    ConfigRef<AppInfo> liveAppInfo = startupConfig.watch("app.info", AppInfo::read);
+    r.get("/config/info", (req, res) -> res.ok(appInfo, APP_INFO_CODEC));
+    r.get("/config/live", (req, res) -> res.ok(liveAppInfo.get(), APP_INFO_CODEC));
+    r.group("/hello", helloRoutes());
+    r.group("/products", productRoutes());
+    r.group("/notes", NoteRoutes.routes(notesDb));
+    r.group("/grouped-api", groupedRoutes());
+    r.get(
+        "/config-test",
+        (req, res, config) ->
+            res.ok(
+                "Hello from "
+                    + config.getString("app.message").orElse("No message configured")
+                    + "!"));
+    r.get(
+        "/query",
+        (req, res) -> res.ok("Hello, " + req.queryParam("name").orElse("stranger") + "!"));
+    r.get("/trace", (req, res) -> res.ok(req.traceId()));
+    r.get("/inspect", ExampleApp::handleInspect);
+    r.get(
+        "/inspect/proxy",
+        (req, res) ->
+            res.ok(
+                echoClient
+                    .get("/inspect")
+                    .header("X-Client", req.header("X-Client").orElse("proxy"))
+                    .sendString()));
   }
 }

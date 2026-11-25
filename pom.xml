@@ -16,6 +16,7 @@
         <module>kestrel-media-json</module>
         <module>kestrel-features-config</module>
         <module>kestrel-features-cors</module>
+        <module>kestrel-features-http-client</module>
         <module>kestrel-features-jdbc</module>
         <module>kestrel-features-observability</module>
         <module>kestrel-features-static-files</module>
@@ -31,6 +32,8 @@
         <module>kestrel-aot-features-config</module>
         <module>kestrel-aot-features-cors-api</module>
         <module>kestrel-aot-features-cors</module>
+        <module>kestrel-aot-features-http-client-api</module>
+        <module>kestrel-aot-features-http-client</module>
         <module>kestrel-aot-features-jdbc-api</module>
         <module>kestrel-aot-features-jdbc</module>
         <module>kestrel-aot-features-observability-api</module>
@@ -240,6 +243,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-http-client</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-http-client-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-jdbc</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -311,6 +324,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-cors</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-http-client</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

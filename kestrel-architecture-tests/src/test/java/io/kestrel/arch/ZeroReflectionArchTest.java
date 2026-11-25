@@ -83,6 +83,7 @@ class ZeroReflectionArchTest {
         .resideInAnyPackage(
             "io.kestrel.config..",
             "io.kestrel.cors..",
+            "io.kestrel.httpclient..",
             "io.kestrel.jdbc..",
             "io.kestrel.observability..",
             "io.kestrel.staticfiles..",

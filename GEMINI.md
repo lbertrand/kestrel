@@ -40,11 +40,14 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-features-observability`: Library-agnostic `Observability` feature (`HealthCheck`, `HealthResult`, `HealthStatus`, `HealthCheckType`, `NamedHealthCheck`) wrapping Helidon `ObserveFeature` (`/observe/health*`, `/observe/metrics`, tracing).
     *   `kestrel-features-config`: Library-agnostic dynamic configuration provider (`DynamicConfig` / `DynamicConfigBuilder`) backed internally by Helidon Config `4.5.7` + YAML with file watching, polling, and Kubernetes directory support.
     *   `kestrel-features-cors`: Immutable, library-agnostic programmatic CORS feature (`Cors`).
+    *   `kestrel-features-http-client`: Virtual-thread-native, zero-reflection outbound HTTP client (`KestrelHttpClient`, `HttpClientConfig`, `HttpClientRequest`, `HttpClientResponse`, `HttpClientException`) with `MediaCodec<T>`, `TraceContext` propagation, and RFC 9457 `ProblemDetail` decoding.
     *   `kestrel-features-jdbc`: Zero-reflection virtual-thread JDBC facade (`Database`, `DatabaseConfig`, `DatabaseStats`, `DatabaseException`, `Row`, `RowMapper<T>`, `QueryOperations`, `Transaction`, `DatabaseHealthCheck`) wrapping HikariCP (JEP 491).
     *   `kestrel-aot-features-config-api`: Repeatable `@ConfigSource` metadata annotation (`@io.kestrel.aot.config.ConfigSource`).
     *   `kestrel-aot-features-config`: Compile-time `@ConfigSource` validation and direct `DynamicConfig.builder()` wiring (`ConfigAotExtension`, eliminating runtime `ServiceLoader` lookups).
     *   `kestrel-aot-features-cors-api`: `@Cors` metadata annotation (`@io.kestrel.aot.cors.Cors`).
     *   `kestrel-aot-features-cors`: Compile-time `@Cors` validation and direct `Cors` feature wiring (`CorsAotExtension`).
+    *   `kestrel-aot-features-http-client-api`: `@HttpClient` declarative client metadata (`@io.kestrel.aot.httpclient.HttpClient`).
+    *   `kestrel-aot-features-http-client`: Compile-time `<Interface>_HttpClientImpl` `@Singleton` generator (`HttpClientAotExtension`, `HttpClientClassGenerator`).
     *   `kestrel-aot-features-jdbc-api`: `@RowMapped` and `@Column` metadata annotations (`@io.kestrel.aot.jdbc`).
     *   `kestrel-aot-features-jdbc`: Compile-time `<Record>_RowMapper` generator (`RowMapperAotExtension`, `RowMapperClassGenerator`).
     *   `kestrel-aot-features-observability-api`: `@Observe` and `@HealthCheck` metadata annotations (`io.kestrel.aot.observability`).
@@ -145,7 +148,7 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 21: Complete HTTP Primitives, AOT Filters & Logging** [DONE] 👉 See [`21_HTTP_PRIMITIVES_AOT_FILTERS_AND_LOGGING.md`](./docs/features/21_HTTP_PRIMITIVES_AOT_FILTERS_AND_LOGGING.md)  
   *Goal: Expose request headers, cookies, method, path, and URI on `KestrelRequest`, add path-scoped filters, AOT `@HeaderParam`/`@CookieParam`/`@Filter`, and adopt JDK `System.Logger`.*
 
-- **Phase 22: Production Outbound HTTP Client** 👉 See [`22_OUTBOUND_HTTP_CLIENT.md`](./docs/features/22_OUTBOUND_HTTP_CLIENT.md) *(Planned)*  
+- **Phase 22: Production Outbound HTTP Client** [DONE] 👉 See [`22_OUTBOUND_HTTP_CLIENT.md`](./docs/features/22_OUTBOUND_HTTP_CLIENT.md)  
   *Goal: Provide a zero-reflection `KestrelHttpClient` triple-module wrapping `java.net.http.HttpClient` with `MediaCodec<T>` serialization, `TraceContext` propagation, and declarative `@HttpClient` AOT codegen.*
 
 - **Phase 23: AOT JDBC Repositories & Record Binding** 👉 See [`23_AOT_JDBC_REPOSITORIES.md`](./docs/features/23_AOT_JDBC_REPOSITORIES.md) *(Planned)*  

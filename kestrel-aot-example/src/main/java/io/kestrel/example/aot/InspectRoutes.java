@@ -12,6 +12,13 @@ import io.kestrel.aot.annotations.Path;
 @Path("/inspect")
 public class InspectRoutes {
 
+  private final EchoClient echoClient;
+
+  /** Constructs {@link InspectRoutes} with an AOT-wired {@link EchoClient}. */
+  public InspectRoutes(EchoClient echoClient) {
+    this.echoClient = echoClient;
+  }
+
   @Get
   public String inspect(
       KestrelRequest request,
@@ -24,5 +31,10 @@ public class InspectRoutes {
         + client.orElse("unknown")
         + ":"
         + session.orElse("none");
+  }
+
+  @Get("/proxy")
+  public String proxy(@HeaderParam("X-Client") Optional<String> client) {
+    return echoClient.inspect(client.orElse("proxy"));
   }
 }

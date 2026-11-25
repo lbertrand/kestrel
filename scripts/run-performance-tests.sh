@@ -225,6 +225,8 @@ run_test_iteration() {
         simulation_class="io.kestrel.perf.simulations.ObservabilitySimulation"
     elif [ "${simulation_profile}" == "inspect" ]; then
         simulation_class="io.kestrel.perf.simulations.HttpPrimitivesSimulation"
+    elif [ "${simulation_profile}" == "http-client" ]; then
+        simulation_class="io.kestrel.perf.simulations.HttpClientSimulation"
     elif [ "${simulation_profile}" == "all" ]; then
         echo "--- Running ALL profile ---"
         # Define simulations to iterate through

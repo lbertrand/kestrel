@@ -1,0 +1,213 @@
+package io.kestrel.aot.features.httpclient;
+
+import java.io.IOException;
+import java.lang.annotation.Annotation;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.ServiceLoader;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import javax.annotation.processing.ProcessingEnvironment;
+import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
+import javax.tools.Diagnostic;
+
+import io.kestrel.aot.KestrelAotExtension;
+import io.kestrel.aot.annotations.Delete;
+import io.kestrel.aot.annotations.Get;
+import io.kestrel.aot.annotations.Patch;
+import io.kestrel.aot.annotations.PathParam;
+import io.kestrel.aot.annotations.Post;
+import io.kestrel.aot.annotations.Put;
+import io.kestrel.aot.api.MediaGenerator;
+import io.kestrel.aot.httpclient.HttpClient;
+
+import com.google.auto.service.AutoService;
+import com.palantir.javapoet.JavaFile;
+
+/**
+ * Compile-time AOT extension generating {@code *_HttpClientImpl} {@code @Singleton} beans for
+ * {@link HttpClient}-annotated interfaces.
+ */
+@AutoService(KestrelAotExtension.class)
+@org.jspecify.annotations.NullUnmarked
+public class HttpClientAotExtension implements KestrelAotExtension {
+
+  private static final Pattern PATH_PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
+
+  private ProcessingEnvironment processingEnv;
+  private final Map<String, ClientSpec> pendingClients = new LinkedHashMap<>();
+  private final Set<String> generatedClients = new HashSet<>();
+  private List<MediaGenerator> mediaGenerators;
+
+  @Override
+  public void init(ProcessingEnvironment processingEnv) {
+    this.processingEnv = processingEnv;
+    this.mediaGenerators = new ArrayList<>();
+    for (MediaGenerator generator :
+        ServiceLoader.load(MediaGenerator.class, getClass().getClassLoader())) {
+      generator.init(processingEnv);
+      mediaGenerators.add(generator);
+    }
+  }
+
+  @Override
+  public Set<String> getSupportedAnnotationTypes() {
+    return Set.of(HttpClient.class.getName());
+  }
+
+  @Override
+  public void analyze(RoundEnvironment roundEnv) {
+    for (Element element : roundEnv.getElementsAnnotatedWith(HttpClient.class)) {
+      if (!(element instanceof TypeElement typeElement)) {
+        continue;
+      }
+      String fqcn = typeElement.getQualifiedName().toString();
+      if (generatedClients.contains(fqcn) || pendingClients.containsKey(fqcn)) {
+        continue;
+      }
+      analyzeClientInterface(typeElement, fqcn);
+    }
+  }
+
+  @Override
+  public void generateInitial() throws IOException {
+    if (pendingClients.isEmpty()) {
+      return;
+    }
+    HttpClientClassGenerator generator =
+        new HttpClientClassGenerator(mediaGenerators, processingEnv);
+    for (Map.Entry<String, ClientSpec> entry : pendingClients.entrySet()) {
+      String fqcn = entry.getKey();
+      if (generatedClients.add(fqcn)) {
+        ClientSpec spec = entry.getValue();
+        JavaFile file = generator.generate(spec);
+        file.writeTo(processingEnv.getFiler());
+      }
+    }
+    pendingClients.clear();
+  }
+
+  @Override
+  public void generate() {}
+
+  private void analyzeClientInterface(TypeElement typeElement, String fqcn) {
+    if (typeElement.getKind() != ElementKind.INTERFACE) {
+      error(typeElement, "@HttpClient can only be applied to interfaces: " + fqcn);
+      return;
+    }
+    HttpClient ann = typeElement.getAnnotation(HttpClient.class);
+    String baseUrl = ann.baseUrl().trim();
+    String configPrefix = ann.configPrefix().trim();
+    if (baseUrl.isEmpty() == configPrefix.isEmpty()) {
+      error(
+          typeElement,
+          "@HttpClient must specify either baseUrl or configPrefix (not both or neither): " + fqcn);
+      return;
+    }
+
+    List<MethodSpec> methods = collectMethods(typeElement);
+    if (methods == null) {
+      return;
+    }
+    pendingClients.put(fqcn, new ClientSpec(typeElement, baseUrl, configPrefix, methods));
+  }
+
+  private List<MethodSpec> collectMethods(TypeElement typeElement) {
+    List<MethodSpec> methods = new ArrayList<>();
+    for (Element enclosed : typeElement.getEnclosedElements()) {
+      if (!(enclosed instanceof ExecutableElement exec)) {
+        continue;
+      }
+      if (exec.isDefault() || exec.getModifiers().contains(Modifier.STATIC)) {
+        continue;
+      }
+      VerbInfo verb = resolveVerb(exec);
+      if (verb == null) {
+        return null;
+      }
+      if (!validatePathParams(verb.path(), exec)) {
+        return null;
+      }
+      methods.add(new MethodSpec(exec, verb.verb(), verb.path()));
+    }
+    return methods;
+  }
+
+  private VerbInfo resolveVerb(ExecutableElement method) {
+    List<VerbInfo> found = new ArrayList<>();
+    addVerbIfPresent(method, Get.class, "get", found);
+    addVerbIfPresent(method, Post.class, "post", found);
+    addVerbIfPresent(method, Put.class, "put", found);
+    addVerbIfPresent(method, Delete.class, "delete", found);
+    addVerbIfPresent(method, Patch.class, "patch", found);
+    if (found.size() != 1) {
+      error(
+          method,
+          "@HttpClient method must have exactly one HTTP verb annotation (@Get/@Post/@Put/@Delete/@Patch): "
+              + method.getSimpleName());
+      return null;
+    }
+    return found.getFirst();
+  }
+
+  private void addVerbIfPresent(
+      ExecutableElement method,
+      Class<? extends Annotation> annoClass,
+      String verb,
+      List<VerbInfo> found) {
+    Annotation ann = method.getAnnotation(annoClass);
+    if (ann == null) {
+      return;
+    }
+    String path =
+        switch (ann) {
+          case Get g -> g.value();
+          case Post p -> p.value();
+          case Put p -> p.value();
+          case Delete d -> d.value();
+          case Patch p -> p.value();
+          default -> "/";
+        };
+    found.add(new VerbInfo(verb, path));
+  }
+
+  private boolean validatePathParams(String path, ExecutableElement method) {
+    Set<String> placeholders = new HashSet<>();
+    Matcher matcher = PATH_PLACEHOLDER.matcher(path);
+    while (matcher.find()) {
+      placeholders.add(matcher.group(1));
+    }
+    Set<String> annotated =
+        method.getParameters().stream()
+            .filter(p -> p.getAnnotation(PathParam.class) != null)
+            .map(p -> p.getAnnotation(PathParam.class).value())
+            .collect(Collectors.toSet());
+    if (!placeholders.equals(annotated)) {
+      error(
+          method, "Path placeholder mismatch in @HttpClient: " + placeholders + " vs " + annotated);
+      return false;
+    }
+    return true;
+  }
+
+  private void error(Element element, String message) {
+    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+  }
+
+  private record VerbInfo(String verb, String path) {}
+
+  record MethodSpec(ExecutableElement element, String verb, String path) {}
+
+  record ClientSpec(
+      TypeElement interfaceType, String baseUrl, String configPrefix, List<MethodSpec> methods) {}
+}

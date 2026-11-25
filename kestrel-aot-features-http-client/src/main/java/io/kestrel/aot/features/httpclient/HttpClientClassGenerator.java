@@ -1,0 +1,306 @@
+package io.kestrel.aot.features.httpclient;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import javax.annotation.processing.ProcessingEnvironment;
+import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.tools.Diagnostic;
+
+import io.kestrel.aot.annotations.Body;
+import io.kestrel.aot.annotations.HeaderParam;
+import io.kestrel.aot.annotations.MediaMarker;
+import io.kestrel.aot.annotations.PathParam;
+import io.kestrel.aot.annotations.QueryParam;
+import io.kestrel.aot.api.MediaGenerator;
+import io.kestrel.aot.features.httpclient.HttpClientAotExtension.ClientSpec;
+import io.kestrel.aot.features.httpclient.HttpClientAotExtension.MethodSpec;
+
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.FieldSpec;
+import com.palantir.javapoet.JavaFile;
+import com.palantir.javapoet.MethodSpec.Builder;
+import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.TypeSpec;
+
+/** Generates {@code *_HttpClientImpl} classes backed by {@code KestrelHttpClient}. */
+@org.jspecify.annotations.NullUnmarked
+final class HttpClientClassGenerator {
+
+  private static final ClassName CLIENT_CLASS =
+      ClassName.get("io.kestrel.httpclient", "KestrelHttpClient");
+  private static final ClassName CONFIG_CLASS = ClassName.get("io.kestrel", "Config");
+  private static final ClassName LIFECYCLE_CLASS =
+      ClassName.get("io.kestrel", "LifecycleComponent");
+  private static final ClassName SINGLETON_ANN =
+      ClassName.get("io.kestrel.aot.annotations", "Singleton");
+  private static final ClassName INJECT_ANN = ClassName.get("io.kestrel.aot.annotations", "Inject");
+  private static final String HTTP_CLIENT_RESPONSE = "io.kestrel.httpclient.HttpClientResponse";
+
+  private final List<MediaGenerator> mediaGenerators;
+  private final ProcessingEnvironment processingEnv;
+
+  HttpClientClassGenerator(
+      List<MediaGenerator> mediaGenerators, ProcessingEnvironment processingEnv) {
+    this.mediaGenerators = mediaGenerators;
+    this.processingEnv = processingEnv;
+  }
+
+  JavaFile generate(ClientSpec spec) {
+    TypeElement iface = spec.interfaceType();
+    String implName = iface.getSimpleName() + "_HttpClientImpl";
+
+    TypeSpec.Builder typeBuilder =
+        TypeSpec.classBuilder(implName)
+            .addAnnotation(SINGLETON_ANN)
+            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+            .addSuperinterface(TypeName.get(iface.asType()))
+            .addSuperinterface(LIFECYCLE_CLASS)
+            .addSuperinterface(AutoCloseable.class)
+            .addField(CLIENT_CLASS, "client", Modifier.PRIVATE, Modifier.FINAL);
+
+    addConstructors(typeBuilder, spec);
+    addLifecycleMethods(typeBuilder);
+
+    GenContext ctx = new GenContext(typeBuilder, iface, new LinkedHashMap<>(), new int[] {0});
+    for (MethodSpec methodSpec : spec.methods()) {
+      emitMethod(ctx, methodSpec);
+    }
+
+    String pkg = processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
+    return JavaFile.builder(pkg, typeBuilder.build()).build();
+  }
+
+  private void addConstructors(TypeSpec.Builder typeBuilder, ClientSpec spec) {
+    Builder primary =
+        com.palantir.javapoet.MethodSpec.constructorBuilder()
+            .addAnnotation(INJECT_ANN)
+            .addModifiers(Modifier.PUBLIC);
+    if (!spec.configPrefix().isEmpty()) {
+      primary
+          .addParameter(CONFIG_CLASS, "config")
+          .addStatement(
+              "this.client = $T.fromConfig(config, $S)", CLIENT_CLASS, spec.configPrefix());
+    } else {
+      primary.addStatement(
+          "this.client = $T.create($T.builder().baseUrl($S).build())",
+          CLIENT_CLASS,
+          CLIENT_CLASS,
+          spec.baseUrl());
+    }
+    typeBuilder.addMethod(primary.build());
+
+    typeBuilder.addMethod(
+        com.palantir.javapoet.MethodSpec.constructorBuilder()
+            .addModifiers(Modifier.PUBLIC)
+            .addParameter(CLIENT_CLASS, "client")
+            .addStatement(
+                "this.client = $T.requireNonNull(client, $S)",
+                java.util.Objects.class,
+                "client must not be null")
+            .build());
+  }
+
+  private void addLifecycleMethods(TypeSpec.Builder typeBuilder) {
+    typeBuilder.addMethod(
+        com.palantir.javapoet.MethodSpec.methodBuilder("start")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .addStatement("this.client.start()")
+            .build());
+    typeBuilder.addMethod(
+        com.palantir.javapoet.MethodSpec.methodBuilder("stop")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .addParameter(Duration.class, "timeout")
+            .addStatement("this.client.stop(timeout)")
+            .build());
+    typeBuilder.addMethod(
+        com.palantir.javapoet.MethodSpec.methodBuilder("close")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .addStatement("this.client.close()")
+            .build());
+  }
+
+  private void emitMethod(GenContext ctx, MethodSpec methodSpec) {
+    ExecutableElement exec = methodSpec.element();
+    Builder methodBuilder =
+        com.palantir.javapoet.MethodSpec.overriding(exec)
+            .addStatement("var req = this.client.$L($S)", methodSpec.verb(), methodSpec.path());
+
+    for (VariableElement param : exec.getParameters()) {
+      emitParamBinding(ctx, exec, param, methodBuilder);
+    }
+    emitReturnInvocation(ctx, exec, methodBuilder);
+    ctx.typeBuilder().addMethod(methodBuilder.build());
+  }
+
+  private void emitParamBinding(
+      GenContext ctx, ExecutableElement exec, VariableElement param, Builder methodBuilder) {
+    String name = param.getSimpleName().toString();
+    PathParam pathParam = param.getAnnotation(PathParam.class);
+    if (pathParam != null) {
+      methodBuilder.addStatement("req.pathParam($S, $L)", pathParam.value(), name);
+      return;
+    }
+    QueryParam queryParam = param.getAnnotation(QueryParam.class);
+    if (queryParam != null) {
+      methodBuilder.addStatement("req.queryParam($S, $L)", queryParam.value(), name);
+      return;
+    }
+    HeaderParam headerParam = param.getAnnotation(HeaderParam.class);
+    if (headerParam != null) {
+      methodBuilder.addStatement("req.header($S, $L)", headerParam.value(), name);
+      return;
+    }
+    if (param.getAnnotation(Body.class) != null) {
+      emitBodyParam(ctx, exec, param, name, methodBuilder);
+      return;
+    }
+    processingEnv
+        .getMessager()
+        .printMessage(
+            Diagnostic.Kind.ERROR,
+            "@HttpClient parameter must be annotated with @PathParam, @QueryParam, @HeaderParam, or @Body: "
+                + name,
+            param);
+  }
+
+  private void emitBodyParam(
+      GenContext ctx,
+      ExecutableElement exec,
+      VariableElement param,
+      String paramName,
+      Builder methodBuilder) {
+    TypeMirror bodyType = param.asType();
+    if ("java.lang.String".equals(bodyType.toString())) {
+      methodBuilder.addStatement("req.body($L)", paramName);
+      return;
+    }
+    List<AnnotationMirror> markers = collectMediaMarkers(param, exec, ctx.iface());
+    String fieldName = resolveCodec(ctx, bodyType, markers);
+    if (fieldName != null) {
+      methodBuilder.addStatement("req.body($L, $L)", paramName, fieldName);
+    } else {
+      processingEnv
+          .getMessager()
+          .printMessage(
+              Diagnostic.Kind.ERROR,
+              "No MediaGenerator supports @Body type " + bodyType + " (add @Json or use String)",
+              param);
+    }
+  }
+
+  private void emitReturnInvocation(GenContext ctx, ExecutableElement exec, Builder methodBuilder) {
+    TypeMirror returnType = exec.getReturnType();
+    if (returnType.getKind() == TypeKind.VOID) {
+      methodBuilder.addStatement("req.send()");
+      return;
+    }
+    String typeStr = returnType.toString();
+    boolean isOptional = typeStr.startsWith("java.util.Optional<");
+    boolean isHttpResponse = typeStr.startsWith(HTTP_CLIENT_RESPONSE + "<");
+    TypeMirror innerType = unwrapSingleArg(returnType, isOptional || isHttpResponse);
+
+    if ("java.lang.String".equals(innerType.toString())) {
+      emitStringReturn(methodBuilder, isOptional, isHttpResponse);
+      return;
+    }
+    List<AnnotationMirror> markers = collectMediaMarkers(null, exec, ctx.iface());
+    String fieldName = resolveCodec(ctx, innerType, markers);
+    if (fieldName == null) {
+      processingEnv
+          .getMessager()
+          .printMessage(
+              Diagnostic.Kind.ERROR,
+              "No MediaGenerator supports return type " + returnType + " (add @Json or use String)",
+              exec);
+      return;
+    }
+    if (isHttpResponse) {
+      methodBuilder.addStatement("return req.exchange($L)", fieldName);
+    } else if (isOptional) {
+      methodBuilder.addStatement("return req.sendOptional($L)", fieldName);
+    } else {
+      methodBuilder.addStatement("return req.send($L)", fieldName);
+    }
+  }
+
+  private void emitStringReturn(Builder methodBuilder, boolean isOptional, boolean isHttpResponse) {
+    if (isHttpResponse) {
+      methodBuilder.addStatement("return req.exchange()");
+    } else if (isOptional) {
+      methodBuilder.addStatement("return req.sendOptionalString()");
+    } else {
+      methodBuilder.addStatement("return req.sendString()");
+    }
+  }
+
+  private String resolveCodec(
+      GenContext ctx, TypeMirror targetType, List<AnnotationMirror> markers) {
+    String key = targetType.toString();
+    String existing = ctx.codecFields().get(key);
+    if (existing != null) {
+      return existing;
+    }
+    for (MediaGenerator gen : mediaGenerators) {
+      if (gen.supports(targetType, markers)) {
+        String fieldName = "CODEC_" + ctx.codecIndex()[0]++;
+        Optional<FieldSpec> fieldOpt = gen.generateStaticField(fieldName, targetType);
+        if (fieldOpt.isPresent()) {
+          ctx.typeBuilder().addField(fieldOpt.get());
+          ctx.codecFields().put(key, fieldName);
+          return fieldName;
+        }
+      }
+    }
+    return null;
+  }
+
+  private List<AnnotationMirror> collectMediaMarkers(
+      VariableElement param, ExecutableElement method, TypeElement iface) {
+    List<Element> hierarchy = new ArrayList<>(3);
+    if (param != null) {
+      hierarchy.add(param);
+    }
+    hierarchy.add(method);
+    hierarchy.add(iface);
+    for (Element element : hierarchy) {
+      List<AnnotationMirror> found = new ArrayList<>();
+      for (AnnotationMirror ann : element.getAnnotationMirrors()) {
+        if (ann.getAnnotationType().asElement().getAnnotation(MediaMarker.class) != null) {
+          found.add(ann);
+        }
+      }
+      if (!found.isEmpty()) {
+        return found;
+      }
+    }
+    return List.of();
+  }
+
+  private static TypeMirror unwrapSingleArg(TypeMirror type, boolean unwrap) {
+    if (unwrap && type instanceof DeclaredType dt && !dt.getTypeArguments().isEmpty()) {
+      return dt.getTypeArguments().getFirst();
+    }
+    return type;
+  }
+
+  private record GenContext(
+      TypeSpec.Builder typeBuilder,
+      TypeElement iface,
+      Map<String, String> codecFields,
+      int[] codecIndex) {}
+}
