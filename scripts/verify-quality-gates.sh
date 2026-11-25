@@ -49,12 +49,12 @@ if [[ "${RUN_MUTATION}" == "true" ]]; then
   echo "==> Running Pitest mutation testing on core modules (>= 85% threshold)..."
   ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage \
     -Pmutation-testing \
-    -pl kestrel-core,kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json
+    -pl kestrel-core,kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json -am
 fi
 
 if [[ "${RUN_SECURITY}" == "true" ]]; then
   echo "==> Running OWASP Dependency-Check aggregate scan (CVSS >= 7 fail threshold)..."
-  ./mvnw org.owasp:dependency-check-maven:aggregate -Psecurity-audit
+  ./mvnw verify -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Psecurity-audit
 fi
 
 echo "==> All requested quality gates passed."
