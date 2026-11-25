@@ -545,7 +545,7 @@ class ExampleAppTest {
 
   @Test
   void jdbcNotesCrudWorks(KestrelClient client) {
-    NoteRoutes.Note created =
+    NoteRoutes.NoteResponse created =
         client
             .post("/notes")
             .body("{\"title\":\"Jdbc Note\",\"body\":\"Stored in H2\"}")

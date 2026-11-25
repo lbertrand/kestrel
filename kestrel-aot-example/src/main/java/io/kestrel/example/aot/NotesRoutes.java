@@ -11,53 +11,64 @@ import io.kestrel.aot.annotations.Get;
 import io.kestrel.aot.annotations.Path;
 import io.kestrel.aot.annotations.PathParam;
 import io.kestrel.aot.annotations.Post;
-import io.kestrel.jdbc.Database;
+import io.kestrel.aot.annotations.Put;
 import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 
-/** AOT-compiled JDBC routes using generated {@link Note_RowMapper}. */
+/**
+ * AOT-compiled JDBC routes delegating persistence to compile-time generated {@link NoteRepository}.
+ */
 @Path("/notes")
 public class NotesRoutes {
 
   private static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
 
-  private final Database database;
+  private final NoteRepository repository;
 
-  /** Constructs {@link NotesRoutes} with a compile-time wired {@link Database}. */
-  public NotesRoutes(Database database) {
-    this.database = database;
+  /** Constructs {@link NotesRoutes} with a compile-time wired {@link NoteRepository}. */
+  public NotesRoutes(NoteRepository repository) {
+    this.repository = repository;
   }
 
   @Get
   @Json
-  public List<Note> listNotes() {
-    return database.query(
-        "SELECT id, title, note_body FROM notes ORDER BY id", Note_RowMapper.INSTANCE);
+  public List<NoteResponse> listNotes() {
+    return repository.findAll().stream().map(NoteResponse::from).toList();
+  }
+
+  @Get("/summaries")
+  @Json
+  public List<NoteSummaryResponse> listNoteSummaries() {
+    return repository.findAllSummaries().stream().map(NoteSummaryResponse::from).toList();
   }
 
   @Get("/{id}")
   @Json
-  public Optional<Note> getNote(@PathParam("id") long id) {
-    return database.queryOne(
-        "SELECT id, title, note_body FROM notes WHERE id = ?", Note_RowMapper.INSTANCE, id);
+  public Optional<NoteResponse> getNote(@PathParam("id") long id) {
+    return repository.findById(id).map(NoteResponse::from);
   }
 
   @Post
   @Json
-  public Response<Note> createNote(@Body CreateNoteRequest request) {
-    long id =
-        database
-            .insertAndReturnKey(
-                "INSERT INTO notes (title, note_body) VALUES (?, ?)",
-                request.title(),
-                request.body())
-            .orElseThrow();
-    return Response.status(201).body(new Note(id, request.title(), request.body()));
+  public Response<NoteResponse> createNote(@Body CreateNoteRequest request) {
+    long id = repository.insertNote(new NewNote(request.title(), request.body()));
+    return Response.status(201).body(new NoteResponse(id, request.title(), request.body()));
+  }
+
+  @Put("/{id}")
+  @Json
+  public Response<NoteResponse> updateNote(
+      @PathParam("id") long id, @Body CreateNoteRequest request) {
+    int updated = repository.updateNote(id, new NewNote(request.title(), request.body()));
+    if (updated > 0) {
+      return Response.ok(new NoteResponse(id, request.title(), request.body()));
+    }
+    return Response.notFound();
   }
 
   @Delete("/{id}")
   public void deleteNote(@PathParam("id") long id, KestrelResponse res) {
-    int deleted = database.update("DELETE FROM notes WHERE id = ?", id);
+    int deleted = repository.deleteById(id);
     if (deleted > 0) {
       res.noContent();
     } else {

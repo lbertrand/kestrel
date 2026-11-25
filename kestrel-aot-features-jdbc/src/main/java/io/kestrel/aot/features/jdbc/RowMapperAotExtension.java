@@ -1,6 +1,7 @@
 package io.kestrel.aot.features.jdbc;
 
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -28,7 +29,9 @@ import com.google.auto.service.AutoService;
 public class RowMapperAotExtension implements KestrelAotExtension {
 
   private ProcessingEnvironment processingEnv;
-  private final Map<String, TypeElement> targets = new LinkedHashMap<>();
+  private final Map<String, TypeElement> pendingTargets = new LinkedHashMap<>();
+  private final Set<String> generatedMappers = new HashSet<>();
+  private final Set<String> checkedRowMapperTypes = new HashSet<>();
   private boolean hasErrors;
 
   @Override
@@ -43,6 +46,15 @@ public class RowMapperAotExtension implements KestrelAotExtension {
 
   @Override
   public void analyze(RoundEnvironment roundEnv) {
+    if (!JdbcBoundaryValidator.validateRowMapperDeclarations(
+        roundEnv, checkedRowMapperTypes, processingEnv)) {
+      hasErrors = true;
+    }
+    analyzeRowMapped(roundEnv);
+    validateColumnAnnotations(roundEnv);
+  }
+
+  private void analyzeRowMapped(RoundEnvironment roundEnv) {
     for (Element element : roundEnv.getElementsAnnotatedWith(RowMapped.class)) {
       if (!(element instanceof TypeElement typeElement) || !isAccessibleRecord(typeElement)) {
         reportError(
@@ -50,10 +62,20 @@ public class RowMapperAotExtension implements KestrelAotExtension {
         hasErrors = true;
         continue;
       }
-      if (validateRecordComponents(typeElement)) {
-        targets.putIfAbsent(typeElement.getQualifiedName().toString(), typeElement);
+      if (JdbcBoundaryValidator.hasMediaMarker(typeElement)) {
+        hasErrors = true;
+        continue;
+      }
+      String fqcn = typeElement.getQualifiedName().toString();
+      if (!generatedMappers.contains(fqcn)
+          && !pendingTargets.containsKey(fqcn)
+          && validateRecordComponents(typeElement)) {
+        pendingTargets.put(fqcn, typeElement);
       }
     }
+  }
+
+  private void validateColumnAnnotations(RoundEnvironment roundEnv) {
     for (Element element : roundEnv.getElementsAnnotatedWith(Column.class)) {
       Column column = element.getAnnotation(Column.class);
       if (column != null && column.value().isBlank()) {
@@ -64,14 +86,20 @@ public class RowMapperAotExtension implements KestrelAotExtension {
   }
 
   @Override
-  public void generate() throws IOException {
-    if (targets.isEmpty() || hasErrors) {
+  public void generateInitial() throws IOException {
+    if (pendingTargets.isEmpty() || hasErrors) {
       return;
     }
-    for (TypeElement target : targets.values()) {
-      RowMapperClassGenerator.generate(target, processingEnv);
+    for (Map.Entry<String, TypeElement> entry : pendingTargets.entrySet()) {
+      if (generatedMappers.add(entry.getKey())) {
+        RowMapperClassGenerator.generate(entry.getValue(), processingEnv);
+      }
     }
+    pendingTargets.clear();
   }
+
+  @Override
+  public void generate() {}
 
   private boolean validateRecordComponents(TypeElement recordType) {
     for (RecordComponentElement component : recordType.getRecordComponents()) {

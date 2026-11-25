@@ -12,19 +12,28 @@ import io.kestrel.media.json.JsonCodec;
 /** Programmatic JDBC routes and schema initialization for {@link ExampleApp}. */
 public final class NoteRoutes {
 
+  /** Persistence record mapped from JDBC rows (kept separate from HTTP {@code @Json} DTOs). */
+  public record NoteRow(long id, String title, String body) {}
+
+  /** HTTP JSON response DTO for a note. */
   @Json
-  public record Note(long id, String title, String body) {}
+  public record NoteResponse(long id, String title, String body) {
+    static NoteResponse from(NoteRow row) {
+      return new NoteResponse(row.id(), row.title(), row.body());
+    }
+  }
 
   @Json
   public record CreateNoteRequest(String title, String body) {}
 
-  public static final JsonCodec<Note> NOTE_CODEC = JsonCodec.of(Note.class);
-  public static final JsonCodec<List<Note>> NOTE_LIST_CODEC = JsonCodec.listOf(Note.class);
+  public static final JsonCodec<NoteResponse> NOTE_CODEC = JsonCodec.of(NoteResponse.class);
+  public static final JsonCodec<List<NoteResponse>> NOTE_LIST_CODEC =
+      JsonCodec.listOf(NoteResponse.class);
   public static final JsonCodec<CreateNoteRequest> CREATE_NOTE_CODEC =
       JsonCodec.of(CreateNoteRequest.class);
 
-  private static final RowMapper<Note> NOTE_MAPPER =
-      row -> new Note(row.getLong("id"), row.getString("title"), row.getString("body"));
+  private static final RowMapper<NoteRow> NOTE_MAPPER =
+      row -> new NoteRow(row.getLong("id"), row.getString("title"), row.getString("body"));
 
   private NoteRoutes() {}
 
@@ -47,13 +56,16 @@ public final class NoteRoutes {
           "/",
           (req, res) ->
               res.ok(
-                  db.query("SELECT id, title, body FROM notes ORDER BY id", NOTE_MAPPER),
+                  db.query("SELECT id, title, body FROM notes ORDER BY id", NOTE_MAPPER).stream()
+                      .map(NoteResponse::from)
+                      .toList(),
                   NOTE_LIST_CODEC));
       router.get(
           "/{id}",
           (req, res) -> {
             long id = req.pathParam("id", Long.class).orElseThrow();
             db.queryOne("SELECT id, title, body FROM notes WHERE id = ?", NOTE_MAPPER, id)
+                .map(NoteResponse::from)
                 .ifPresentOrElse(
                     note -> res.ok(note, NOTE_CODEC),
                     () ->
@@ -71,7 +83,7 @@ public final class NoteRoutes {
                         input.title(),
                         input.body())
                     .orElseThrow();
-            res.created(new Note(id, input.title(), input.body()), NOTE_CODEC);
+            res.created(new NoteResponse(id, input.title(), input.body()), NOTE_CODEC);
           });
       router.delete(
           "/{id}",

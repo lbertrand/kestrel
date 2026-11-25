@@ -17,6 +17,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-core-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>
         </dependency>

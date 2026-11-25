@@ -56,6 +56,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
 
   @Override
   public <T> List<T> query(String sql, RowMapper<T> mapper, Object... params) {
+    SqlGuard.validateQuery(sql, config.forbidSelectStar());
     try (Connection conn = acquireConnection()) {
       return JdbcSupport.query(conn, sql, mapper, params);
     } catch (SQLException e) {
@@ -65,6 +66,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
 
   @Override
   public <T> Optional<T> queryOne(String sql, RowMapper<T> mapper, Object... params) {
+    SqlGuard.validateQuery(sql, config.forbidSelectStar());
     try (Connection conn = acquireConnection()) {
       return JdbcSupport.queryOne(conn, sql, mapper, params);
     } catch (SQLException e) {
@@ -121,7 +123,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
     try (Connection conn = acquireConnection()) {
       boolean previousAutoCommit = conn.getAutoCommit();
       conn.setAutoCommit(false);
-      JdbcTransaction tx = new JdbcTransaction(conn);
+      JdbcTransaction tx = new JdbcTransaction(conn, config.forbidSelectStar());
       try {
         T result = work.apply(tx);
         if (tx.isRollbackOnly()) {
@@ -270,19 +272,23 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
   private static final class JdbcTransaction implements Transaction {
 
     private final Connection connection;
+    private final boolean forbidSelectStar;
     private boolean rollbackOnly;
 
-    private JdbcTransaction(Connection connection) {
+    private JdbcTransaction(Connection connection, boolean forbidSelectStar) {
       this.connection = connection;
+      this.forbidSelectStar = forbidSelectStar;
     }
 
     @Override
     public <T> List<T> query(String sql, RowMapper<T> mapper, Object... params) {
+      SqlGuard.validateQuery(sql, forbidSelectStar);
       return JdbcSupport.query(connection, sql, mapper, params);
     }
 
     @Override
     public <T> Optional<T> queryOne(String sql, RowMapper<T> mapper, Object... params) {
+      SqlGuard.validateQuery(sql, forbidSelectStar);
       return JdbcSupport.queryOne(connection, sql, mapper, params);
     }
 

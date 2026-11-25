@@ -179,8 +179,12 @@ class DatabaseIntegrationTest {
                   row.getOptionalUuid("external_id"),
                   row.getOptionalBytes("payload"));
 
+      final String itemColumns =
+          "id, qty, nullable_qty, nullable_long, nullable_double, nullable_float, nullable_short,"
+              + " nullable_active, price, ratio, rank, active, name, status, amount, created_at,"
+              + " due_date, updated_at, external_id, payload, optional_note";
       Optional<ItemRow> fetched =
-          db.queryOne("SELECT * FROM items WHERE id = ?", mapper, id.getAsLong());
+          db.queryOne("SELECT " + itemColumns + " FROM items WHERE id = ?", mapper, id.getAsLong());
       assertThat(fetched).isPresent();
       ItemRow item = fetched.orElseThrow();
       assertThat(item.qty()).isEqualTo(5);
@@ -209,7 +213,8 @@ class DatabaseIntegrationTest {
       assertThat(item.optionalTraceId()).contains(uuid);
       assertThat(item.optionalBlob()).isPresent();
 
-      assertThat(db.queryOne("SELECT * FROM items WHERE id = ?", mapper, -999L)).isEmpty();
+      assertThat(db.queryOne("SELECT " + itemColumns + " FROM items WHERE id = ?", mapper, -999L))
+          .isEmpty();
       assertThat(
               db.queryOne(
                   "SELECT nullable_qty FROM items WHERE id = ?",
@@ -225,8 +230,8 @@ class DatabaseIntegrationTest {
                   new Object[] {2, 3.0, 1.0f, (short) 2, false, "B", Status.ARCHIVED}));
       assertThat(counts).containsExactly(1, 1);
 
-      assertThat(db.query("SELECT * FROM items ORDER BY id", mapper)).hasSize(3);
-      assertThatThrownBy(() -> db.queryOne("SELECT * FROM items", mapper))
+      assertThat(db.query("SELECT " + itemColumns + " FROM items ORDER BY id", mapper)).hasSize(3);
+      assertThatThrownBy(() -> db.queryOne("SELECT " + itemColumns + " FROM items", mapper))
           .isInstanceOf(DatabaseException.class)
           .hasMessageContaining("multiple rows");
 
@@ -259,7 +264,7 @@ class DatabaseIntegrationTest {
           stringUuid.toString());
 
       db.queryOne(
-          "SELECT * FROM nulls_test WHERE id = 1",
+          "SELECT id, ts, dt, u_col FROM nulls_test WHERE id = 1",
           row -> {
             assertThat(row.getInstant("ts")).isNull();
             assertThat(row.getLocalDate("dt")).isNull();
@@ -276,99 +281,103 @@ class DatabaseIntegrationTest {
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getInt("missing_col")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getInt("missing_col")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getString("missing_col")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getString("missing_col")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getNullableInt("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getNullableInt("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getNullableLong("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getNullableLong("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getNullableDouble("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1",
+                      r -> r.getNullableDouble("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getNullableFloat("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getNullableFloat("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getNullableShort("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getNullableShort("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1",
+                      "SELECT id FROM nulls_test WHERE id = 1",
                       r -> r.getNullableBoolean("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
-              () -> db.queryOne("SELECT * FROM nulls_test WHERE id = 1", r -> r.getLong("missing")))
-          .isInstanceOf(DatabaseException.class);
-      assertThatThrownBy(
               () ->
-                  db.queryOne("SELECT * FROM nulls_test WHERE id = 1", r -> r.getDouble("missing")))
-          .isInstanceOf(DatabaseException.class);
-      assertThatThrownBy(
-              () ->
-                  db.queryOne("SELECT * FROM nulls_test WHERE id = 1", r -> r.getFloat("missing")))
-          .isInstanceOf(DatabaseException.class);
-      assertThatThrownBy(
-              () ->
-                  db.queryOne("SELECT * FROM nulls_test WHERE id = 1", r -> r.getShort("missing")))
+                  db.queryOne("SELECT id FROM nulls_test WHERE id = 1", r -> r.getLong("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getBoolean("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getDouble("missing")))
+          .isInstanceOf(DatabaseException.class);
+      assertThatThrownBy(
+              () ->
+                  db.queryOne("SELECT id FROM nulls_test WHERE id = 1", r -> r.getFloat("missing")))
+          .isInstanceOf(DatabaseException.class);
+      assertThatThrownBy(
+              () ->
+                  db.queryOne("SELECT id FROM nulls_test WHERE id = 1", r -> r.getShort("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getBigDecimal("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getBoolean("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getInstant("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getBigDecimal("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getLocalDate("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getInstant("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
                   db.queryOne(
-                      "SELECT * FROM nulls_test WHERE id = 1", r -> r.getLocalDateTime("missing")))
-          .isInstanceOf(DatabaseException.class);
-      assertThatThrownBy(
-              () -> db.queryOne("SELECT * FROM nulls_test WHERE id = 1", r -> r.getUuid("missing")))
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getLocalDate("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () ->
-                  db.queryOne("SELECT * FROM nulls_test WHERE id = 1", r -> r.getBytes("missing")))
+                  db.queryOne(
+                      "SELECT id FROM nulls_test WHERE id = 1", r -> r.getLocalDateTime("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
-              () -> db.queryOne("SELECT * FROM nulls_test WHERE id = 1", r -> r.isNull("missing")))
+              () ->
+                  db.queryOne("SELECT id FROM nulls_test WHERE id = 1", r -> r.getUuid("missing")))
+          .isInstanceOf(DatabaseException.class);
+      assertThatThrownBy(
+              () ->
+                  db.queryOne("SELECT id FROM nulls_test WHERE id = 1", r -> r.getBytes("missing")))
+          .isInstanceOf(DatabaseException.class);
+      assertThatThrownBy(
+              () -> db.queryOne("SELECT id FROM nulls_test WHERE id = 1", r -> r.isNull("missing")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(
               () -> db.queryOne("SELECT id FROM nulls_test WHERE id = 1", r -> r.getUuid("id")))
           .isInstanceOf(DatabaseException.class);
 
-      assertThatThrownBy(() -> db.query("SELECT * FROM missing_tbl", r -> r.getInt("id")))
+      assertThatThrownBy(() -> db.query("SELECT id FROM missing_tbl", r -> r.getInt("id")))
           .isInstanceOf(DatabaseException.class);
       assertThatThrownBy(() -> db.execute("INVALID SQL")).isInstanceOf(DatabaseException.class);
       assertThatThrownBy(() -> db.insertAndReturnKey("INSERT INTO missing_tbl VALUES (1)"))

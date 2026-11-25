@@ -29,6 +29,7 @@ public final class DatabaseConfig {
   private final @Nullable String connectionTestQuery;
   private final boolean autoCommit;
   private final boolean readOnly;
+  private final boolean forbidSelectStar;
   private final Map<String, String> dataSourceProperties;
 
   private DatabaseConfig(Builder builder) {
@@ -47,6 +48,7 @@ public final class DatabaseConfig {
     this.connectionTestQuery = builder.connectionTestQuery;
     this.autoCommit = builder.autoCommit;
     this.readOnly = builder.readOnly;
+    this.forbidSelectStar = builder.forbidSelectStar;
     this.dataSourceProperties = Map.copyOf(builder.dataSourceProperties);
   }
 
@@ -96,6 +98,7 @@ public final class DatabaseConfig {
     scoped.getString("connection-test-query").ifPresent(builder::connectionTestQuery);
     scoped.getBoolean("auto-commit").ifPresent(builder::autoCommit);
     scoped.getBoolean("read-only").ifPresent(builder::readOnly);
+    scoped.getBoolean("forbid-select-star").ifPresent(builder::forbidSelectStar);
     return builder.build();
   }
 
@@ -142,6 +145,15 @@ public final class DatabaseConfig {
    */
   public Duration validationTimeout() {
     return validationTimeout;
+  }
+
+  /**
+   * Returns whether top-level {@code SELECT *} queries are rejected by default.
+   *
+   * @return {@code true} if {@code SELECT *} queries are forbidden.
+   */
+  public boolean forbidSelectStar() {
+    return forbidSelectStar;
   }
 
   /**
@@ -202,6 +214,7 @@ public final class DatabaseConfig {
     private @Nullable String connectionTestQuery;
     private boolean autoCommit = true;
     private boolean readOnly;
+    private boolean forbidSelectStar = true;
     private final Map<String, String> dataSourceProperties = new LinkedHashMap<>();
 
     private Builder(String jdbcUrl) {
@@ -374,6 +387,27 @@ public final class DatabaseConfig {
      */
     public Builder readOnly(boolean readOnly) {
       this.readOnly = readOnly;
+      return this;
+    }
+
+    /**
+     * Configures whether top-level {@code SELECT *} queries are rejected. Enabled by default.
+     *
+     * @param forbidSelectStar {@code true} to reject {@code SELECT *}.
+     * @return This builder.
+     */
+    public Builder forbidSelectStar(boolean forbidSelectStar) {
+      this.forbidSelectStar = forbidSelectStar;
+      return this;
+    }
+
+    /**
+     * Allows top-level {@code SELECT *} queries (disables {@link #forbidSelectStar(boolean)}).
+     *
+     * @return This builder.
+     */
+    public Builder allowSelectStar() {
+      this.forbidSelectStar = false;
       return this;
     }
 

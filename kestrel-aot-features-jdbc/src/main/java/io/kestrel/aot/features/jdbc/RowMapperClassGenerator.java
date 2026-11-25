@@ -198,7 +198,7 @@ final class RowMapperClassGenerator {
     body.addStatement("var $L = row.$L($S)", varName, method, colName);
   }
 
-  private static String resolveColumnName(RecordComponentElement component) {
+  static String resolveColumnName(RecordComponentElement component) {
     Column col = component.getAnnotation(Column.class);
     if (col != null) {
       return col.value().trim();
@@ -210,7 +210,7 @@ final class RowMapperClassGenerator {
     return name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
   }
 
-  private static ClassName mapperClassName(ProcessingEnvironment env, TypeElement recordType) {
+  static ClassName mapperClassName(ProcessingEnvironment env, TypeElement recordType) {
     String pkg = env.getElementUtils().getPackageOf(recordType).getQualifiedName().toString();
     List<String> names = new ArrayList<>();
     Element current = recordType;

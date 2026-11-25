@@ -467,26 +467,28 @@ class ExampleAotAppTest {
 
   @Test
   void jdbcNotesCrudWorks(KestrelClient client) {
-    JsonCodec<Note> noteCodec = JsonCodec.of(Note.class);
-    JsonCodec<List<Note>> noteListCodec = JsonCodec.listOf(Note.class);
+    JsonCodec<NoteResponse> noteCodec = JsonCodec.of(NoteResponse.class);
+    JsonCodec<List<NoteResponse>> noteListCodec = JsonCodec.listOf(NoteResponse.class);
+    JsonCodec<List<NoteSummaryResponse>> summaryListCodec =
+        JsonCodec.listOf(NoteSummaryResponse.class);
 
-    Note created =
+    NoteResponse created =
         client
             .post("/notes")
-            .body("{\"title\":\"AOT Note\",\"body\":\"Stored via RowMapper\"}")
+            .body("{\"title\":\"AOT Note\",\"body\":\"Stored via Repository\"}")
             .exchange()
             .expectStatus(201)
             .expectBody(noteCodec)
             .get();
     assertThat(created.title()).isEqualTo("AOT Note");
-    assertThat(created.body()).isEqualTo("Stored via RowMapper");
+    assertThat(created.body()).isEqualTo("Stored via Repository");
 
     client
         .get("/notes/" + created.id())
         .exchange()
         .expectStatus(200)
         .expectBody(noteCodec)
-        .satisfies(n -> assertThat(n.body()).isEqualTo("Stored via RowMapper"));
+        .satisfies(n -> assertThat(n.body()).isEqualTo("Stored via Repository"));
 
     client
         .get("/notes")
@@ -495,6 +497,28 @@ class ExampleAotAppTest {
         .expectBodyList(noteListCodec)
         .satisfies(
             list -> assertThat(list).anySatisfy(n -> assertThat(n.id()).isEqualTo(created.id())));
+
+    client
+        .get("/notes/summaries")
+        .exchange()
+        .expectStatus(200)
+        .expectBodyList(summaryListCodec)
+        .satisfies(
+            list ->
+                assertThat(list)
+                    .anySatisfy(
+                        s -> {
+                          assertThat(s.id()).isEqualTo(created.id());
+                          assertThat(s.title()).isEqualTo("AOT Note");
+                        }));
+
+    client
+        .put("/notes/" + created.id())
+        .body("{\"title\":\"Updated Note\",\"body\":\"Updated Body\"}")
+        .exchange()
+        .expectStatus(200)
+        .expectBody(noteCodec)
+        .satisfies(n -> assertThat(n.title()).isEqualTo("Updated Note"));
 
     client.delete("/notes/" + created.id()).exchange().expectStatus(204);
     client.get("/notes/" + created.id()).exchange().expectStatus(404);
