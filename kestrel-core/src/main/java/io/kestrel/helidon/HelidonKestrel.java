@@ -26,6 +26,8 @@ import org.jspecify.annotations.Nullable;
 /** Helidon-specific implementation of the Kestrel server. */
 public final class HelidonKestrel implements Kestrel {
 
+  private static final System.Logger LOGGER = System.getLogger(HelidonKestrel.class.getName());
+
   private @Nullable WebServer server;
   private final List<LifecycleComponent> components;
   private final Config config;
@@ -218,11 +220,11 @@ public final class HelidonKestrel implements Kestrel {
   public void start(int port) {
     this.port = port;
     buildAndStartServer();
-    System.out.println(
-        "Kestrel server starting on host "
-            + this.config.getString(Defaults.SERVER_HOST_KEY).orElse(Defaults.DEFAULT_HOST)
-            + " and port "
-            + actualPort());
+    LOGGER.log(
+        System.Logger.Level.INFO,
+        "Kestrel server starting on host {0} and port {1}",
+        this.config.getString(Defaults.SERVER_HOST_KEY).orElse(Defaults.DEFAULT_HOST),
+        Integer.toString(actualPort()));
 
     // Add a shutdown hook for graceful shutdown
     Runtime.getRuntime().addShutdownHook(new Thread(this::stop));
@@ -230,7 +232,7 @@ public final class HelidonKestrel implements Kestrel {
 
   @Override
   public void stop() {
-    System.out.println("Kestrel server shutting down...");
+    LOGGER.log(System.Logger.Level.INFO, "Kestrel server shutting down...");
     if (server != null) {
       server.stop();
     }
@@ -246,10 +248,10 @@ public final class HelidonKestrel implements Kestrel {
       try {
         closeableConfig.close();
       } catch (Exception e) {
-        System.err.println("Error closing Kestrel config: " + e.getMessage());
+        LOGGER.log(System.Logger.Level.ERROR, "Error closing Kestrel config", e);
       }
     }
-    System.out.println("Kestrel server shut down.");
+    LOGGER.log(System.Logger.Level.INFO, "Kestrel server shut down.");
   }
 
   /**

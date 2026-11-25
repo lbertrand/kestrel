@@ -28,9 +28,11 @@ import javax.tools.Diagnostic;
 
 import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.ConfigPrefix;
+import io.kestrel.aot.annotations.CookieParam;
 import io.kestrel.aot.annotations.Delete;
 import io.kestrel.aot.annotations.ExceptionHandler;
 import io.kestrel.aot.annotations.Get;
+import io.kestrel.aot.annotations.HeaderParam;
 import io.kestrel.aot.annotations.Inject;
 import io.kestrel.aot.annotations.Patch;
 import io.kestrel.aot.annotations.Path;
@@ -49,7 +51,6 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.MethodSpec;
-import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
@@ -62,7 +63,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
   private final List<ProviderEntry> generatedProviderEntries = new ArrayList<>();
   private List<MediaGenerator> mediaGenerators;
   private MediaProcessor mediaProcessor;
-  private List<ParameterValidatorGenerator> paramValidators;
+  private RouteParameterCodegen parameterCodegen;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -75,12 +76,13 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       mediaGenerators.add(generator);
     }
     this.mediaProcessor = new MediaProcessor(processingEnv, mediaGenerators);
-    this.paramValidators = new ArrayList<>();
+    List<ParameterValidatorGenerator> paramValidators = new ArrayList<>();
     for (ParameterValidatorGenerator validator :
         ServiceLoader.load(ParameterValidatorGenerator.class, getClass().getClassLoader())) {
       validator.init(processingEnv);
       paramValidators.add(validator);
     }
+    this.parameterCodegen = new RouteParameterCodegen(processingEnv, paramValidators);
   }
 
   @Override
@@ -94,6 +96,8 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         Path.class.getName(),
         PathParam.class.getName(),
         QueryParam.class.getName(),
+        HeaderParam.class.getName(),
+        CookieParam.class.getName(),
         Body.class.getName(),
         Value.class.getName(),
         ConfigPrefix.class.getName(),
@@ -277,7 +281,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     }
     List<String> args = new ArrayList<>();
     boolean methodNeedsConfig =
-        processParameters(
+        parameterCodegen.processParameters(
             lambdaBody,
             args,
             method,
@@ -307,58 +311,6 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
             .build();
 
     ctx.configureMethod().addCode("router.$L($S, $L);\n", routeMeta.verb(), fullPath, lambda);
-  }
-
-  private boolean processParameters(
-      CodeBlock.Builder body,
-      List<String> args,
-      ExecutableElement method,
-      MediaContext context,
-      Map<VariableElement, String> startupRouteVars,
-      TypeSpec.Builder typeBuilder) {
-    boolean needsConfig = false;
-    for (VariableElement param : method.getParameters()) {
-      String argName = param.getSimpleName().toString();
-      TypeName type = TypeName.get(param.asType());
-
-      Value valueAnno = param.getAnnotation(Value.class);
-      PathParam pathAnno = param.getAnnotation(PathParam.class);
-      QueryParam queryAnno = param.getAnnotation(QueryParam.class);
-      Body bodyAnno = param.getAnnotation(Body.class);
-
-      if (startupRouteVars.containsKey(param)) {
-        argName = startupRouteVars.get(param);
-      } else if (valueAnno != null) {
-        needsConfig = true;
-        ConfigCodegen.emitValueInjection(body, argName, "config", param, valueAnno, processingEnv);
-      } else if (pathAnno != null) {
-        generateLookup(body, "pathParam", pathAnno.value(), argName, type, false);
-        emitParameterValidations(body, param, argName, typeBuilder);
-      } else if (queryAnno != null) {
-        generateLookup(body, "queryParam", queryAnno.value(), argName, type, true);
-        emitParameterValidations(body, param, argName, typeBuilder);
-      } else if (bodyAnno != null) {
-        String fieldName = context.typeToField.get(param.asType().toString());
-        MediaGenerator gen = context.typeToGenerator.get(param.asType().toString());
-        if (gen != null) {
-          body.add("var $L = $L;\n", argName, gen.generateRead(fieldName, "req", param.asType()));
-          emitParameterValidations(body, param, argName, typeBuilder);
-        }
-      } else if (type.toString().contains("KestrelResponse")) {
-        argName = "res";
-      } else if (type.toString().contains("KestrelRequest")) {
-        argName = "req";
-      }
-      args.add(argName);
-    }
-    return needsConfig;
-  }
-
-  private void emitParameterValidations(
-      CodeBlock.Builder body, VariableElement param, String argName, TypeSpec.Builder typeBuilder) {
-    for (ParameterValidatorGenerator validator : paramValidators) {
-      validator.generateParameterValidation(param, argName, typeBuilder).ifPresent(body::add);
-    }
   }
 
   private record ProviderContext(
@@ -430,24 +382,6 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       int status = method.getAnnotation(Post.class) != null ? 201 : 200;
       body.addStatement("res.status($L)", status);
       body.add(gen.generateWrite(fieldName, "res", value));
-    }
-  }
-
-  private void generateLookup(
-      CodeBlock.Builder body, String method, String key, String var, TypeName type, boolean opt) {
-    TypeName typeToLookup = type.isPrimitive() ? type.box() : type;
-    if (opt) {
-      if (type.toString().startsWith("java.util.Optional")) {
-        ParameterizedTypeName ptn = (ParameterizedTypeName) type;
-        TypeName genericType = ptn.typeArguments().get(0);
-        body.add("$T $L = req.$L($S, $T.class);\n", type, var, method, key, genericType);
-      } else {
-        body.add(
-            "$T $L = req.$L($S, $T.class).orElse(null);\n", type, var, method, key, typeToLookup);
-      }
-    } else {
-      body.add(
-          "$T $L = req.$L($S, $T.class).orElseThrow();\n", type, var, method, key, typeToLookup);
     }
   }
 

@@ -2,7 +2,10 @@ package io.kestrel.helidon;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -10,6 +13,7 @@ import io.kestrel.KestrelRequest;
 import io.kestrel.exception.MediaMappingException;
 import io.kestrel.media.MediaReader;
 
+import io.helidon.http.HeaderNames;
 import io.helidon.webserver.http.ServerRequest;
 
 /** An implementation of KestrelRequest that wraps a Helidon ServerRequest. */
@@ -64,5 +68,69 @@ public class HelidonKestrelRequest implements KestrelRequest {
   @Override
   public String body() {
     return this.helidonRequest.content().as(String.class);
+  }
+
+  @Override
+  public Optional<String> header(String name) {
+    Objects.requireNonNull(name, "name must not be null");
+    return this.helidonRequest.headers().first(HeaderNames.create(name));
+  }
+
+  @Override
+  public <T> Optional<T> header(String name, Class<T> type) {
+    Objects.requireNonNull(type, "type must not be null");
+    return header(name).flatMap(value -> RequestValueConverter.convert(value, type));
+  }
+
+  @Override
+  public List<String> headers(String name) {
+    Objects.requireNonNull(name, "name must not be null");
+    return List.copyOf(this.helidonRequest.headers().all(HeaderNames.create(name), List::of));
+  }
+
+  @Override
+  public Map<String, List<String>> headers() {
+    return copyMultiMap(this.helidonRequest.headers().toMap());
+  }
+
+  @Override
+  public Optional<String> cookie(String name) {
+    Objects.requireNonNull(name, "name must not be null");
+    return this.helidonRequest.headers().cookies().first(name).asOptional();
+  }
+
+  @Override
+  public <T> Optional<T> cookie(String name, Class<T> type) {
+    Objects.requireNonNull(type, "type must not be null");
+    return cookie(name).flatMap(value -> RequestValueConverter.convert(value, type));
+  }
+
+  @Override
+  public Map<String, List<String>> cookies() {
+    return copyMultiMap(this.helidonRequest.headers().cookies().toMap());
+  }
+
+  @Override
+  public String method() {
+    return this.helidonRequest.prologue().method().text();
+  }
+
+  @Override
+  public String path() {
+    return this.helidonRequest.path().path();
+  }
+
+  @Override
+  public String uri() {
+    return this.helidonRequest.requestedUri().toUri().toString();
+  }
+
+  private static Map<String, List<String>> copyMultiMap(Map<String, List<String>> source) {
+    if (source.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, List<String>> copy = new LinkedHashMap<>(source.size());
+    source.forEach((key, values) -> copy.put(key, List.copyOf(values)));
+    return Collections.unmodifiableMap(copy);
   }
 }

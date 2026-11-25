@@ -2,6 +2,7 @@ package io.kestrel;
 
 import java.io.InputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import io.kestrel.media.MediaReader;
@@ -84,6 +85,87 @@ public interface KestrelRequest {
    * @return The raw request body as a String.
    */
   String body();
+
+  /**
+   * Gets the first value of an HTTP request header by case-insensitive name.
+   *
+   * @param name The header name.
+   * @return An {@link Optional} containing the header value, or empty if absent.
+   */
+  Optional<String> header(String name);
+
+  /**
+   * Gets the first value of an HTTP request header converted to {@code type}.
+   *
+   * @param name The header name.
+   * @param type The target scalar class (e.g., {@code String.class}, {@code Long.class}).
+   * @param <T> The target type.
+   * @return An {@link Optional} containing the converted header value, or empty if absent or
+   *     unparseable.
+   */
+  <T> Optional<T> header(String name, Class<T> type);
+
+  /**
+   * Gets all values for the given HTTP request header name.
+   *
+   * @param name The header name.
+   * @return An immutable list of header values (empty if absent).
+   */
+  List<String> headers(String name);
+
+  /**
+   * Gets an immutable view of all HTTP request headers.
+   *
+   * @return A map of header names to immutable lists of values.
+   */
+  Map<String, List<String>> headers();
+
+  /**
+   * Gets the first value of an HTTP cookie by name.
+   *
+   * @param name The cookie name.
+   * @return An {@link Optional} containing the cookie value, or empty if absent.
+   */
+  Optional<String> cookie(String name);
+
+  /**
+   * Gets the first value of an HTTP cookie converted to {@code type}.
+   *
+   * @param name The cookie name.
+   * @param type The target scalar class.
+   * @param <T> The target type.
+   * @return An {@link Optional} containing the converted cookie value, or empty if absent or
+   *     unparseable.
+   */
+  <T> Optional<T> cookie(String name, Class<T> type);
+
+  /**
+   * Gets an immutable view of all HTTP request cookies.
+   *
+   * @return A map of cookie names to immutable lists of values.
+   */
+  Map<String, List<String>> cookies();
+
+  /**
+   * Returns the HTTP method name (for example {@code "GET"} or {@code "POST"}).
+   *
+   * @return The HTTP method name.
+   */
+  String method();
+
+  /**
+   * Returns the decoded request path (for example {@code "/api/items/42"}).
+   *
+   * @return The decoded request path.
+   */
+  String path();
+
+  /**
+   * Returns the full requested URI string.
+   *
+   * @return The full request URI.
+   */
+  String uri();
 
   /**
    * Returns the active trace identifier bound to the current request scope, or {@code "none"} if

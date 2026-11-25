@@ -33,8 +33,19 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder filter(KestrelFilter filter) {
-    this.filters.add(filter);
+    this.filters.add(Objects.requireNonNull(filter, "filter must not be null"));
     return this;
+  }
+
+  /**
+   * Adds a path-scoped filter to the server for requests matching {@code pathPrefix}.
+   *
+   * @param pathPrefix The path prefix to match (for example {@code "/api"} or {@code "/api/*"}).
+   * @param filter The filter to apply for matching requests.
+   * @return This builder instance for chaining.
+   */
+  public KestrelBuilder filter(String pathPrefix, KestrelFilter filter) {
+    return filter(KestrelFilter.forPathPrefix(pathPrefix, filter));
   }
 
   /**
