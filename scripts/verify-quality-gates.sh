@@ -54,7 +54,11 @@ fi
 
 if [[ "${RUN_SECURITY}" == "true" ]]; then
   echo "==> Running OWASP Dependency-Check aggregate scan (CVSS >= 7 fail threshold)..."
-  ./mvnw verify -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Psecurity-audit
+  ARGS=(-DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Psecurity-audit)
+  if [[ -n "${NVD_API_KEY:-}" ]]; then
+    ARGS+=("-DnvdApiKey=${NVD_API_KEY}")
+  fi
+  ./mvnw verify "${ARGS[@]}"
 fi
 
 echo "==> All requested quality gates passed."

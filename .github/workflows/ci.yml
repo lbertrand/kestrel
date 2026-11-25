@@ -73,7 +73,12 @@ jobs:
       - name: Run OWASP Dependency-Check
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: ./mvnw verify -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Psecurity-audit
+        run: |
+          ARGS=(-DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Psecurity-audit)
+          if [[ -n "${NVD_API_KEY}" ]]; then
+            ARGS+=("-DnvdApiKey=${NVD_API_KEY}")
+          fi
+          ./mvnw verify "${ARGS[@]}"
 
       - name: Upload OWASP Dependency-Check report
         if: always()

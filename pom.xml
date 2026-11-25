@@ -652,7 +652,6 @@
                         <inherited>false</inherited>
                         <configuration>
                             <failBuildOnCVSS>7</failBuildOnCVSS>
-                            <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
                             <suppressionFiles>
                                 <suppressionFile>${session.executionRootDirectory}/owasp-suppressions.xml</suppressionFile>
                             </suppressionFiles>
