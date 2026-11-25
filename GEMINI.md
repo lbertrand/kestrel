@@ -159,3 +159,6 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 
 - **Phase 25: AOT Zero-Reflection Record Mapping** 👉 See [`25_AOT_RECORD_MAPPING.md`](./docs/features/25_AOT_RECORD_MAPPING.md) *(Planned)*  
   *Goal: Provide a zero-reflection `RecordMapper<S, T>` and compile-time `@Mapper` / `@Mapping` triple-module for type-safe DB $\leftrightarrow$ API record conversion with `@Singleton` DI and `@MockBean` support.*
+
+- **Phase 26: Distribution Packaging (`kestrel-bom` & Processor Bundle)** 👉 See [`26_BOM_AND_PACKAGING.md`](./docs/features/26_BOM_AND_PACKAGING.md) *(Planned)*  
+  *Goal: Provide `kestrel-bom`, a single-coordinate `kestrel-aot-processors` aggregator, and optional thin web starters for downstream Maven/Gradle ergonomics while preserving Triple-Module isolation.*
