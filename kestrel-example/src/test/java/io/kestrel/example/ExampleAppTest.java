@@ -518,6 +518,29 @@ class ExampleAppTest {
 
     String generated = client.get("/trace").exchange().expectStatus(200).expectBody().get();
     assertThat(generated).matches("[0-9a-f]{32}");
+
+    client
+        .get("/products/trace")
+        .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        .exchange()
+        .expectStatus(200)
+        .expectBody()
+        .isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
+  }
+
+  @Test
+  void inspectRouteAndScopedFilterWork(KestrelClient client) {
+    client
+        .get("/inspect")
+        .header("X-Client", "mobile")
+        .header("Cookie", "session=abc-123")
+        .exchange()
+        .expectStatus(200)
+        .expectHeader("X-Inspect-Filter", "active")
+        .expectBody()
+        .isEqualTo("GET:/inspect:mobile:abc-123");
+
+    client.get("/hello").exchange().expectStatus(200).expectNoHeader("X-Inspect-Filter");
   }
 
   @Test

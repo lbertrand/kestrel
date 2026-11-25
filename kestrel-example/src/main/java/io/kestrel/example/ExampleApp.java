@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import io.kestrel.Config;
 import io.kestrel.ConfigRef;
+import io.kestrel.FilterChain;
 import io.kestrel.HttpMethod;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelRequest;
@@ -102,6 +103,7 @@ public class ExampleApp {
       router.get("/problem/{id}", ExampleApp::handleProductProblem);
       router.get("/lookup/{id}", PRODUCT_CODEC, ExampleApp::handleLookupProduct);
       router.get("/response/{id}", ExampleApp::handleGetProductResponse);
+      router.get("/trace", (req, res) -> res.ok(req.traceId()));
       router.get(
           "/", (req, res) -> res.ok(new ArrayList<>(PRODUCTS_DB.values()), PRODUCT_LIST_CODEC));
       router.get("/{id}", ExampleApp::handleGetProduct);
@@ -280,11 +282,28 @@ public class ExampleApp {
     };
   }
 
+  private static void inspectFilter(KestrelRequest req, KestrelResponse res, FilterChain chain) {
+    res.header("X-Inspect-Filter", "active");
+    chain.next();
+  }
+
+  private static void handleInspect(KestrelRequest req, KestrelResponse res) {
+    res.ok(
+        req.method()
+            + ":"
+            + req.path()
+            + ":"
+            + req.header("X-Client").orElse("unknown")
+            + ":"
+            + req.cookie("session").orElse("none"));
+  }
+
   public static Kestrel app() {
     Database notesDb = NoteRoutes.createDatabase();
     return Kestrel.create()
         .port(8080)
         .addComponent(notesDb)
+        .filter("/inspect", ExampleApp::inspectFilter)
         .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
         .feature(
             Cors.allowOrigins("https://app.example.com")
@@ -344,6 +363,7 @@ public class ExampleApp {
                   });
 
               r.get("/trace", (req, res) -> res.ok(req.traceId()));
+              r.get("/inspect", ExampleApp::handleInspect);
             })
         .build();
   }
