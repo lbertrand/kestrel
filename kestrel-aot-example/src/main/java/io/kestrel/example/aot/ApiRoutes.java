@@ -2,6 +2,7 @@ package io.kestrel.example.aot;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.kestrel.KestrelResponse;
 import io.kestrel.Response;
@@ -25,20 +26,21 @@ import io.kestrel.media.json.JsonCodec;
 public class ApiRoutes {
 
   private static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
-  private static volatile ProductStore activeStore;
+  private static final AtomicReference<ProductStore> ACTIVE_STORE = new AtomicReference<>();
 
   private final ProductStore store;
 
   /** Constructs {@link ApiRoutes} with a compile-time wired {@link ProductStore}. */
   public ApiRoutes(ProductStore store) {
     this.store = store;
-    activeStore = store;
+    ACTIVE_STORE.set(store);
   }
 
   /** Clears the active product store for test isolation. */
   public static void clearProducts() {
-    if (activeStore != null) {
-      activeStore.clear();
+    ProductStore current = ACTIVE_STORE.get();
+    if (current != null) {
+      current.clear();
     }
   }
 

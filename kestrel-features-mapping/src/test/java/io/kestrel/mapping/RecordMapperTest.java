@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -18,7 +19,8 @@ class RecordMapperTest {
 
   @Test
   void mapsListsSetsOptionalsComposesAndIdentity() {
-    RecordMapper<Source, Target> mapper = s -> new Target(s.id(), s.name().toUpperCase());
+    RecordMapper<Source, Target> mapper =
+        s -> new Target(s.id(), s.name().toUpperCase(Locale.ROOT));
 
     assertThat(mapper.map(new Source(1L, "abc"))).isEqualTo(new Target(1L, "ABC"));
 

@@ -131,12 +131,20 @@ final class CorsFilter implements Filter {
     if (allowAllHeaders || requestedHeadersOpt.isEmpty() || requestedHeadersOpt.get().isBlank()) {
       return true;
     }
-    String[] tokens = requestedHeadersOpt.get().split(",");
-    for (String token : tokens) {
-      String trimmed = token.trim();
-      if (!trimmed.isEmpty() && !allowedHeadersLower.contains(trimmed.toLowerCase(Locale.ROOT))) {
+    String raw = requestedHeadersOpt.get();
+    int start = 0;
+    int len = raw.length();
+    while (start <= len) {
+      int comma = raw.indexOf(',', start);
+      int end = comma < 0 ? len : comma;
+      String token = raw.substring(start, end).trim();
+      if (!token.isEmpty() && !allowedHeadersLower.contains(token.toLowerCase(Locale.ROOT))) {
         return false;
       }
+      if (comma < 0) {
+        break;
+      }
+      start = comma + 1;
     }
     return true;
   }

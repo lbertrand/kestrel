@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -32,7 +33,7 @@ final class JdbcSupport {
         while (rs.next()) {
           results.add(mapper.map(row));
         }
-        return results;
+        return results.isEmpty() ? List.of() : Collections.unmodifiableList(results);
       }
     } catch (SQLException e) {
       throw new DatabaseException("Query failed: " + e.getMessage(), e);

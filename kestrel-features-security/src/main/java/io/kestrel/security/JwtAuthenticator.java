@@ -39,8 +39,8 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
   private final @Nullable String audience;
   private final Duration clockSkew;
   private final Clock clock;
-  private final String rolesClaim;
-  private final String permissionsClaim;
+  private final String[] rolesClaimSegments;
+  private final String[] permissionsClaimSegments;
   private final RolePermissionResolver rolePermissionResolver;
 
   private JwtAuthenticator(Builder builder) {
@@ -58,8 +58,8 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
     this.audience = builder.audience;
     this.clockSkew = builder.clockSkew;
     this.clock = builder.clock;
-    this.rolesClaim = builder.rolesClaim;
-    this.permissionsClaim = builder.permissionsClaim;
+    this.rolesClaimSegments = splitDottedPath(builder.rolesClaim);
+    this.permissionsClaimSegments = splitDottedPath(builder.permissionsClaim);
     this.rolePermissionResolver = builder.rolePermissionResolver;
   }
 
@@ -182,9 +182,9 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
     if (subject.isEmpty()) {
       throw new UnauthorizedException("JWT missing subject claim");
     }
-    Set<String> roles = extractStringSet(resolveClaimPath(claims, rolesClaim), false);
+    Set<String> roles = extractStringSet(resolveClaimPath(claims, rolesClaimSegments), false);
     Set<String> permissions = new LinkedHashSet<>();
-    permissions.addAll(extractStringSet(resolveClaimPath(claims, permissionsClaim), true));
+    permissions.addAll(extractStringSet(resolveClaimPath(claims, permissionsClaimSegments), true));
     permissions.addAll(extractStringSet(claims.get("scope"), true));
     permissions.addAll(extractStringSet(claims.get("scp"), true));
     permissions.addAll(rolePermissionResolver.permissionsForRoles(roles));
@@ -198,13 +198,17 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
     return new Principal(subject, roles, permissions, stringClaims);
   }
 
+  private static String[] splitDottedPath(String path) {
+    return path.indexOf('.') < 0 ? new String[] {path} : path.split("\\.");
+  }
+
   private static @Nullable Object resolveClaimPath(
-      Map<String, @Nullable Object> claims, String path) {
-    if (path.indexOf('.') < 0) {
-      return claims.get(path);
+      Map<String, @Nullable Object> claims, String[] segments) {
+    if (segments.length == 1) {
+      return claims.get(segments[0]);
     }
     Object current = claims;
-    for (String segment : path.split("\\.")) {
+    for (String segment : segments) {
       if (!(current instanceof Map<?, ?> map)) {
         return null;
       }
@@ -237,20 +241,40 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
       return Set.of(raw.trim());
     }
     Set<String> values = new LinkedHashSet<>();
-    for (String part : raw.trim().split("\\s+")) {
-      if (!part.isBlank()) {
-        values.add(part);
+    int len = raw.length();
+    int i = 0;
+    while (i < len) {
+      while (i < len && Character.isWhitespace(raw.charAt(i))) {
+        i++;
+      }
+      int start = i;
+      while (i < len && !Character.isWhitespace(raw.charAt(i))) {
+        i++;
+      }
+      if (start < i) {
+        values.add(raw.substring(start, i));
       }
     }
     return values;
   }
 
   private static String[] splitJwt(String token) {
-    String[] parts = token.split("\\.", -1);
-    if (parts.length != 3 || parts[0].isEmpty() || parts[1].isEmpty() || parts[2].isEmpty()) {
+    int firstDot = token.indexOf('.');
+    if (firstDot <= 0) {
       throw new UnauthorizedException("Malformed JWT token");
     }
-    return parts;
+    int secondDot = token.indexOf('.', firstDot + 1);
+    if (secondDot <= firstDot + 1 || secondDot >= token.length() - 1) {
+      throw new UnauthorizedException("Malformed JWT token");
+    }
+    if (token.indexOf('.', secondDot + 1) >= 0) {
+      throw new UnauthorizedException("Malformed JWT token");
+    }
+    return new String[] {
+      token.substring(0, firstDot),
+      token.substring(firstDot + 1, secondDot),
+      token.substring(secondDot + 1)
+    };
   }
 
   private static Map<String, @Nullable Object> decodeJsonSegment(String segment, String label) {

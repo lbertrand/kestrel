@@ -1,8 +1,8 @@
 package io.kestrel.aot;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -180,10 +180,10 @@ class MediaProcessor {
       }
 
       if (!markers.isEmpty()) {
-        return markers;
+        return List.copyOf(markers);
       }
     }
-    return Collections.emptyList();
+    return List.of();
   }
 
   private MediaGenerator findGenerator(
@@ -227,7 +227,7 @@ class MediaProcessor {
             .replace(",", "_")
             .replace("[]", "_ARRAY")
             .replaceAll("([a-z])([A-Z])", "$1_$2")
-            .toUpperCase();
+            .toUpperCase(Locale.ROOT);
     return name.replaceAll("__+", "_").replaceAll("^_", "").replaceAll("_$", "") + "_ADAPTER";
   }
 }

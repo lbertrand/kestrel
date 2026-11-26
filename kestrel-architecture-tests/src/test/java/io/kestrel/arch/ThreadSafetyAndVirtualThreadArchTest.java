@@ -8,10 +8,16 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Hashtable;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
+import java.util.Properties;
+import java.util.Stack;
+import java.util.Vector;
 import java.util.concurrent.Executors;
 
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -126,6 +132,76 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .callMethod(Executors.class, "newWorkStealingPool")
         .orShould()
         .callMethod(Executors.class, "newScheduledThreadPool", int.class)
+        .check(PRODUCTION_CLASSES);
+  }
+
+  @Test
+  void frameworkRuntimeModulesMustNotHoldLegacyMutableOrSynchronizedFields() {
+    noFields()
+        .that()
+        .areDeclaredInClassesThat()
+        .resideInAPackage("io.kestrel..")
+        .and()
+        .areDeclaredInClassesThat()
+        .resideOutsideOfPackages("io.kestrel.aot..", "io.kestrel.example..", "io.kestrel.testing..")
+        .should()
+        .haveRawType(Hashtable.class)
+        .orShould()
+        .haveRawType(Vector.class)
+        .orShould()
+        .haveRawType(Stack.class)
+        .orShould()
+        .haveRawType(Properties.class)
+        .orShould()
+        .haveRawType(Date.class)
+        .orShould()
+        .haveRawType(Calendar.class)
+        .check(PRODUCTION_CLASSES);
+  }
+
+  @Test
+  void frameworkRuntimeModulesMustUseSystemLoggerInsteadOfStdoutOrStderr() {
+    noClasses()
+        .that()
+        .resideInAPackage("io.kestrel..")
+        .and()
+        .resideOutsideOfPackages(
+            "io.kestrel.example..",
+            "io.kestrel.perf..",
+            "io.kestrel.testing..",
+            "io.kestrel.aot.testing..")
+        .should()
+        .accessField(System.class, "out")
+        .orShould()
+        .accessField(System.class, "err")
+        .check(PRODUCTION_CLASSES);
+  }
+
+  @Test
+  void publicImmutableValueAndConfigTypesMustBeFinalWithFinalFields() {
+    com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes()
+        .that()
+        .haveFullyQualifiedName("io.kestrel.Response")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.ProblemDetail")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.TraceContext")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.security.Principal")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.cors.Cors")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.jdbc.DatabaseConfig")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.httpclient.HttpClientConfig")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.observability.Observability")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.staticfiles.StaticFiles")
+        .should()
+        .haveModifier(JavaModifier.FINAL)
+        .andShould()
+        .haveOnlyFinalFields()
         .check(PRODUCTION_CLASSES);
   }
 

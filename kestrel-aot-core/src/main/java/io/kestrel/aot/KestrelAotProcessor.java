@@ -56,6 +56,11 @@ public class KestrelAotProcessor extends AbstractProcessor {
     extensions.sort(Comparator.comparing(ext -> ext.getClass().getName()));
   }
 
+  @Override
+  public Set<String> getSupportedOptions() {
+    return Set.of(AppHygieneAotExtension.GUARDRAILS_OPTION);
+  }
+
   /**
    * Main processing loop.
    *

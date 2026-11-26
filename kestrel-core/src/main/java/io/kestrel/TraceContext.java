@@ -24,8 +24,7 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
   public static final ScopedValue<TraceContext> CURRENT = ScopedValue.newInstance();
 
   private static final HexFormat HEX = HexFormat.of();
-  private static final int TRACE_ID_BYTES = 16;
-  private static final int SPAN_ID_BYTES = 8;
+  private static final int TRACEPARENT_LENGTH = 55;
   private static final int TRACE_ID_HEX_LEN = 32;
   private static final int SPAN_ID_HEX_LEN = 16;
 
@@ -54,7 +53,7 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
 
   /** Creates a fresh {@link TraceContext} with generated W3C trace and span IDs. */
   public static TraceContext create() {
-    return new TraceContext(generateHexId(TRACE_ID_BYTES), generateHexId(SPAN_ID_BYTES), null);
+    return new TraceContext(generateTraceId(), generateSpanId(), null);
   }
 
   /**
@@ -64,26 +63,40 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
    * @return A {@link TraceContext} with a fresh child span ID, or empty if malformed.
    */
   public static Optional<TraceContext> fromTraceparent(String header) {
-    if (header == null || header.isBlank()) {
+    if (header == null) {
       return Optional.empty();
     }
-    String[] parts = header.trim().toLowerCase(Locale.ROOT).split("-");
-    if (parts.length != 4) {
+    int start = 0;
+    int end = header.length();
+    while (start < end && header.charAt(start) <= ' ') {
+      start++;
+    }
+    while (end > start && header.charAt(end - 1) <= ' ') {
+      end--;
+    }
+    if (!isValidTraceparentSlice(header, start, end)) {
       return Optional.empty();
     }
-    String version = parts[0];
-    String parsedTraceId = parts[1];
-    String parsedParentId = parts[2];
-    String flags = parts[3];
-    if (!isValidHex(version, 2)
-        || "ff".equals(version)
-        || !isValidNonZeroHex(parsedTraceId, TRACE_ID_HEX_LEN)
-        || !isValidNonZeroHex(parsedParentId, SPAN_ID_HEX_LEN)
-        || !isValidHex(flags, 2)) {
-      return Optional.empty();
+    String parsedTraceId = header.substring(start + 3, start + 35).toLowerCase(Locale.ROOT);
+    String parsedParentId = header.substring(start + 36, start + 52).toLowerCase(Locale.ROOT);
+    return Optional.of(new TraceContext(parsedTraceId, generateSpanId(), parsedParentId));
+  }
+
+  private static boolean isValidTraceparentSlice(String header, int start, int end) {
+    if (end - start != TRACEPARENT_LENGTH
+        || header.charAt(start + 2) != '-'
+        || header.charAt(start + 35) != '-'
+        || header.charAt(start + 52) != '-') {
+      return false;
     }
-    return Optional.of(
-        new TraceContext(parsedTraceId, generateHexId(SPAN_ID_BYTES), parsedParentId));
+    boolean invalidVersion =
+        Character.toLowerCase(header.charAt(start)) == 'f'
+            && Character.toLowerCase(header.charAt(start + 1)) == 'f';
+    return !invalidVersion
+        && isValidHexRange(header, start, start + 2)
+        && isValidNonZeroHexRange(header, start + 3, start + 35)
+        && isValidNonZeroHexRange(header, start + 36, start + 52)
+        && isValidHexRange(header, start + 53, start + 55);
   }
 
   /**
@@ -96,7 +109,7 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
     if (header == null || header.isBlank()) {
       return Optional.empty();
     }
-    return Optional.of(new TraceContext(header.trim(), generateHexId(SPAN_ID_BYTES), null));
+    return Optional.of(new TraceContext(header.trim(), generateSpanId(), null));
   }
 
   /** Formats this context as a sampled W3C {@code traceparent} header value. */
@@ -125,29 +138,31 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
     return ScopedValue.where(CURRENT, this).call(op);
   }
 
-  private static String generateHexId(int byteCount) {
-    byte[] bytes = new byte[byteCount];
+  private static String generateTraceId() {
     ThreadLocalRandom random = ThreadLocalRandom.current();
-    do {
-      random.nextBytes(bytes);
-    } while (isAllZero(bytes));
-    return HEX.formatHex(bytes);
-  }
-
-  private static boolean isAllZero(byte[] bytes) {
-    for (byte b : bytes) {
-      if (b != 0) {
-        return false;
-      }
+    long high = random.nextLong();
+    long low = random.nextLong();
+    while (high == 0L && low == 0L) {
+      high = random.nextLong();
+      low = random.nextLong();
     }
-    return true;
+    return HEX.toHexDigits(high) + HEX.toHexDigits(low);
   }
 
-  private static boolean isValidNonZeroHex(String value, int expectedLength) {
-    if (!isValidHex(value, expectedLength)) {
+  private static String generateSpanId() {
+    ThreadLocalRandom random = ThreadLocalRandom.current();
+    long id = random.nextLong();
+    while (id == 0L) {
+      id = random.nextLong();
+    }
+    return HEX.toHexDigits(id);
+  }
+
+  private static boolean isValidNonZeroHexRange(String value, int start, int end) {
+    if (!isValidHexRange(value, start, end)) {
       return false;
     }
-    for (int i = 0; i < value.length(); i++) {
+    for (int i = start; i < end; i++) {
       if (value.charAt(i) != '0') {
         return true;
       }
@@ -155,13 +170,10 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
     return false;
   }
 
-  private static boolean isValidHex(String value, int expectedLength) {
-    if (value.length() != expectedLength) {
-      return false;
-    }
-    for (int i = 0; i < value.length(); i++) {
+  private static boolean isValidHexRange(String value, int start, int end) {
+    for (int i = start; i < end; i++) {
       char c = value.charAt(i);
-      boolean isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+      boolean isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
       if (!isHex) {
         return false;
       }

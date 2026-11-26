@@ -17,6 +17,10 @@
             <artifactId>auto-service-annotations</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.palantir.javapoet</groupId>
+            <artifactId>javapoet</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-core-api</artifactId>
         </dependency>

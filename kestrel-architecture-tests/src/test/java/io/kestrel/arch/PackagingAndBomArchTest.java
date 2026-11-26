@@ -81,6 +81,10 @@ class PackagingAndBomArchTest {
     assertThat(aotWebDeps)
         .noneMatch(dep -> dep.equals("avaje-jsonb-generator"))
         .noneMatch(dep -> dep.startsWith("kestrel-aot-") && !dep.endsWith("-api"));
+
+    String coreApiPom = Files.readString(root.resolve("kestrel-aot-core-api/pom.xml"));
+    assertThat(coreApiPom).contains("<artifactId>javapoet</artifactId>");
+    assertThat(coreApiPom).contains("<optional>true</optional>");
   }
 
   private static Path findRepoRoot() {

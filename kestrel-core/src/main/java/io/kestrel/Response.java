@@ -17,6 +17,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Response<T> {
 
+  private static final Response<Object> OK_EMPTY = new Response<>(200, Map.of(), null, null);
+  private static final Response<Object> ACCEPTED_EMPTY = new Response<>(202, Map.of(), null, null);
+  private static final Response<Object> NO_CONTENT = new Response<>(204, Map.of(), null, null);
+  private static final Response<Object> NOT_FOUND_EMPTY = new Response<>(404, Map.of(), null, null);
+
   private final int status;
   private final Map<String, String> headers;
   private final @Nullable T body;
@@ -25,7 +30,8 @@ public final class Response<T> {
   private Response(
       int status, Map<String, String> headers, @Nullable T body, @Nullable MediaWriter<T> writer) {
     this.status = status;
-    this.headers = Collections.unmodifiableMap(new LinkedHashMap<>(headers));
+    this.headers =
+        headers.isEmpty() ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
     this.body = body;
     this.writer = writer;
   }
@@ -36,8 +42,9 @@ public final class Response<T> {
    * @param <T> The body type.
    * @return A 200 (OK) response with no body.
    */
+  @SuppressWarnings("unchecked")
   public static <T> Response<T> ok() {
-    return new Response<>(200, Map.of(), null, null);
+    return (Response<T>) OK_EMPTY;
   }
 
   /**
@@ -110,8 +117,9 @@ public final class Response<T> {
    * @param <T> The body type.
    * @return A 202 (Accepted) response.
    */
+  @SuppressWarnings("unchecked")
   public static <T> Response<T> accepted() {
-    return new Response<>(202, Map.of(), null, null);
+    return (Response<T>) ACCEPTED_EMPTY;
   }
 
   /**
@@ -144,8 +152,9 @@ public final class Response<T> {
    * @param <T> The body type.
    * @return A 204 (No Content) response.
    */
+  @SuppressWarnings("unchecked")
   public static <T> Response<T> noContent() {
-    return new Response<>(204, Map.of(), null, null);
+    return (Response<T>) NO_CONTENT;
   }
 
   /**
@@ -178,8 +187,9 @@ public final class Response<T> {
    * @param <T> The body type.
    * @return A 404 (Not Found) response.
    */
+  @SuppressWarnings("unchecked")
   public static <T> Response<T> notFound() {
-    return new Response<>(404, Map.of(), null, null);
+    return (Response<T>) NOT_FOUND_EMPTY;
   }
 
   /**

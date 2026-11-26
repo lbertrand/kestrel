@@ -27,6 +27,15 @@ public class Router {
       List<KestrelFilter> filters,
       List<ExceptionMapper> exceptionMappers) {
 
+    /** Validates and defensively copies route filters and exception mappers. */
+    public Route {
+      Objects.requireNonNull(httpMethod, "httpMethod must not be null");
+      Objects.requireNonNull(path, "path must not be null");
+      Objects.requireNonNull(handler, "handler must not be null");
+      filters = filters == null ? List.of() : List.copyOf(filters);
+      exceptionMappers = exceptionMappers == null ? List.of() : List.copyOf(exceptionMappers);
+    }
+
     /**
      * Convenience constructor with no scoped exception mappers.
      *

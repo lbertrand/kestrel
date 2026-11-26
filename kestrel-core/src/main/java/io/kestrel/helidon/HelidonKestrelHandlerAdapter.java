@@ -18,6 +18,7 @@ import io.kestrel.Router;
 import io.kestrel.TraceContext;
 import io.kestrel.http.HttpHeaderNames;
 
+import io.helidon.http.HeaderName;
 import io.helidon.http.HeaderNames;
 import io.helidon.webserver.http.ServerRequest;
 
@@ -26,6 +27,11 @@ import io.helidon.webserver.http.ServerRequest;
  * This class encapsulates the logic for handling the different types of Kestrel handlers.
  */
 class HelidonKestrelHandlerAdapter {
+
+  private static final HeaderName TRACEPARENT_HEADER =
+      HeaderNames.create(HttpHeaderNames.TRACEPARENT);
+  private static final HeaderName X_TRACE_ID_HEADER =
+      HeaderNames.create(HttpHeaderNames.X_TRACE_ID);
 
   private final Config config;
   private final ExceptionMapper exceptionMapper;
@@ -47,6 +53,10 @@ class HelidonKestrelHandlerAdapter {
    * @return A Helidon handler instance.
    */
   io.helidon.webserver.http.Handler adapt(Router.Route route) {
+    final List<KestrelFilter> filters = route.filters();
+    final boolean hasFilters = !filters.isEmpty();
+    final RouteHandler handler = route.handler();
+    final List<ExceptionMapper> scopedMappers = route.exceptionMappers();
     return (helidonReq, helidonRes) -> {
       var traceContext = resolveTraceContext(helidonReq);
       var kestrelReq = new HelidonKestrelRequest(helidonReq);
@@ -55,11 +65,13 @@ class HelidonKestrelHandlerAdapter {
       traceContext.call(
           () -> {
             try {
-              new FilterChainImpl(
-                      route.filters(), route.handler(), kestrelReq, kestrelRes, this.config)
-                  .next();
+              if (hasFilters) {
+                new FilterChainImpl(filters, handler, kestrelReq, kestrelRes, this.config).next();
+              } else {
+                dispatchHandler(handler, kestrelReq, kestrelRes, this.config);
+              }
             } catch (Throwable ex) {
-              if (!handleException(route.exceptionMappers(), ex, kestrelReq, kestrelRes)) {
+              if (!handleException(scopedMappers, ex, kestrelReq, kestrelRes)) {
                 rethrowUnhandled(ex);
               }
             }
@@ -68,20 +80,35 @@ class HelidonKestrelHandlerAdapter {
     };
   }
 
+  private static void dispatchHandler(
+      RouteHandler handler, KestrelRequest req, KestrelResponse res, Config config) {
+    switch (handler) {
+      case RequestHandler rh -> rh.handle(req, res);
+      case ConfigRequestHandler crh -> crh.handle(req, res, config);
+      case ResponseHandler rsh -> writeResponse(rsh.handle(req), res);
+    }
+  }
+
   private static TraceContext resolveTraceContext(ServerRequest helidonReq) {
     var headers = helidonReq.headers();
     if (headers == null) {
       return TraceContext.create();
     }
-    return headers
-        .first(HeaderNames.create(HttpHeaderNames.TRACEPARENT))
-        .flatMap(TraceContext::fromTraceparent)
-        .or(
-            () ->
-                headers
-                    .first(HeaderNames.create(HttpHeaderNames.X_TRACE_ID))
-                    .flatMap(TraceContext::fromTraceId))
-        .orElseGet(TraceContext::create);
+    var traceparent = headers.first(TRACEPARENT_HEADER);
+    if (traceparent.isPresent()) {
+      var parsed = TraceContext.fromTraceparent(traceparent.get());
+      if (parsed.isPresent()) {
+        return parsed.get();
+      }
+    }
+    var traceId = headers.first(X_TRACE_ID_HEADER);
+    if (traceId.isPresent()) {
+      var parsed = TraceContext.fromTraceId(traceId.get());
+      if (parsed.isPresent()) {
+        return parsed.get();
+      }
+    }
+    return TraceContext.create();
   }
 
   private boolean handleException(
@@ -134,11 +161,7 @@ class HelidonKestrelHandlerAdapter {
       if (index < filters.size()) {
         filters.get(index++).filter(request, response, this);
       } else {
-        switch (handler) {
-          case RequestHandler rh -> rh.handle(request, response);
-          case ConfigRequestHandler crh -> crh.handle(request, response, config);
-          case ResponseHandler rsh -> writeResponse(rsh.handle(request), response);
-        }
+        dispatchHandler(handler, request, response, config);
       }
     }
   }
@@ -148,7 +171,9 @@ class HelidonKestrelHandlerAdapter {
       throw new IllegalStateException("ResponseHandler returned null");
     }
     res.status(result.status());
-    result.headers().forEach(res::header);
+    if (!result.headers().isEmpty()) {
+      result.headers().forEach(res::header);
+    }
     Object body = result.body();
     if (body == null) {
       res.send();

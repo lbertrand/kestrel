@@ -33,17 +33,45 @@ final class PermissionMatcher {
   }
 
   private static boolean matchesSegments(String granted, String required) {
-    String[] grantedParts = granted.split(":", -1);
-    String[] requiredParts = required.split(":", -1);
-    if (grantedParts.length != requiredParts.length) {
-      return false;
-    }
-    for (int i = 0; i < grantedParts.length; i++) {
-      String g = grantedParts[i];
-      if (!"*".equals(g) && !g.equals(requiredParts[i])) {
+    int grantedStart = 0;
+    int requiredStart = 0;
+    int grantedLen = granted.length();
+    int requiredLen = required.length();
+    while (true) {
+      int grantedColon = granted.indexOf(':', grantedStart);
+      int requiredColon = required.indexOf(':', requiredStart);
+      int grantedEnd = grantedColon < 0 ? grantedLen : grantedColon;
+      int requiredEnd = requiredColon < 0 ? requiredLen : requiredColon;
+      if (!matchesSegment(
+          granted, grantedStart, grantedEnd, required, requiredStart, requiredEnd)) {
         return false;
       }
+      boolean grantedHasMore = grantedColon >= 0;
+      boolean requiredHasMore = requiredColon >= 0;
+      if (grantedHasMore != requiredHasMore) {
+        return false;
+      }
+      if (!grantedHasMore) {
+        return true;
+      }
+      grantedStart = grantedColon + 1;
+      requiredStart = requiredColon + 1;
     }
-    return true;
+  }
+
+  private static boolean matchesSegment(
+      String granted,
+      int grantedStart,
+      int grantedEnd,
+      String required,
+      int requiredStart,
+      int requiredEnd) {
+    int grantedSegLen = grantedEnd - grantedStart;
+    if (grantedSegLen == 1 && granted.charAt(grantedStart) == '*') {
+      return true;
+    }
+    int requiredSegLen = requiredEnd - requiredStart;
+    return grantedSegLen == requiredSegLen
+        && granted.regionMatches(grantedStart, required, requiredStart, grantedSegLen);
   }
 }

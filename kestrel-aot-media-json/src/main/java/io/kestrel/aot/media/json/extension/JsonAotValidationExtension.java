@@ -3,7 +3,6 @@ package io.kestrel.aot.media.json.extension;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -150,11 +149,11 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
         }
       }
       if (!markersAtLevel.isEmpty()) {
-        return markersAtLevel;
+        return List.copyOf(markersAtLevel);
       }
     }
 
-    return Collections.emptyList();
+    return List.of();
   }
 
   private void collectJsonTypes(TypeMirror typeMirror) {

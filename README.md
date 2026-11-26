@@ -105,6 +105,8 @@ dependencies {
 }
 ```
 
+Kestrel's AOT processor also enforces virtual-thread and immutability guardrails on user beans (`@Path`, `@Singleton`, `@Filter`, `@Factory`, `@Kestrel`) at compile time (no `synchronized` methods, `final` fields, no `ThreadLocal` or legacy mutable collection fields); configure via `-Akestrel.guardrails=strict|warn|off` (default `strict`).
+
 ## Building from Source
 
 Kestrel uses Apache Maven and requires **Java 25 LTS**.

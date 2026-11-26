@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.kestrel.CompositeExceptionMapper;
 import io.kestrel.Config;
@@ -28,7 +30,9 @@ public final class HelidonKestrel implements Kestrel {
 
   private static final System.Logger LOGGER = System.getLogger(HelidonKestrel.class.getName());
 
-  private @Nullable WebServer server;
+  private final AtomicReference<@Nullable WebServer> server = new AtomicReference<>();
+  private final AtomicReference<@Nullable Thread> shutdownHook = new AtomicReference<>();
+  private final AtomicBoolean stopped = new AtomicBoolean();
   private final List<LifecycleComponent> components;
   private final Config config;
   private final List<RouteProvider> routeProviders;
@@ -36,7 +40,7 @@ public final class HelidonKestrel implements Kestrel {
   private final List<ServerFeature> serverFeatures;
   private final ExceptionMapper exceptionMapper;
   private final String host;
-  private int port;
+  private volatile int port;
   private final Duration shutdownTimeout;
 
   /**
@@ -132,10 +136,10 @@ public final class HelidonKestrel implements Kestrel {
       List<ExceptionMapper> exceptionMappers,
       Map<Class<? extends Throwable>, ExceptionHandler<? extends Throwable>> exceptionHandlers,
       Optional<Config> config) {
-    this.routeProviders = routeProviders;
-    this.filters = filters;
-    this.components = components;
-    this.serverFeatures = serverFeatures;
+    this.routeProviders = List.copyOf(routeProviders);
+    this.filters = List.copyOf(filters);
+    this.components = List.copyOf(components);
+    this.serverFeatures = List.copyOf(serverFeatures);
     this.exceptionMapper = new CompositeExceptionMapper(exceptionMappers, exceptionHandlers);
     this.config = Objects.requireNonNull(config, "config must not be null").orElseGet(Config::load);
 
@@ -185,10 +189,10 @@ public final class HelidonKestrel implements Kestrel {
       }
     }
 
-    this.server = serverConfigBuilder.build();
-
-    this.server.start();
-    this.port = server.port(); // Update port after starting
+    WebServer built = serverConfigBuilder.build();
+    this.server.set(built);
+    built.start();
+    this.port = built.port(); // Update port after starting
   }
 
   private void buildHelidonRouting(Router kestrelRouter, HttpRouting.Builder helidonRouterBuilder) {
@@ -219,22 +223,36 @@ public final class HelidonKestrel implements Kestrel {
   @Override
   public void start(int port) {
     this.port = port;
+    this.stopped.set(false);
     buildAndStartServer();
     LOGGER.log(
         System.Logger.Level.INFO,
         "Kestrel server starting on host {0} and port {1}",
-        this.config.getString(Defaults.SERVER_HOST_KEY).orElse(Defaults.DEFAULT_HOST),
+        this.host,
         Integer.toString(actualPort()));
 
-    // Add a shutdown hook for graceful shutdown
-    Runtime.getRuntime().addShutdownHook(new Thread(this::stop));
+    Thread hook = new Thread(this::stop, "kestrel-shutdown");
+    this.shutdownHook.set(hook);
+    Runtime.getRuntime().addShutdownHook(hook);
   }
 
   @Override
   public void stop() {
+    if (!this.stopped.compareAndSet(false, true)) {
+      return;
+    }
+    Thread hook = this.shutdownHook.getAndSet(null);
+    if (hook != null) {
+      try {
+        Runtime.getRuntime().removeShutdownHook(hook);
+      } catch (IllegalStateException ignored) {
+        // JVM shutdown is already in progress.
+      }
+    }
     LOGGER.log(System.Logger.Level.INFO, "Kestrel server shutting down...");
-    if (server != null) {
-      server.stop();
+    WebServer activeServer = this.server.getAndSet(null);
+    if (activeServer != null) {
+      activeServer.stop();
     }
 
     // Define a default timeout for components

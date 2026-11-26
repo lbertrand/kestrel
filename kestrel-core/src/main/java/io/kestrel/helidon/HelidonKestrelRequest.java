@@ -11,13 +11,29 @@ import java.util.Optional;
 
 import io.kestrel.KestrelRequest;
 import io.kestrel.exception.MediaMappingException;
+import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaReader;
 
+import io.helidon.http.HeaderName;
 import io.helidon.http.HeaderNames;
 import io.helidon.webserver.http.ServerRequest;
 
 /** An implementation of KestrelRequest that wraps a Helidon ServerRequest. */
 public class HelidonKestrelRequest implements KestrelRequest {
+
+  private static final Map<String, HeaderName> COMMON_HEADERS =
+      Map.ofEntries(
+          Map.entry(HttpHeaderNames.AUTHORIZATION, HeaderNames.AUTHORIZATION),
+          Map.entry(HttpHeaderNames.CONTENT_TYPE, HeaderNames.CONTENT_TYPE),
+          Map.entry(HttpHeaderNames.ACCEPT, HeaderNames.ACCEPT),
+          Map.entry(HttpHeaderNames.ORIGIN, HeaderNames.ORIGIN),
+          Map.entry(HttpHeaderNames.COOKIE, HeaderNames.COOKIE),
+          Map.entry(HttpHeaderNames.USER_AGENT, HeaderNames.USER_AGENT),
+          Map.entry(HttpHeaderNames.HOST, HeaderNames.HOST),
+          Map.entry(HttpHeaderNames.LOCATION, HeaderNames.LOCATION),
+          Map.entry(HttpHeaderNames.CACHE_CONTROL, HeaderNames.CACHE_CONTROL),
+          Map.entry(HttpHeaderNames.TRACEPARENT, HeaderNames.create(HttpHeaderNames.TRACEPARENT)),
+          Map.entry(HttpHeaderNames.X_TRACE_ID, HeaderNames.create(HttpHeaderNames.X_TRACE_ID)));
 
   private final ServerRequest helidonRequest;
 
@@ -73,7 +89,7 @@ public class HelidonKestrelRequest implements KestrelRequest {
   @Override
   public Optional<String> header(String name) {
     Objects.requireNonNull(name, "name must not be null");
-    return this.helidonRequest.headers().first(HeaderNames.create(name));
+    return this.helidonRequest.headers().first(toHeaderName(name));
   }
 
   @Override
@@ -85,7 +101,7 @@ public class HelidonKestrelRequest implements KestrelRequest {
   @Override
   public List<String> headers(String name) {
     Objects.requireNonNull(name, "name must not be null");
-    return List.copyOf(this.helidonRequest.headers().all(HeaderNames.create(name), List::of));
+    return List.copyOf(this.helidonRequest.headers().all(toHeaderName(name), List::of));
   }
 
   @Override
@@ -132,5 +148,10 @@ public class HelidonKestrelRequest implements KestrelRequest {
     Map<String, List<String>> copy = new LinkedHashMap<>(source.size());
     source.forEach((key, values) -> copy.put(key, List.copyOf(values)));
     return Collections.unmodifiableMap(copy);
+  }
+
+  private static HeaderName toHeaderName(String name) {
+    HeaderName cached = COMMON_HEADERS.get(name);
+    return cached != null ? cached : HeaderNames.create(name);
   }
 }

@@ -87,6 +87,19 @@ class FacadeIntegrityArchTest {
         .check(PRODUCTION_CLASSES);
   }
 
+  @Test
+  void runtimeModulesMustNotDependOnJavaPoetOrAutoService() {
+    noClasses()
+        .that()
+        .resideInAPackage("io.kestrel..")
+        .and()
+        .resideOutsideOfPackages("io.kestrel.aot..", "io.kestrel.example..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("com.palantir.javapoet..", "com.google.auto.service..")
+        .check(PRODUCTION_CLASSES);
+  }
+
   private static ArchCondition<JavaClass> notExposeImplementationTypesInPublicSignatures() {
     return new ArchCondition<>("not expose io.helidon.* or io.avaje.* in public API signatures") {
       @Override

@@ -2,7 +2,9 @@ package io.kestrel;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
@@ -22,7 +24,7 @@ import java.util.function.Function;
  */
 public class DefaultConfig implements Config {
 
-  private final Properties properties = new Properties();
+  private final Map<String, String> properties;
   private final Function<String, String> systemPropertyLookup;
   private final Function<String, String> envLookup;
 
@@ -38,8 +40,14 @@ public class DefaultConfig implements Config {
     this.systemPropertyLookup =
         Objects.requireNonNull(systemPropertyLookup, "systemPropertyLookup must not be null");
     this.envLookup = Objects.requireNonNull(envLookup, "envLookup must not be null");
-    loadPropertiesFile(classLoader, "application.properties");
-    loadActiveProfiles(classLoader);
+    Properties loaded = new Properties();
+    loadPropertiesFile(classLoader, "application.properties", loaded);
+    loadActiveProfiles(classLoader, loaded);
+    Map<String, String> immutable = new HashMap<>(loaded.size());
+    for (String name : loaded.stringPropertyNames()) {
+      immutable.put(name, loaded.getProperty(name));
+    }
+    this.properties = Map.copyOf(immutable);
   }
 
   @Override
@@ -50,42 +58,43 @@ public class DefaultConfig implements Config {
       value = envLookup.apply(toEnvKey(key));
     }
     if (value == null) {
-      value = properties.getProperty(key);
+      value = properties.get(key);
     }
     return Optional.ofNullable(value);
   }
 
-  private void loadActiveProfiles(ClassLoader classLoader) {
-    String rawProfiles = resolveRawProfile();
+  private void loadActiveProfiles(ClassLoader classLoader, Properties loaded) {
+    String rawProfiles = resolveRawProfile(loaded);
     if (rawProfiles == null || rawProfiles.isBlank()) {
       return;
     }
     for (String entry : rawProfiles.split(",")) {
       String profile = entry.trim();
       if (!profile.isEmpty()) {
-        loadPropertiesFile(classLoader, "application-" + profile + ".properties");
+        loadPropertiesFile(classLoader, "application-" + profile + ".properties", loaded);
       }
     }
   }
 
-  private String resolveRawProfile() {
+  private String resolveRawProfile(Properties loaded) {
     String value = systemPropertyLookup.apply(Defaults.PROFILE_KEY);
     if (value == null) {
       value = envLookup.apply(toEnvKey(Defaults.PROFILE_KEY));
     }
     if (value == null) {
-      value = properties.getProperty(Defaults.PROFILE_KEY);
+      value = loaded.getProperty(Defaults.PROFILE_KEY);
     }
     return value;
   }
 
-  private void loadPropertiesFile(ClassLoader classLoader, String resourceName) {
+  private static void loadPropertiesFile(
+      ClassLoader classLoader, String resourceName, Properties target) {
     if (classLoader == null) {
       return;
     }
     try (InputStream is = classLoader.getResourceAsStream(resourceName)) {
       if (is != null) {
-        properties.load(is);
+        target.load(is);
       }
     } catch (IOException e) {
       // Ignore unreadable properties file and keep previously loaded configuration
