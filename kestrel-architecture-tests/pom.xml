@@ -83,6 +83,16 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-security</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-security-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-static-files</artifactId>
             <scope>test</scope>
         </dependency>
@@ -144,6 +154,11 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-observability</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-security</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

@@ -69,6 +69,20 @@ public class KestrelClientRequest {
   }
 
   /**
+   * Sets the {@code Authorization: Bearer <token>} request header.
+   *
+   * @param token Non-blank bearer token.
+   * @return This builder instance for chaining.
+   */
+  public KestrelClientRequest bearerToken(String token) {
+    Objects.requireNonNull(token, "token must not be null");
+    if (token.isBlank()) {
+      throw new IllegalArgumentException("token must not be blank");
+    }
+    return header("Authorization", "Bearer " + token);
+  }
+
+  /**
    * Sets the request body as a raw string.
    *
    * @param body The body of the request as a String.

@@ -104,6 +104,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.httpclient..",
             "io.kestrel.jdbc..",
             "io.kestrel.observability..",
+            "io.kestrel.security..",
             "io.kestrel.staticfiles..",
             "io.kestrel.validation..")
         .should()

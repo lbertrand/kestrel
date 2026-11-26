@@ -574,4 +574,54 @@ class ExampleAppTest {
     client.delete("/notes/" + created.id()).exchange().expectStatus(204);
     client.get("/notes/" + created.id()).exchange().expectStatus(404);
   }
+
+  @Test
+  void securityJwtRbacAndPermissionsWorkEndToEnd(KestrelClient client) throws Exception {
+    client
+        .get("/secure/me")
+        .exchange()
+        .expectStatus(401)
+        .expectHeader("WWW-Authenticate", "Bearer");
+
+    String viewerToken = mintJwt("alice", "VIEWER");
+    String adminToken = mintJwt("boss", "ADMIN");
+
+    client
+        .get("/secure/me")
+        .bearerToken(viewerToken)
+        .exchange()
+        .expectStatus(200)
+        .expectBody()
+        .isEqualTo("alice");
+    client.get("/secure/admin").bearerToken(viewerToken).exchange().expectStatus(403);
+    client
+        .get("/secure/admin")
+        .bearerToken(adminToken)
+        .exchange()
+        .expectStatus(200)
+        .expectBody()
+        .isEqualTo("admin:boss");
+    client.get("/secure/orders").bearerToken(viewerToken).exchange().expectStatus(200);
+    client.post("/secure/orders").bearerToken(viewerToken).exchange().expectStatus(403);
+    client.post("/secure/orders").bearerToken(adminToken).exchange().expectStatus(200);
+  }
+
+  private static String mintJwt(String subject, String role) throws Exception {
+    var enc = java.util.Base64.getUrlEncoder().withoutPadding();
+    String header =
+        enc.encodeToString("{\"alg\":\"HS256\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    String payload =
+        enc.encodeToString(
+            ("{\"sub\":\"" + subject + "\",\"roles\":[\"" + role + "\"]}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    String input = header + "." + payload;
+    javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+    mac.init(
+        new javax.crypto.spec.SecretKeySpec(
+            SecureRoutes.DEV_JWT_SECRET.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            "HmacSHA256"));
+    return input
+        + "."
+        + enc.encodeToString(mac.doFinal(input.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+  }
 }

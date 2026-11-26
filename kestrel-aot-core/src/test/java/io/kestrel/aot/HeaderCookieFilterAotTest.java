@@ -235,7 +235,7 @@ class HeaderCookieFilterAotTest {
     ProcessingEnvironment env = mock(ProcessingEnvironment.class);
     ParameterValidatorGenerator validator =
         (param, argName, typeBuilder) -> Optional.of(CodeBlock.of("validate($L);\n", argName));
-    RouteParameterCodegen codegen = new RouteParameterCodegen(env, List.of(validator));
+    RouteParameterCodegen codegen = new RouteParameterCodegen(env, List.of(validator), List.of());
 
     VariableElement pathParam = mockParam("id", "java.lang.String", PathParam.class, "id");
     VariableElement queryParam = mockParam("q", "java.lang.String", QueryParam.class, "q");

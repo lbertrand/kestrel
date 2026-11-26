@@ -29,27 +29,47 @@ final class RouteProviderHeaderCodegen {
 
   private RouteProviderHeaderCodegen() {}
 
-  static void addConstructors(
-      TypeSpec.Builder typeBuilder, TypeName controllerType, boolean hasBeanDeps) {
+  static Map<String, String> addConstructors(
+      TypeSpec.Builder typeBuilder,
+      TypeName controllerType,
+      boolean hasBeanDeps,
+      List<TypeElement> collaborators) {
     typeBuilder.addField(
         FieldSpec.builder(controllerType, "injectedController", Modifier.PRIVATE, Modifier.FINAL)
             .build());
-    if (!hasBeanDeps) {
+    if (!hasBeanDeps && collaborators.isEmpty()) {
       typeBuilder.addMethod(
           MethodSpec.constructorBuilder()
               .addModifiers(Modifier.PUBLIC)
               .addStatement("this.injectedController = null")
               .build());
     }
-    typeBuilder.addMethod(
+    MethodSpec.Builder ctor =
         MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC)
             .addParameter(controllerType, "controller")
             .addStatement(
                 "this.injectedController = $T.requireNonNull(controller, $S)",
                 Objects.class,
-                "controller must not be null")
-            .build());
+                "controller must not be null");
+    Map<String, String> collaboratorFields = new HashMap<>();
+    for (int i = 0; i < collaborators.size(); i++) {
+      TypeElement collab = collaborators.get(i);
+      String fieldName = "guardBean" + i;
+      TypeName collabType = TypeName.get(collab.asType());
+      typeBuilder.addField(
+          FieldSpec.builder(collabType, fieldName, Modifier.PRIVATE, Modifier.FINAL).build());
+      ctor.addParameter(collabType, fieldName)
+          .addStatement(
+              "this.$L = $T.requireNonNull($L, $S)",
+              fieldName,
+              Objects.class,
+              fieldName,
+              fieldName + " must not be null");
+      collaboratorFields.put(collab.getQualifiedName().toString(), "this." + fieldName);
+    }
+    typeBuilder.addMethod(ctor.build());
+    return Map.copyOf(collaboratorFields);
   }
 
   static void emitControllerResolution(

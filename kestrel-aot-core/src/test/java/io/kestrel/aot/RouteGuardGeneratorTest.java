@@ -1,0 +1,168 @@
+package io.kestrel.aot;
+
+import static com.google.testing.compile.CompilationSubject.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import javax.annotation.processing.ProcessingEnvironment;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.tools.JavaFileObject;
+
+import io.kestrel.aot.api.RouteGuardGenerator;
+
+import com.google.testing.compile.Compilation;
+import com.google.testing.compile.Compiler;
+import com.google.testing.compile.JavaFileObjects;
+import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+public class RouteGuardGeneratorTest {
+
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.SOURCE)
+  public @interface GuardedWithHelper {}
+
+  public static final class TestToken {}
+
+  public static class TestRouteGuardGenerator implements RouteGuardGenerator {
+    private @Nullable ProcessingEnvironment env;
+
+    @Override
+    public void init(ProcessingEnvironment processingEnv) {
+      this.env = processingEnv;
+    }
+
+    @Override
+    public Set<TypeElement> requiredBeans(TypeElement controller, List<ExecutableElement> methods) {
+      boolean needed =
+          methods.stream().anyMatch(m -> m.getAnnotation(GuardedWithHelper.class) != null);
+      if (!needed) {
+        return Set.of();
+      }
+      TypeElement helper =
+          Objects.requireNonNull(env).getElementUtils().getTypeElement("com.example.GuardHelper");
+      return helper != null ? Set.of(helper) : Set.of();
+    }
+
+    @Override
+    public Optional<CodeBlock> generateRouteGuard(
+        TypeElement controller,
+        ExecutableElement method,
+        TypeSpec.Builder providerBuilder,
+        Map<String, String> collaboratorFields) {
+      if (method.getAnnotation(GuardedWithHelper.class) == null) {
+        return Optional.empty();
+      }
+      String field = collaboratorFields.get("com.example.GuardHelper");
+      return Optional.of(CodeBlock.of("$L.check(req);\n", field));
+    }
+
+    @Override
+    public Optional<CodeBlock> generateParameterBinding(
+        VariableElement param, String argName, TypeSpec.Builder providerBuilder) {
+      if (TestToken.class.getCanonicalName().equals(param.asType().toString())) {
+        return Optional.of(CodeBlock.of("var $L = new $T();\n", argName, TestToken.class));
+      }
+      return Optional.empty();
+    }
+  }
+
+  @Test
+  void wiresGuardCollaboratorBeansAndCustomParameterBindings() {
+    JavaFileObject app =
+        JavaFileObjects.forSourceString(
+            "com.example.GuardedApp",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Kestrel;
+
+            @Kestrel
+            public class GuardedApp {}
+            """);
+    JavaFileObject helper =
+        JavaFileObjects.forSourceString(
+            "com.example.GuardHelper",
+            """
+            package com.example;
+
+            import io.kestrel.KestrelRequest;
+            import io.kestrel.aot.annotations.Singleton;
+
+            @Singleton
+            public class GuardHelper {
+              public void check(KestrelRequest req) {}
+            }
+            """);
+    JavaFileObject controller =
+        JavaFileObjects.forSourceString(
+            "com.example.GuardedController",
+            """
+            package com.example;
+
+            import io.kestrel.aot.RouteGuardGeneratorTest.GuardedWithHelper;
+            import io.kestrel.aot.RouteGuardGeneratorTest.TestToken;
+            import io.kestrel.aot.annotations.Get;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Text;
+
+            @Path("/guarded")
+            public class GuardedController {
+              @Get
+              @Text
+              @GuardedWithHelper
+              public String hello(TestToken token) {
+                return "ok";
+              }
+            }
+            """);
+
+    Compilation compilation =
+        Compiler.javac().withProcessors(new KestrelAotProcessor()).compile(app, helper, controller);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.GuardedController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("guardBean0.check(req);");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.GuardedController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("var token = new");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.GuardedApp_AotApplication")
+        .contentsAsUtf8String()
+        .contains("new GuardedController_RouteProvider(");
+  }
+
+  @Test
+  void defaultSpiMethodsReturnEmpty() {
+    RouteGuardGenerator noop = new RouteGuardGenerator() {};
+    noop.init(Mockito.mock(ProcessingEnvironment.class));
+    assertThat(noop.requiredBeans(Mockito.mock(TypeElement.class), List.of())).isEmpty();
+    assertThat(
+            noop.generateRouteGuard(
+                Mockito.mock(TypeElement.class),
+                Mockito.mock(ExecutableElement.class),
+                TypeSpec.classBuilder("Dummy"),
+                Map.of()))
+        .isEmpty();
+    assertThat(
+            noop.generateParameterBinding(
+                Mockito.mock(VariableElement.class), "x", TypeSpec.classBuilder("Dummy")))
+        .isEmpty();
+  }
+}

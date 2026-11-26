@@ -14,6 +14,7 @@ import io.kestrel.aot.annotations.QueryParam;
 import io.kestrel.aot.annotations.Value;
 import io.kestrel.aot.api.MediaGenerator;
 import io.kestrel.aot.api.ParameterValidatorGenerator;
+import io.kestrel.aot.api.RouteGuardGenerator;
 
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
@@ -26,11 +27,15 @@ final class RouteParameterCodegen {
 
   private final ProcessingEnvironment processingEnv;
   private final List<ParameterValidatorGenerator> paramValidators;
+  private final List<RouteGuardGenerator> routeGuards;
 
   RouteParameterCodegen(
-      ProcessingEnvironment processingEnv, List<ParameterValidatorGenerator> paramValidators) {
+      ProcessingEnvironment processingEnv,
+      List<ParameterValidatorGenerator> paramValidators,
+      List<RouteGuardGenerator> routeGuards) {
     this.processingEnv = processingEnv;
     this.paramValidators = paramValidators;
+    this.routeGuards = routeGuards;
   }
 
   boolean processParameters(
@@ -95,6 +100,14 @@ final class RouteParameterCodegen {
     }
     if (param.getAnnotation(Body.class) != null) {
       emitBodyRead(body, param, argName, context, typeBuilder);
+      return;
+    }
+    for (RouteGuardGenerator guard : routeGuards) {
+      var binding = guard.generateParameterBinding(param, argName, typeBuilder);
+      if (binding.isPresent()) {
+        body.add(binding.get());
+        return;
+      }
     }
   }
 

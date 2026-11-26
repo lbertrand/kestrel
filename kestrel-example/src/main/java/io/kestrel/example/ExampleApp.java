@@ -31,6 +31,8 @@ import io.kestrel.media.json.JsonCodec;
 import io.kestrel.media.json.JsonTypes;
 import io.kestrel.observability.HealthResult;
 import io.kestrel.observability.Observability;
+import io.kestrel.security.JwtAuthenticator;
+import io.kestrel.security.Security;
 import io.kestrel.staticfiles.StaticFiles;
 import io.kestrel.validation.Validation;
 import io.kestrel.validation.Validator;
@@ -303,11 +305,14 @@ public class ExampleApp {
   public static Kestrel app() {
     Database notesDb = NoteRoutes.createDatabase();
     KestrelHttpClient echoClient = KestrelHttpClient.fromConfig(Config.load(), "services.echo");
+    JwtAuthenticator jwtAuth = SecureRoutes.createAuthenticator();
     return Kestrel.create()
         .port(8080)
         .addComponent(notesDb)
         .addComponent(echoClient)
+        .addComponent(jwtAuth)
         .filter("/inspect", ExampleApp::inspectFilter)
+        .filter(Security.filter(jwtAuth))
         .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
         .feature(corsFeature())
         .feature(
@@ -318,6 +323,7 @@ public class ExampleApp {
         .exception(
             ProductNotFoundException.class,
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
+        .exceptionMapper(Security.exceptionMapper())
         .exceptionMapper(ProblemDetailMapper.defaults())
         .routes((r, startupConfig) -> configureRoutes(r, startupConfig, notesDb, echoClient))
         .build();
@@ -342,6 +348,7 @@ public class ExampleApp {
     r.group("/hello", helloRoutes());
     r.group("/products", productRoutes());
     r.group("/notes", NoteRoutes.routes(notesDb));
+    r.group("/secure", SecureRoutes.routes());
     r.group("/grouped-api", groupedRoutes());
     r.get(
         "/config-test",

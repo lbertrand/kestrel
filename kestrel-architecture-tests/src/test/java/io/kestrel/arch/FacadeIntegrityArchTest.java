@@ -55,7 +55,8 @@ class FacadeIntegrityArchTest {
             "io.kestrel.routing..",
             "io.kestrel.validation..",
             "io.kestrel.httpclient..",
-            "io.kestrel.jdbc..")
+            "io.kestrel.jdbc..",
+            "io.kestrel.security..")
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage("io.helidon..", "io.avaje..")
@@ -75,6 +76,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.aot.httpclient..",
             "io.kestrel.aot.jdbc..",
             "io.kestrel.aot.observability..",
+            "io.kestrel.aot.security..",
             "io.kestrel.aot.staticfiles..",
             "io.kestrel.aot.validation..")
         .should()

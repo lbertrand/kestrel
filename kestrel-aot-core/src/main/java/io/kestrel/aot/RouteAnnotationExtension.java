@@ -46,6 +46,7 @@ import io.kestrel.aot.annotations.Value;
 import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.api.MediaGenerator;
 import io.kestrel.aot.api.ParameterValidatorGenerator;
+import io.kestrel.aot.api.RouteGuardGenerator;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -63,6 +64,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
   private final Map<TypeElement, List<ExecutableElement>> routesToProcess = new HashMap<>();
   private final List<ProviderEntry> generatedProviderEntries = new ArrayList<>();
   private List<MediaGenerator> mediaGenerators;
+  private List<RouteGuardGenerator> routeGuardGenerators;
   private MediaProcessor mediaProcessor;
   private RouteParameterCodegen parameterCodegen;
 
@@ -83,7 +85,14 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       validator.init(processingEnv);
       paramValidators.add(validator);
     }
-    this.parameterCodegen = new RouteParameterCodegen(processingEnv, paramValidators);
+    this.routeGuardGenerators = new ArrayList<>();
+    for (RouteGuardGenerator guard :
+        ServiceLoader.load(RouteGuardGenerator.class, getClass().getClassLoader())) {
+      guard.init(processingEnv);
+      routeGuardGenerators.add(guard);
+    }
+    this.parameterCodegen =
+        new RouteParameterCodegen(processingEnv, paramValidators, routeGuardGenerators);
   }
 
   @Override
@@ -141,11 +150,14 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       String pkg =
           processingEnv.getElementUtils().getPackageOf(controller).getQualifiedName().toString();
       String cls = controller.getSimpleName() + "_RouteProvider";
+      List<TypeElement> collaborators = collectCollaborators(controller, entry.getValue());
 
-      Boolean hasBeanDeps = writeRouteProvider(controller, entry.getValue(), pkg, cls);
+      Boolean hasBeanDeps =
+          writeRouteProvider(controller, entry.getValue(), collaborators, pkg, cls);
       if (hasBeanDeps != null) {
-        generatedProviderEntries.add(new ProviderEntry(controller, ClassName.get(pkg, cls)));
-        if (!hasBeanDeps) {
+        generatedProviderEntries.add(
+            new ProviderEntry(controller, ClassName.get(pkg, cls), collaborators));
+        if (!hasBeanDeps && collaborators.isEmpty()) {
           serviceProviders.add(pkg + "." + cls);
         }
       }
@@ -157,11 +169,12 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
 
   @Override
   public Set<TypeElement> requiredBeans() {
-    Set<TypeElement> controllers = new LinkedHashSet<>();
+    Set<TypeElement> beans = new LinkedHashSet<>();
     for (ProviderEntry entry : generatedProviderEntries) {
-      controllers.add(entry.controller());
+      beans.add(entry.controller());
+      beans.addAll(entry.collaborators());
     }
-    return controllers;
+    return beans;
   }
 
   @Override
@@ -173,14 +186,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
   public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
     List<CodeBlock> contributions = new ArrayList<>();
     for (ProviderEntry entry : generatedProviderEntries) {
-      CodeBlock stmt =
-          wiring == null
-              ? CodeBlock.of("$L.routes(new $T());\n", builderVar, entry.providerClass())
-              : CodeBlock.of(
-                  "$L.routes(new $T($L));\n",
-                  builderVar,
-                  entry.providerClass(),
-                  wiring.resolve(entry.controller()));
+      CodeBlock stmt = buildProviderRegistration(builderVar, entry, wiring);
       if (wiring != null && wiring.isTestMode() && wiring.controllersFilterVar() != null) {
         String filterVar = wiring.controllersFilterVar();
         contributions.add(
@@ -201,8 +207,44 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     return contributions;
   }
 
+  private CodeBlock buildProviderRegistration(
+      String builderVar, ProviderEntry entry, BeanWiringContext wiring) {
+    if (wiring == null) {
+      return CodeBlock.of("$L.routes(new $T());\n", builderVar, entry.providerClass());
+    }
+    CodeBlock.Builder call =
+        CodeBlock.builder()
+            .add(
+                "$L.routes(new $T($L",
+                builderVar,
+                entry.providerClass(),
+                wiring.resolve(entry.controller()));
+    for (TypeElement collab : entry.collaborators()) {
+      call.add(", $L", wiring.resolve(collab));
+    }
+    return call.add("));\n").build();
+  }
+
+  private List<TypeElement> collectCollaborators(
+      TypeElement controller, List<ExecutableElement> methods) {
+    Map<String, TypeElement> byName = new HashMap<>();
+    for (RouteGuardGenerator guard : routeGuardGenerators) {
+      for (TypeElement bean : guard.requiredBeans(controller, methods)) {
+        byName.putIfAbsent(bean.getQualifiedName().toString(), bean);
+      }
+    }
+    return byName.entrySet().stream()
+        .sorted(Map.Entry.comparingByKey())
+        .map(Map.Entry::getValue)
+        .toList();
+  }
+
   private Boolean writeRouteProvider(
-      TypeElement controller, List<ExecutableElement> methods, String pkg, String cls)
+      TypeElement controller,
+      List<ExecutableElement> methods,
+      List<TypeElement> collaborators,
+      String pkg,
+      String cls)
       throws IOException {
     Optional<List<? extends VariableElement>> ctorParamsOpt =
         ConfigCodegen.resolveControllerConstructor(controller, processingEnv);
@@ -217,8 +259,9 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         TypeSpec.classBuilder(cls)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ClassName.get("io.kestrel", "RouteProvider"));
-    RouteProviderHeaderCodegen.addConstructors(
-        typeBuilder, TypeName.get(controller.asType()), hasBeanDeps);
+    final Map<String, String> collaboratorFields =
+        RouteProviderHeaderCodegen.addConstructors(
+            typeBuilder, TypeName.get(controller.asType()), hasBeanDeps, collaborators);
 
     List<VariableElement> routeConfigParams =
         RouteProviderHeaderCodegen.collectStartupRouteConfigParams(methods);
@@ -227,16 +270,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     if (needsStartupConfig) {
       typeBuilder.addMethod(RouteProviderHeaderCodegen.buildNoArgConfigureForwarder(routerClass));
     }
-
-    MethodSpec.Builder configureMethod =
-        MethodSpec.methodBuilder("configure")
-            .addAnnotation(Override.class)
-            .addModifiers(Modifier.PUBLIC)
-            .addParameter(routerClass, "router");
-    if (needsStartupConfig) {
-      configureMethod.addParameter(ConfigCodegen.CONFIG_CLASS, "startupConfig");
-    }
-
+    MethodSpec.Builder configureMethod = buildConfigureMethod(routerClass, needsStartupConfig);
     RouteProviderHeaderCodegen.emitControllerResolution(
         typeBuilder, configureMethod, controller, ctorParams, hasBeanDeps, processingEnv);
     Map<VariableElement, String> startupRouteVars =
@@ -255,11 +289,13 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         Optional.ofNullable(controller.getAnnotation(Path.class)).map(Path::value).orElse("");
     ProviderContext providerCtx =
         new ProviderContext(
+            controller,
             typeBuilder,
             configureMethod,
             basePath,
             mediaContext,
             startupRouteVars,
+            collaboratorFields,
             hasScopedOpt.get());
     for (var method : methods) {
       generateRoute(providerCtx, method);
@@ -270,7 +306,21 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     return hasBeanDeps;
   }
 
-  private record ProviderEntry(TypeElement controller, ClassName providerClass) {}
+  private static MethodSpec.Builder buildConfigureMethod(
+      ClassName routerClass, boolean needsStartupConfig) {
+    MethodSpec.Builder configureMethod =
+        MethodSpec.methodBuilder("configure")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .addParameter(routerClass, "router");
+    if (needsStartupConfig) {
+      configureMethod.addParameter(ConfigCodegen.CONFIG_CLASS, "startupConfig");
+    }
+    return configureMethod;
+  }
+
+  private record ProviderEntry(
+      TypeElement controller, ClassName providerClass, List<TypeElement> collaborators) {}
 
   private void generateRoute(ProviderContext ctx, ExecutableElement method) {
     RouteMeta routeMeta = resolveRouteMeta(method);
@@ -280,6 +330,11 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     CodeBlock.Builder lambdaBody = CodeBlock.builder();
     if (ctx.hasScopedExceptions()) {
       lambdaBody.beginControlFlow("try");
+    }
+    for (RouteGuardGenerator guard : routeGuardGenerators) {
+      guard
+          .generateRouteGuard(ctx.controller(), method, ctx.typeBuilder(), ctx.collaboratorFields())
+          .ifPresent(lambdaBody::add);
     }
     List<String> args = new ArrayList<>();
     boolean methodNeedsConfig =
@@ -316,11 +371,13 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
   }
 
   private record ProviderContext(
+      TypeElement controller,
       TypeSpec.Builder typeBuilder,
       MethodSpec.Builder configureMethod,
       String basePath,
       MediaContext mediaContext,
       Map<VariableElement, String> startupRouteVars,
+      Map<String, String> collaboratorFields,
       boolean hasScopedExceptions) {}
 
   private void processReturn(
