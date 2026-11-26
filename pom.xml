@@ -54,6 +54,12 @@
         <module>kestrel-example</module>
         <module>kestrel-aot-example</module>
 
+        <!-- Distribution Packaging -->
+        <module>kestrel-bom</module>
+        <module>kestrel-aot-processors</module>
+        <module>kestrel-starter-web</module>
+        <module>kestrel-starter-aot-web</module>
+
         <!-- Benchmarking -->
         <module>kestrel-performance-tests</module>
 
@@ -329,8 +335,19 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-processors</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-testing</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-bom</artifactId>
+                <version>${project.version}</version>
+                <type>pom</type>
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
@@ -390,6 +407,16 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-media-json</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-starter-aot-web</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-starter-web</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

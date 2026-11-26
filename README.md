@@ -35,15 +35,75 @@ Kestrel follows a strict symmetrical **Triple-Module** pattern (`-api` metadata,
 *   **Feature Ecosystem**:
     *   **`kestrel-features-config`** / **`kestrel-aot-features-config(-api)`**: External files, YAML, Kubernetes ConfigMap/Secret directories, and live-reloading configuration (`DynamicConfig` / `DynamicConfigBuilder` and repeatable `@ConfigSource`).
     *   **`kestrel-features-cors`** / **`kestrel-aot-features-cors(-api)`**: Immutable, library-agnostic programmatic (`Cors`) and declarative (`@Cors`) Cross-Origin Resource Sharing.
-    *   **`kestrel-features-jdbc`** / **`kestrel-aot-features-jdbc(-api)`**: Virtual-thread-safe HikariCP facade (`Database`, `Transaction`, `Row`, `RowMapper<T>`, `DatabaseHealthCheck`) and compile-time `@RowMapped` / `@Column` `RowMapper` codegen.
+    *   **`kestrel-features-http-client`** / **`kestrel-aot-features-http-client(-api)`**: Virtual-thread-native outbound HTTP client (`KestrelHttpClient`) and declarative `@HttpClient` interfaces.
+    *   **`kestrel-features-jdbc`** / **`kestrel-aot-features-jdbc(-api)`**: Virtual-thread-safe HikariCP facade (`Database`, `Transaction`, `Row`, `RowMapper<T>`, `DatabaseHealthCheck`) and compile-time `@RowMapped`, `@Repository`, `@Query` codegen.
+    *   **`kestrel-features-mapping`** / **`kestrel-aot-features-mapping(-api)`**: Zero-reflection `RecordMapper<S, T>` SPI and compile-time `@Mapper` / `@Mapping` record conversion.
     *   **`kestrel-features-observability`** / **`kestrel-aot-features-observability(-api)`**: Health checks (`/observe/health*`), metrics (`/observe/metrics`), and tracing (`Observability`, `@Observe`, `@HealthCheck`).
+    *   **`kestrel-features-security`** / **`kestrel-aot-features-security(-api)`**: Zero-reflection JWT/JWKS authentication, `ScopedValue<Principal>` `SecurityContext`, RBAC, and fine-grained permissions (`@Authenticated`, `@RolesAllowed`, `@RequiresPermission`, `@Authorize`).
     *   **`kestrel-features-static-files`** / **`kestrel-aot-features-static-files(-api)`**: Composable programmatic (`StaticFiles`) and declarative (`@StaticFiles`) classpath asset serving.
     *   **`kestrel-features-validation`** / **`kestrel-aot-features-validation(-api)`**: Zero-reflection programmatic (`Validator<T>`, `Validation`) and compile-time `@Valid` constraint validation (`@NotNull`, `@NotBlank`, `@NotEmpty`, `@Size`, `@Min`, `@Max`, `@Positive`, `@PositiveOrZero`, `@Pattern`, `@Email`).
+*   **Distribution Packaging**:
+    *   **`kestrel-bom`**: Standalone Bill of Materials pinning all Kestrel modules and companion build artifacts (`avaje-jsonb-generator`, `jspecify`).
+    *   **`kestrel-aot-processors`**: Single-coordinate annotation processor bundle for Maven `<annotationProcessorPaths>` and Gradle `annotationProcessor(...)`.
+    *   **`kestrel-starter-web`** / **`kestrel-starter-aot-web`**: Optional thin starters bundling core HTTP, JSON, validation, observability, CORS, and config (with `-api` annotations in `kestrel-starter-aot-web` and zero processor leakage).
 *   **Testing, Examples & Guardrails**:
     *   **`kestrel-testing` / `kestrel-aot-testing`**: Zero-reflection integration and slice testing (`@KestrelTest`, `@KestrelAotTest(controllers = ...)`, `@MockBean`, and `KestrelClient` with `expectProblemDetail(...)`).
     *   **`kestrel-example` / `kestrel-aot-example`**: Reference programmatic and AOT applications.
     *   **`kestrel-performance-tests`**: Gatling load simulations, JFR virtual-thread/allocation audit CLI (`PerformanceAuditCli`), and regression guardrails.
-    *   **`kestrel-architecture-tests`**: ArchUnit suite enforcing Facade Integrity, Zero Reflection, Triple-Module Symmetry, and Thread-Safety / Virtual-Thread Hygiene.
+    *   **`kestrel-architecture-tests`**: ArchUnit suite enforcing Facade Integrity, Zero Reflection, Triple-Module Symmetry, Packaging/BOM Integrity, and Thread-Safety / Virtual-Thread Hygiene.
+
+## Using Kestrel (Maven & Gradle)
+
+Import `kestrel-bom` for version alignment, add `kestrel-starter-aot-web` (or individual modules), and configure `kestrel-aot-processors` as a single annotation processor coordinate:
+
+```xml
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-bom</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>io.kestrel</groupId>
+        <artifactId>kestrel-starter-aot-web</artifactId>
+    </dependency>
+</dependencies>
+
+<build>
+    <plugins>
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+                <annotationProcessorPaths>
+                    <path>
+                        <groupId>io.kestrel</groupId>
+                        <artifactId>kestrel-aot-processors</artifactId>
+                        <version>${kestrel.version}</version>
+                    </path>
+                </annotationProcessorPaths>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
+```
+
+Or in Gradle (Kotlin DSL):
+
+```kotlin
+dependencies {
+    implementation(platform("io.kestrel:kestrel-bom:1.0.0-SNAPSHOT"))
+    implementation("io.kestrel:kestrel-starter-aot-web")
+    annotationProcessor("io.kestrel:kestrel-aot-processors")
+}
+```
 
 ## Building from Source
 

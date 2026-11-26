@@ -24,7 +24,15 @@ class ModuleSymmetryArchTest {
     Path rootPom = findRootPom();
     Set<String> modules = readDeclaredModules(rootPom);
 
-    assertThat(modules).contains("kestrel-core", "kestrel-aot-core-api", "kestrel-aot-core");
+    assertThat(modules)
+        .contains(
+            "kestrel-core",
+            "kestrel-aot-core-api",
+            "kestrel-aot-core",
+            "kestrel-bom",
+            "kestrel-aot-processors",
+            "kestrel-starter-web",
+            "kestrel-starter-aot-web");
 
     for (String module : modules) {
       if (module.startsWith("kestrel-aot-media-") || module.startsWith("kestrel-aot-features-")) {

@@ -22,18 +22,6 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-core-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-config-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-cors-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-http-client-api</artifactId>
         </dependency>
         <dependency>
@@ -46,35 +34,11 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-observability-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-security-api</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-static-files-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-validation-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-media-json-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-core</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-features-config</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-features-cors</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
@@ -90,10 +54,6 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-features-observability</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-security</artifactId>
         </dependency>
         <dependency>
@@ -102,60 +62,11 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-features-validation</artifactId>
+            <artifactId>kestrel-starter-aot-web</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-media-json</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-config</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-cors</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-http-client</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-jdbc</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-mapping</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-observability</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-security</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-static-files</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-features-validation</artifactId>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kestrel</groupId>
-            <artifactId>kestrel-aot-media-json</artifactId>
+            <artifactId>kestrel-aot-processors</artifactId>
             <scope>provided</scope>
         </dependency>
 
@@ -222,63 +133,8 @@
                     <annotationProcessorPaths combine.children="append">
                         <path>
                             <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-core</artifactId>
+                            <artifactId>kestrel-aot-processors</artifactId>
                             <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-config</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-cors</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-http-client</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-jdbc</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-mapping</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-observability</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-security</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-static-files</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-features-validation</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.kestrel</groupId>
-                            <artifactId>kestrel-aot-media-json</artifactId>
-                            <version>${project.version}</version>
-                        </path>
-                        <path>
-                            <groupId>io.avaje</groupId>
-                            <artifactId>avaje-jsonb-generator</artifactId>
-                            <version>${avaje-jsonb.version}</version>
                         </path>
                     </annotationProcessorPaths>
                 </configuration>

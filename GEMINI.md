@@ -63,6 +63,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-aot-features-validation-api`: Library-agnostic validation metadata annotations (`@Valid`, `@NotNull`, `@NotBlank`, `@NotEmpty`, `@Size`, `@Min`, `@Max`, `@Positive`, `@PositiveOrZero`, `@Pattern`, `@Email`).
     *   `kestrel-aot-features-validation`: Compile-time `*_Validator` class generation and direct route parameter validation (`ValidationAotExtension`, `ValidationParameterGenerator`).
 * **Testing**: `kestrel-testing` (meta-annotation-aware `@KestrelTest` via JUnit `AnnotationSupport.findAnnotation`, `KestrelClient.options(...)`, `KestrelClientRequest.bearerToken(...)`, `expectNoHeader(...)`, `expectProblemDetail(...)`) and `kestrel-aot-testing` (`@KestrelAotTest(controllers = ...)` slice filtering, library-agnostic `@MockBean`, `KestrelAotTestExtension`, and `AotAppProvider` delegating directly to generated `KestrelApplication`) provide zero-reflection integration testing utilities using `MediaReader<T>` / `MediaWriter<T>`.
+* **Distribution Packaging**: `kestrel-bom` (standalone pure BOM pinning all publishable Kestrel modules, `avaje-jsonb-generator`, and `jspecify`), `kestrel-aot-processors` (single-coordinate annotation processor aggregator for Maven/Gradle), optional thin starters `kestrel-starter-web` and `kestrel-starter-aot-web` (zero processor leakage), enforced by `ModuleSymmetryArchTest` and `PackagingAndBomArchTest`.
 
 ## Current Tasks & Roadmap
 
@@ -166,5 +167,5 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 25: AOT Zero-Reflection Record Mapping** [DONE] 👉 See [`25_AOT_RECORD_MAPPING.md`](./docs/features/25_AOT_RECORD_MAPPING.md)  
   *Goal: Provide a zero-reflection `RecordMapper<S, T>` and compile-time `@Mapper` / `@Mapping` triple-module for type-safe DB $\leftrightarrow$ API record conversion with `@Singleton` DI and `@MockBean` support.*
 
-- **Phase 26: Distribution Packaging (`kestrel-bom` & Processor Bundle)** 👉 See [`26_BOM_AND_PACKAGING.md`](./docs/features/26_BOM_AND_PACKAGING.md) *(Planned)*  
+- **Phase 26: Distribution Packaging (`kestrel-bom` & Processor Bundle)** [DONE] 👉 See [`26_BOM_AND_PACKAGING.md`](./docs/features/26_BOM_AND_PACKAGING.md)  
   *Goal: Provide `kestrel-bom`, a single-coordinate `kestrel-aot-processors` aggregator, and optional thin web starters for downstream Maven/Gradle ergonomics while preserving Triple-Module isolation.*
