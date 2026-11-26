@@ -42,6 +42,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-mapping</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-observability</artifactId>
         </dependency>
         <dependency>

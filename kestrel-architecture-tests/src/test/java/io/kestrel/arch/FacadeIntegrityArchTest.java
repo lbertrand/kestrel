@@ -56,6 +56,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.validation..",
             "io.kestrel.httpclient..",
             "io.kestrel.jdbc..",
+            "io.kestrel.mapping..",
             "io.kestrel.security..")
         .should()
         .dependOnClassesThat()
@@ -75,6 +76,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.aot.cors..",
             "io.kestrel.aot.httpclient..",
             "io.kestrel.aot.jdbc..",
+            "io.kestrel.aot.mapping..",
             "io.kestrel.aot.observability..",
             "io.kestrel.aot.security..",
             "io.kestrel.aot.staticfiles..",

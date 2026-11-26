@@ -42,6 +42,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-mapping-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-observability-api</artifactId>
         </dependency>
         <dependency>
@@ -82,6 +86,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-mapping</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-observability</artifactId>
         </dependency>
         <dependency>
@@ -118,6 +126,11 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-jdbc</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-mapping</artifactId>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -230,6 +243,11 @@
                         <path>
                             <groupId>io.kestrel</groupId>
                             <artifactId>kestrel-aot-features-jdbc</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.kestrel</groupId>
+                            <artifactId>kestrel-aot-features-mapping</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>

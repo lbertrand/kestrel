@@ -16,7 +16,8 @@ import io.kestrel.json.Json;
 import io.kestrel.media.json.JsonCodec;
 
 /**
- * AOT-compiled JDBC routes delegating persistence to compile-time generated {@link NoteRepository}.
+ * AOT-compiled JDBC routes delegating persistence to {@link NoteRepository} and record mapping to
+ * compile-time generated {@link NoteMapper}.
  */
 @Path("/notes")
 public class NotesRoutes {
@@ -24,44 +25,49 @@ public class NotesRoutes {
   private static final JsonCodec<ErrorResponse> ERROR_CODEC = JsonCodec.of(ErrorResponse.class);
 
   private final NoteRepository repository;
+  private final NoteMapper mapper;
 
-  /** Constructs {@link NotesRoutes} with a compile-time wired {@link NoteRepository}. */
-  public NotesRoutes(NoteRepository repository) {
+  /**
+   * Constructs {@link NotesRoutes} with compile-time wired {@link NoteRepository} and {@link
+   * NoteMapper}.
+   */
+  public NotesRoutes(NoteRepository repository, NoteMapper mapper) {
     this.repository = repository;
+    this.mapper = mapper;
   }
 
   @Get
   @Json
   public List<NoteResponse> listNotes() {
-    return repository.findAll().stream().map(NoteResponse::from).toList();
+    return mapper.toResponses(repository.findAll());
   }
 
   @Get("/summaries")
   @Json
   public List<NoteSummaryResponse> listNoteSummaries() {
-    return repository.findAllSummaries().stream().map(NoteSummaryResponse::from).toList();
+    return mapper.toSummaryResponses(repository.findAllSummaries());
   }
 
   @Get("/{id}")
   @Json
   public Optional<NoteResponse> getNote(@PathParam("id") long id) {
-    return repository.findById(id).map(NoteResponse::from);
+    return mapper.toResponse(repository.findById(id));
   }
 
   @Post
   @Json
   public Response<NoteResponse> createNote(@Body CreateNoteRequest request) {
-    long id = repository.insertNote(new NewNote(request.title(), request.body()));
-    return Response.status(201).body(new NoteResponse(id, request.title(), request.body()));
+    long id = repository.insertNote(mapper.toNewNote(request));
+    return Response.status(201).body(mapper.toResponse(id, request));
   }
 
   @Put("/{id}")
   @Json
   public Response<NoteResponse> updateNote(
       @PathParam("id") long id, @Body CreateNoteRequest request) {
-    int updated = repository.updateNote(id, new NewNote(request.title(), request.body()));
+    int updated = repository.updateNote(id, mapper.toNewNote(request));
     if (updated > 0) {
-      return Response.ok(new NoteResponse(id, request.title(), request.body()));
+      return Response.ok(mapper.toResponse(id, request));
     }
     return Response.notFound();
   }

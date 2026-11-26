@@ -7,6 +7,7 @@ import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.DatabaseConfig;
 import io.kestrel.jdbc.RowMapper;
 import io.kestrel.json.Json;
+import io.kestrel.mapping.RecordMapper;
 import io.kestrel.media.json.JsonCodec;
 
 /** Programmatic JDBC routes and schema initialization for {@link ExampleApp}. */
@@ -34,6 +35,8 @@ public final class NoteRoutes {
 
   private static final RowMapper<NoteRow> NOTE_MAPPER =
       row -> new NoteRow(row.getLong("id"), row.getString("title"), row.getString("body"));
+  private static final RecordMapper<NoteRow, NoteResponse> NOTE_RESPONSE_MAPPER =
+      row -> new NoteResponse(row.id(), row.title(), row.body());
 
   private NoteRoutes() {}
 
@@ -56,16 +59,16 @@ public final class NoteRoutes {
           "/",
           (req, res) ->
               res.ok(
-                  db.query("SELECT id, title, body FROM notes ORDER BY id", NOTE_MAPPER).stream()
-                      .map(NoteResponse::from)
-                      .toList(),
+                  NOTE_RESPONSE_MAPPER.mapList(
+                      db.query("SELECT id, title, body FROM notes ORDER BY id", NOTE_MAPPER)),
                   NOTE_LIST_CODEC));
       router.get(
           "/{id}",
           (req, res) -> {
             long id = req.pathParam("id", Long.class).orElseThrow();
-            db.queryOne("SELECT id, title, body FROM notes WHERE id = ?", NOTE_MAPPER, id)
-                .map(NoteResponse::from)
+            NOTE_RESPONSE_MAPPER
+                .mapOptional(
+                    db.queryOne("SELECT id, title, body FROM notes WHERE id = ?", NOTE_MAPPER, id))
                 .ifPresentOrElse(
                     note -> res.ok(note, NOTE_CODEC),
                     () ->

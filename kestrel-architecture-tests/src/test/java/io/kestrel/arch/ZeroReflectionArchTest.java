@@ -85,6 +85,7 @@ class ZeroReflectionArchTest {
             "io.kestrel.cors..",
             "io.kestrel.httpclient..",
             "io.kestrel.jdbc..",
+            "io.kestrel.mapping..",
             "io.kestrel.observability..",
             "io.kestrel.security..",
             "io.kestrel.staticfiles..",

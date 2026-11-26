@@ -42,6 +42,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-features-cors`: Immutable, library-agnostic programmatic CORS feature (`Cors`).
     *   `kestrel-features-http-client`: Virtual-thread-native, zero-reflection outbound HTTP client (`KestrelHttpClient`, `HttpClientConfig`, `HttpClientRequest`, `HttpClientResponse`, `HttpClientException`) with `MediaCodec<T>`, `TraceContext` propagation, and RFC 9457 `ProblemDetail` decoding.
     *   `kestrel-features-jdbc`: Zero-reflection virtual-thread JDBC facade (`Database`, `DatabaseConfig`, `DatabaseStats`, `DatabaseException`, `Row`, `RowMapper<T>`, `QueryOperations`, `CrudRepository<T, K>`, `Transaction`, `DatabaseHealthCheck`, default `SqlGuard` `SELECT *` rejection) wrapping HikariCP (JEP 491).
+    *   `kestrel-features-mapping`: Zero-reflection functional record mapper SPI (`RecordMapper<S, T>` with `mapList`, `mapSet`, `mapOptional`, `andThen`, and `identity`).
     *   `kestrel-features-security`: Zero-reflection security runtime (`Principal`, Java 25 `ScopedValue` `SecurityContext`, `PermissionMatcher`, `Authorization`, `Authenticator`, `RolePermissionResolver`, `AuthorizationPolicy`, `Security.filter` / `Security.exceptionMapper`, `UnauthorizedException` / `ForbiddenException`, and JDK-crypto/JWKS `JwtAuthenticator` supporting `HS256`/`RS256`/`ES256`/`EdDSA`).
     *   `kestrel-aot-features-config-api`: Repeatable `@ConfigSource` metadata annotation (`@io.kestrel.aot.config.ConfigSource`).
     *   `kestrel-aot-features-config`: Compile-time `@ConfigSource` validation and direct `DynamicConfig.builder()` wiring (`ConfigAotExtension`, eliminating runtime `ServiceLoader` lookups).
@@ -51,6 +52,8 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-aot-features-http-client`: Compile-time `<Interface>_HttpClientImpl` `@Singleton` generator (`HttpClientAotExtension`, `HttpClientClassGenerator`).
     *   `kestrel-aot-features-jdbc-api`: `@RowMapped`, `@Column`, `@Table`, `@Id`, `@Repository`, `@Query`, `@Insert`, `@Update`, and `@Delete` metadata annotations (`@io.kestrel.aot.jdbc`, with `@PersistenceMarker` boundary markers).
     *   `kestrel-aot-features-jdbc`: Compile-time `<Record>_RowMapper` and `@Singleton` `<Interface>_Impl` repository/`CrudRepository` generators (`RowMapperAotExtension`, `RepositoryAotExtension`, `RepositorySpecAnalyzer`, `SqlStatementParser`, `SqlProjectionValidator`, `JdbcBoundaryValidator`) with `@MediaMarker` separation and SQL projection hygiene checks.
+    *   `kestrel-aot-features-mapping-api`: `@Mapper`, repeatable `@Mapping`, and `@Mappings` source-retained metadata annotations (`@io.kestrel.aot.mapping`).
+    *   `kestrel-aot-features-mapping`: Compile-time `@Singleton` `<Interface>_Impl` record mapper generator (`MapperAotExtension`, `MapperSpecAnalyzer`, `MappingSourceResolver`, `MappingTypeAdapter`, `MappingConstantParser`, `MapperClassGenerator`) with zero cross-feature coupling.
     *   `kestrel-aot-features-observability-api`: `@Observe` and `@HealthCheck` metadata annotations (`io.kestrel.aot.observability`).
     *   `kestrel-aot-features-observability`: Compile-time `@Observe` / `@HealthCheck` validation and direct `Observability` feature wiring (`ObservabilityAotExtension`).
     *   `kestrel-aot-features-security-api`: `@Authenticated`, `@RolesAllowed`, `@RequiresPermission`, `@Authorize`, and `Match` metadata annotations (`@io.kestrel.aot.security`).
@@ -160,7 +163,7 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 - **Phase 24: Zero-Reflection Security (JWT / RBAC & Permissions)** [DONE] 👉 See [`24_ZERO_REFLECTION_SECURITY.md`](./docs/features/24_ZERO_REFLECTION_SECURITY.md)  
   *Goal: Provide a library-agnostic `kestrel-features-security` triple-module with `ScopedValue<Principal>`, JWT verification, and compile-time `@Authenticated`, `@RolesAllowed`, and fine-grained `@RequiresPermission` checks.*
 
-- **Phase 25: AOT Zero-Reflection Record Mapping** 👉 See [`25_AOT_RECORD_MAPPING.md`](./docs/features/25_AOT_RECORD_MAPPING.md) *(Planned)*  
+- **Phase 25: AOT Zero-Reflection Record Mapping** [DONE] 👉 See [`25_AOT_RECORD_MAPPING.md`](./docs/features/25_AOT_RECORD_MAPPING.md)  
   *Goal: Provide a zero-reflection `RecordMapper<S, T>` and compile-time `@Mapper` / `@Mapping` triple-module for type-safe DB $\leftrightarrow$ API record conversion with `@Singleton` DI and `@MockBean` support.*
 
 - **Phase 26: Distribution Packaging (`kestrel-bom` & Processor Bundle)** 👉 See [`26_BOM_AND_PACKAGING.md`](./docs/features/26_BOM_AND_PACKAGING.md) *(Planned)*  
