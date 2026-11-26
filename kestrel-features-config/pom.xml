@@ -12,6 +12,10 @@
     <name>Kestrel :: Features :: Config</name>
     <description>Dynamic, externalized, and live-reloading configuration provider for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.helidon.config</groupId>

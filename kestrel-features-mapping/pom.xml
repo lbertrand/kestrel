@@ -11,6 +11,10 @@
     <name>Kestrel :: Features :: Mapping</name>
     <description>Zero-reflection functional record mapping SPI for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>org.jspecify</groupId>

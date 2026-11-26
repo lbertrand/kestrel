@@ -214,4 +214,50 @@ class KestrelHttpClientTest {
     assertThatThrownBy(() -> KestrelHttpClient.builder().requestTimeout(Duration.ofSeconds(-1)))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void coversOptionalStringBodyAndStatusBoundaries() {
+    Kestrel server =
+        Kestrel.create()
+            .port(0)
+            .routes(
+                r -> {
+                  r.get("/ok", (req, res) -> res.ok("hello"));
+                  r.get("/missing", (req, res) -> res.status(404).send());
+                  r.get("/boom", (req, res) -> res.status(500).send("fail"));
+                  r.post(
+                      "/echo",
+                      (req, res) -> {
+                        String tp = req.header(HttpHeaderNames.TRACEPARENT).orElse("none");
+                        res.ok(req.body() + "|" + tp);
+                      });
+                })
+            .start();
+
+    try (KestrelHttpClient client =
+        KestrelHttpClient.create(
+            KestrelHttpClient.builder()
+                .baseUrl("http://localhost:" + server.actualPort() + "///")
+                .build())) {
+      assertThat(client.baseUrl()).isEqualTo("http://localhost:" + server.actualPort());
+      assertThat(client.get("/ok").sendOptionalString()).contains("hello");
+      assertThat(client.get("/missing").sendOptionalString()).isEmpty();
+      assertThatThrownBy(() -> client.get("/boom").sendOptionalString())
+          .isInstanceOf(HttpClientException.class)
+          .hasMessage("HTTP request failed with status 500")
+          .satisfies(ex -> assertThat(((HttpClientException) ex).isTransportError()).isFalse());
+
+      assertThat(client.post("/echo").body("ping").header("traceparent", "custom-tp").sendString())
+          .isEqualTo("ping|custom-tp");
+      assertThat(new HttpClientResponse<>(199, Map.of(), null, null).isSuccessful()).isFalse();
+      assertThat(new HttpClientResponse<>(200, Map.of(), null, null).isSuccessful()).isTrue();
+      assertThat(new HttpClientResponse<>(299, Map.of(), null, null).isSuccessful()).isTrue();
+      assertThat(new HttpClientResponse<>(300, Map.of(), null, null).isSuccessful()).isFalse();
+
+      client.close();
+      client.close();
+    } finally {
+      server.stop();
+    }
+  }
 }

@@ -355,12 +355,12 @@ public final class DynamicConfigBuilder {
     return watcher;
   }
 
-  private static final class OptionalUrlConfigSource
+  static final class OptionalUrlConfigSource
       implements ConfigSource, ParsableSource, PollableSource<Instant> {
 
     private final UrlConfigSource delegate;
 
-    private OptionalUrlConfigSource(UrlConfigSource delegate) {
+    OptionalUrlConfigSource(UrlConfigSource delegate) {
       this.delegate = delegate;
     }
 

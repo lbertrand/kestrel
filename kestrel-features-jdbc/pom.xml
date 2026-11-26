@@ -11,6 +11,10 @@
     <name>Kestrel :: Features :: JDBC</name>
     <description>Zero-reflection virtual-thread JDBC data access layer for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.zaxxer</groupId>

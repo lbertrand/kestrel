@@ -11,6 +11,10 @@
     <name>Kestrel :: Features :: Security</name>
     <description>Zero-reflection authentication, JWT/JWKS, RBAC, and permission authorization for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.kestrel</groupId>

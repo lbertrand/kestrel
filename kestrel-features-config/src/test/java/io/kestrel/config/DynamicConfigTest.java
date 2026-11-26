@@ -362,6 +362,59 @@ class DynamicConfigTest {
     }
   }
 
+  @Test
+  void coversOptionalUrlEnvFallbackAndCloseIdempotency(@TempDir Path tempDir) {
+    Kestrel server =
+        Kestrel.create()
+            .port(0)
+            .routes(
+                r ->
+                    r.get(
+                        "/cfg.yaml",
+                        (req, res) ->
+                            res.header("Content-Type", "application/yaml")
+                                .send("remote:\n  key: fromHttp\n")))
+            .start();
+    try (DynamicConfig httpCfg =
+        DynamicConfig.builder()
+            .optionalUrl(URI.create("http://localhost:" + server.actualPort() + "/cfg.yaml"))
+            .pollEvery(Duration.ofSeconds(10))
+            .build()) {
+      assertThat(httpCfg.getString("remote.key")).hasValue("fromHttp");
+      assertThat(httpCfg.getList("missing.list")).isEmpty();
+      httpCfg.close();
+      httpCfg.close();
+    } finally {
+      server.stop();
+    }
+
+    try (DynamicConfig envCfg =
+        DynamicConfig.createDefault(
+            k -> null,
+            envKey ->
+                switch (envKey) {
+                  case "KESTREL_CONFIG_LOCATION" -> tempDir.toString();
+                  case "KESTREL_PROFILE" -> "dev, , prod";
+                  default -> null;
+                })) {
+      assertThat(envCfg.getList("missing")).isEmpty();
+      assertThat(envCfg.getString("profile.winner")).hasValue("prod");
+    }
+
+    try (DynamicConfig blankPollCfg =
+        DynamicConfig.createDefault(
+            key ->
+                switch (key) {
+                  case DynamicConfig.POLL_INTERVAL_KEY -> "   ";
+                  case DynamicConfig.LOCATION_KEY -> "   ";
+                  case Defaults.PROFILE_KEY -> "   ";
+                  default -> null;
+                },
+            k -> null)) {
+      assertThat(blankPollCfg.getString("missing")).isEmpty();
+    }
+  }
+
   private static void awaitCondition(java.util.function.BooleanSupplier condition, Duration timeout)
       throws InterruptedException {
     long deadline = System.nanoTime() + timeout.toNanos();

@@ -11,6 +11,10 @@
     <name>Kestrel :: Features :: HTTP Client</name>
     <description>Zero-reflection virtual-thread outbound HTTP client for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.kestrel</groupId>

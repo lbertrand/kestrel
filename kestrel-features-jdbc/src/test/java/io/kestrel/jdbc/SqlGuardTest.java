@@ -75,4 +75,54 @@ class SqlGuardTest {
     }
     assertThat(DatabaseConfig.builder(url).allowSelectStar().build().forbidSelectStar()).isFalse();
   }
+
+  @Test
+  void handlesCommentsEscapedQuotesSubqueriesAndKeywordBoundaries() {
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT ALL * FROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT *, id FROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT id, *, name FROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT /* c */ * FROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT * ", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT *\nFROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT * FROM items -- c\nWHERE 1=1", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT 'a''b*' FROM items", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT \"a\"\"*\" FROM items", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT 'unterminated *", true))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT id -- c\n, * FROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT id, /* c */ * FROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatThrownBy(() -> SqlGuard.validateQuery("SELECT 'x''y', * FROM items", true))
+        .isInstanceOf(DatabaseException.class);
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT 'unterminated *, * FROM items", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT id -- *\nFROM items", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT id -- *", true)).doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT id /* unclosed *", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT (a * (b + c)), id FROM items", true))
+        .doesNotThrowAnyException();
+    assertThatCode(
+            () ->
+                SqlGuard.validateQuery(
+                    "SELECT (SELECT COUNT(*) FROM other) AS cnt, id FROM items", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("UPDATE items SET name = '*'", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT id AS myselect, name FROM items", true))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> SqlGuard.validateQuery("SELECT id FROM items - 1 * 2", true))
+        .doesNotThrowAnyException();
+  }
 }

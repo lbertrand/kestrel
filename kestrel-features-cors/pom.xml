@@ -11,6 +11,10 @@
     <name>Kestrel :: Features :: CORS</name>
     <description>Cross-Origin Resource Sharing (CORS) support for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.kestrel</groupId>

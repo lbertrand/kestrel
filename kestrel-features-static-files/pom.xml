@@ -12,6 +12,10 @@
     <name>Kestrel :: Features :: Static Files</name>
     <description>Static file serving support for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.helidon.webserver</groupId>

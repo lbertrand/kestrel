@@ -43,11 +43,27 @@ class DatabaseConfigTest {
 
     var hikari = config.toHikariConfig();
     assertThat(hikari.getPoolName()).isEqualTo("orders-pool");
+    assertThat(hikari.getUsername()).isEqualTo("sa");
+    assertThat(hikari.getPassword()).isEmpty();
+    assertThat(hikari.getDriverClassName()).isEqualTo("org.h2.Driver");
     assertThat(hikari.getMaximumPoolSize()).isEqualTo(8);
     assertThat(hikari.getMinimumIdle()).isEqualTo(2);
+    assertThat(hikari.getConnectionTimeout()).isEqualTo(4000L);
+    assertThat(hikari.getIdleTimeout()).isEqualTo(300_000L);
+    assertThat(hikari.getMaxLifetime()).isEqualTo(1_200_000L);
+    assertThat(hikari.getLeakDetectionThreshold()).isEqualTo(10_000L);
+    assertThat(hikari.getValidationTimeout()).isEqualTo(2_000L);
     assertThat(hikari.isAutoCommit()).isFalse();
     assertThat(hikari.isReadOnly()).isTrue();
     assertThat(hikari.getConnectionTestQuery()).isEqualTo("SELECT 1");
+    assertThat(hikari.getDataSourceProperties()).containsEntry("cachePrepStmts", "true");
+
+    var defaultHikari =
+        DatabaseConfig.builder("jdbc:h2:mem:cfg_def;DB_CLOSE_DELAY=-1").build().toHikariConfig();
+    assertThat(defaultHikari.getMinimumIdle()).isEqualTo(-1);
+    assertThat(defaultHikari.getUsername()).isNull();
+    assertThat(defaultHikari.getPassword()).isNull();
+    assertThat(defaultHikari.getDriverClassName()).isNull();
   }
 
   @Test
@@ -67,8 +83,8 @@ class DatabaseConfigTest {
             Map.entry("db.leak-detection-threshold", "PT15S"),
             Map.entry("db.validation-timeout", "PT2S"),
             Map.entry("db.connection-test-query", "SELECT 1"),
-            Map.entry("db.auto-commit", "true"),
-            Map.entry("db.read-only", "false"));
+            Map.entry("db.auto-commit", "false"),
+            Map.entry("db.read-only", "true"));
     Config config = key -> java.util.Optional.ofNullable(values.get(key));
 
     DatabaseConfig dbConfig = DatabaseConfig.fromConfig(config, "db");
@@ -78,12 +94,29 @@ class DatabaseConfigTest {
     assertThat(dbConfig.maximumPoolSize()).isEqualTo(6);
     assertThat(dbConfig.connectionTimeout()).isEqualTo(Duration.ofSeconds(3));
     assertThat(dbConfig.validationTimeout()).isEqualTo(Duration.ofSeconds(2));
+
+    var hikari = dbConfig.toHikariConfig();
+    assertThat(hikari.getUsername()).isEqualTo("kestrel");
+    assertThat(hikari.getPassword()).isEqualTo("secret");
+    assertThat(hikari.getDriverClassName()).isEqualTo("org.h2.Driver");
+    assertThat(hikari.getMinimumIdle()).isEqualTo(1);
+    assertThat(hikari.getIdleTimeout()).isEqualTo(120_000L);
+    assertThat(hikari.getMaxLifetime()).isEqualTo(600_000L);
+    assertThat(hikari.getLeakDetectionThreshold()).isEqualTo(15_000L);
+    assertThat(hikari.getConnectionTestQuery()).isEqualTo("SELECT 1");
+    assertThat(hikari.isAutoCommit()).isFalse();
+    assertThat(hikari.isReadOnly()).isTrue();
   }
 
   @Test
   void rejectsInvalidArguments() {
     Config emptyConfig = key -> java.util.Optional.empty();
     assertThatThrownBy(() -> DatabaseConfig.fromConfig(emptyConfig, "db"))
+        .isInstanceOf(ConfigException.class)
+        .hasMessageContaining("db.url");
+    Config blankUrlConfig =
+        key -> "db.url".equals(key) ? java.util.Optional.of("   ") : java.util.Optional.empty();
+    assertThatThrownBy(() -> DatabaseConfig.fromConfig(blankUrlConfig, "db"))
         .isInstanceOf(ConfigException.class)
         .hasMessageContaining("db.url");
 

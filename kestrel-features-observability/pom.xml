@@ -11,6 +11,10 @@
     <name>Kestrel :: Features :: Observability</name>
     <description>Health checks, metrics, and tracing observability support for Kestrel</description>
 
+    <properties>
+        <pitest.skip>false</pitest.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.helidon.health</groupId>
