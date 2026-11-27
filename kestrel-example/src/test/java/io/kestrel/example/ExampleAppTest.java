@@ -606,6 +606,11 @@ class ExampleAppTest {
     client.post("/secure/orders").bearerToken(adminToken).exchange().expectStatus(200);
   }
 
+  @Test
+  void shouldPassProgrammaticGuardrails() {
+    io.kestrel.testing.KestrelGuardrails.check("io.kestrel.example");
+  }
+
   private static String mintJwt(String subject, String role) throws Exception {
     var enc = java.util.Base64.getUrlEncoder().withoutPadding();
     String header =

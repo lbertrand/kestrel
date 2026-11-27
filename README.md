@@ -110,6 +110,7 @@ Kestrel's AOT processor also enforces virtual-thread, null-safety, routing, vali
 * **Validation (`kestrel-aot-features-validation`)**: catches forgotten `@Valid` on constrained `@Body` DTOs.
 * **Security (`kestrel-aot-features-security`)**: rejects security annotations on non-route methods or `private`/`static` handlers, class-level security on non-controllers, and duplicate values in `@RolesAllowed` / `@RequiresPermission`.
 * **Bean & DTO Hygiene (`AppHygieneAotExtension`)**: forbids `synchronized` methods, mutable (`public` or non-`final`) fields on shared beans/DTOs, raw types (`List`, `Set`, `Map`, `Collection`, `Optional`), `ThreadLocal`, legacy `java.sql.{Date,Timestamp,Time}` and mutable collection fields, `Optional` fields on beans or `@Json` DTOs, and `@Nullable Optional`; configure via `-Akestrel.guardrails=strict|warn|off` (default `strict`).
+* **Programmatic Mode (`KestrelGuardrails`)**: call `KestrelGuardrails.check("com.myapp")` in any JUnit test (`kestrel-testing`) to enforce virtual-thread, immutability, zero-reflection, and facade hygiene rules on programmatic applications.
 
 ## Building from Source
 
