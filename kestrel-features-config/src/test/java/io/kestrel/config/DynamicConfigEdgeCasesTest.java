@@ -134,19 +134,19 @@ class DynamicConfigEdgeCasesTest {
             .optionalFile(tempDir.resolve("a.yaml"))
             .optionalDirectory(tempDir)
             .buildState();
-    try (DynamicConfig ignored = new DynamicConfig(plainState)) {
+    try (DynamicConfig _ = new DynamicConfig(plainState)) {
       assertThat(plainState.hooks()).isEmpty();
     }
 
     var fileWatchState =
         DynamicConfig.builder().optionalFile(tempDir.resolve("a.yaml")).watchFiles().buildState();
-    try (DynamicConfig ignored = new DynamicConfig(fileWatchState)) {
+    try (DynamicConfig _ = new DynamicConfig(fileWatchState)) {
       assertThat(fileWatchState.hooks()).hasSize(2);
     }
 
     var dirWatchState =
         DynamicConfig.builder().optionalDirectory(tempDir).watchFiles().buildState();
-    try (DynamicConfig ignored = new DynamicConfig(dirWatchState)) {
+    try (DynamicConfig _ = new DynamicConfig(dirWatchState)) {
       assertThat(dirWatchState.hooks()).hasSize(2);
     }
 

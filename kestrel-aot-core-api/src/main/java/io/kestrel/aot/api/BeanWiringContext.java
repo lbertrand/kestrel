@@ -22,7 +22,7 @@ public interface BeanWiringContext {
    * Returns the local variable name holding startup {@code io.kestrel.Config}, or {@code null} if
    * not bound.
    */
-  String configVar();
+  @org.jspecify.annotations.Nullable String configVar();
 
   /** Returns {@code true} when generating the test-only override/filter bootstrap method. */
   boolean isTestMode();
@@ -31,5 +31,5 @@ public interface BeanWiringContext {
    * Returns the {@code Set<Class<?>>} parameter name used to filter controllers in test mode, or
    * {@code null} in production mode.
    */
-  String controllersFilterVar();
+  @org.jspecify.annotations.Nullable String controllersFilterVar();
 }

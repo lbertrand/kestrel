@@ -90,8 +90,8 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
   }
 
   private static void appendNumber(StringBuilder json, Number number) {
-    if ((number instanceof Double d && (!Double.isFinite(d)))
-        || (number instanceof Float f && (!Float.isFinite(f)))) {
+    if ((number instanceof Double d && !Double.isFinite(d))
+        || (number instanceof Float f && !Float.isFinite(f))) {
       json.append("null");
       return;
     }

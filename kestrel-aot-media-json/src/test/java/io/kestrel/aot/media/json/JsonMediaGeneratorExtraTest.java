@@ -32,7 +32,10 @@ class JsonMediaGeneratorExtraTest {
     ProcessingEnvironment env = Mockito.mock(ProcessingEnvironment.class);
     generator.init(env);
 
-    assertThat(generator.supports(null, Collections.emptyList())).isFalse();
+    assertThat(
+            generator.supports(
+                Mockito.mock(javax.lang.model.type.TypeMirror.class), Collections.emptyList()))
+        .isFalse();
   }
 
   @Test

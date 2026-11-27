@@ -39,7 +39,6 @@ import org.jspecify.annotations.Nullable;
 /**
  * Validates {@code @Table}, {@code @Id}, {@code CrudRepository}, and {@code @Repository} methods.
  */
-@org.jspecify.annotations.NullUnmarked
 final class RepositorySpecAnalyzer {
 
   private final ProcessingEnvironment env;
@@ -172,13 +171,13 @@ final class RepositorySpecAnalyzer {
     try {
       parsed = SqlStatementParser.parse(verb.sql());
     } catch (IllegalArgumentException e) {
-      error(method, e.getMessage());
+      error(method, e.getMessage() != null ? e.getMessage() : "Invalid SQL syntax");
       return null;
     }
 
     List<BoundArg> boundArgs = resolvePlaceholders(method, parsed.placeholders(), bindParams);
     ReturnSpec returnSpec = boundArgs != null ? analyzeReturnType(method, verb) : null;
-    if (returnSpec == null) {
+    if (boundArgs == null || returnSpec == null) {
       return null;
     }
     return new RepoMethodSpec(
@@ -281,7 +280,8 @@ final class RepositorySpecAnalyzer {
       ExecutableElement method, SqlPlaceholder ph, List<VariableElement> bindParams) {
     for (VariableElement param : bindParams) {
       if (param.getSimpleName().toString().equals(ph.rootName())) {
-        if (!hasRecordComponent(param.asType(), ph.componentName())) {
+        String componentName = java.util.Objects.requireNonNull(ph.componentName());
+        if (!hasRecordComponent(param.asType(), componentName)) {
           error(
               method,
               "Record parameter '"

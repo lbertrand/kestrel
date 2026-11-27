@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -38,14 +39,22 @@ import org.jspecify.annotations.Nullable;
  * projection hygiene.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class RepositoryAotExtension implements KestrelAotExtension {
 
   static final String CRUD_REPO_FQN = "io.kestrel.jdbc.CrudRepository";
   static final String TX_FQN = "io.kestrel.jdbc.Transaction";
 
-  private ProcessingEnvironment processingEnv;
-  private RepositorySpecAnalyzer analyzer;
+  private @Nullable ProcessingEnvironment processingEnv;
+  private @Nullable RepositorySpecAnalyzer analyzer;
+
+  private ProcessingEnvironment requireEnv() {
+    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
+  }
+
+  private RepositorySpecAnalyzer requireAnalyzer() {
+    return Objects.requireNonNull(analyzer, "RepositorySpecAnalyzer not initialized");
+  }
+
   private final Map<String, RepoSpec> pendingRepos = new LinkedHashMap<>();
   private final Set<String> generatedRepos = new HashSet<>();
 
@@ -86,11 +95,11 @@ public class RepositoryAotExtension implements KestrelAotExtension {
     if (pendingRepos.isEmpty()) {
       return;
     }
-    RepositoryClassGenerator generator = new RepositoryClassGenerator(processingEnv);
+    RepositoryClassGenerator generator = new RepositoryClassGenerator(requireEnv());
     for (Map.Entry<String, RepoSpec> entry : pendingRepos.entrySet()) {
       if (generatedRepos.add(entry.getKey())) {
         JavaFile file = generator.generate(entry.getValue());
-        file.writeTo(processingEnv.getFiler());
+        file.writeTo(requireEnv().getFiler());
       }
     }
     pendingRepos.clear();
@@ -126,7 +135,7 @@ public class RepositoryAotExtension implements KestrelAotExtension {
       error(
           te, "@Table record '" + te.getSimpleName() + "' must also be annotated with @RowMapped");
     }
-    analyzer.validateIdComponents(te);
+    requireAnalyzer().validateIdComponents(te);
   }
 
   private void analyzeRepository(TypeElement iface, String fqcn) {
@@ -134,7 +143,7 @@ public class RepositoryAotExtension implements KestrelAotExtension {
       error(iface, "@Repository can only be applied to interfaces: " + fqcn);
       return;
     }
-    CrudSpec crudSpec = analyzer.resolveCrudSpec(iface);
+    CrudSpec crudSpec = requireAnalyzer().resolveCrudSpec(iface);
     if (crudSpec != null && !crudSpec.valid()) {
       return;
     }
@@ -142,11 +151,11 @@ public class RepositoryAotExtension implements KestrelAotExtension {
     boolean overridesWith = false;
     boolean hasMethodErrors = false;
     for (ExecutableElement exec : abstractMethods(iface)) {
-      if (analyzer.isWithTransactionMethod(exec, iface)) {
+      if (requireAnalyzer().isWithTransactionMethod(exec, iface)) {
         overridesWith = true;
         continue;
       }
-      RepoMethodSpec methodSpec = analyzer.analyzeMethod(exec);
+      RepoMethodSpec methodSpec = requireAnalyzer().analyzeMethod(exec);
       if (methodSpec == null) {
         hasMethodErrors = true;
         continue;
@@ -167,7 +176,7 @@ public class RepositoryAotExtension implements KestrelAotExtension {
   }
 
   private void error(Element element, String message) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   enum SqlKind {

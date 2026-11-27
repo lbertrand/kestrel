@@ -55,6 +55,11 @@ class DefaultConfigTest {
                 public int read() throws IOException {
                   throw new IOException("Simulated error");
                 }
+
+                @Override
+                public int read(byte[] b, int off, int len) throws IOException {
+                  throw new IOException("Simulated error");
+                }
               };
             }
             return super.getResourceAsStream(name);

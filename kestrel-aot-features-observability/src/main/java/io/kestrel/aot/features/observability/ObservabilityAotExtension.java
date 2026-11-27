@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -26,6 +27,7 @@ import io.kestrel.aot.observability.Observe;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that validates {@link Observe} and {@link HealthCheck} declarations and contributes
@@ -41,13 +43,13 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
       ClassName.get("io.kestrel.observability", "HealthCheckType");
   private static final String RUNTIME_HEALTH_CHECK = "io.kestrel.observability.HealthCheck";
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedObserveTypes = new HashSet<>();
   private final Set<String> analyzedHealthCheckTypes = new HashSet<>();
   private final Set<String> healthCheckNames = new HashSet<>();
   private final List<HealthCheckSpec> healthChecks = new ArrayList<>();
-  private ObserveSpec observeSpec;
-  private TypeElement observeElement;
+  private @Nullable ObserveSpec observeSpec;
+  private @Nullable TypeElement observeElement;
   private boolean hasErrors;
 
   @Override
@@ -81,7 +83,7 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
     if (observeSpec != null && !observeSpec.health() && !healthChecks.isEmpty()) {
       reportError(
           "@HealthCheck cannot be used when @Observe(health = false) disables health endpoints",
-          observeElement);
+          Objects.requireNonNull(observeElement));
       hasErrors = true;
     }
   }
@@ -104,7 +106,8 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
   }
 
   @Override
-  public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
+  public List<CodeBlock> contributeToApplication(
+      String builderVar, @Nullable BeanWiringContext wiring) {
     if (hasErrors || (observeSpec == null && healthChecks.isEmpty())) {
       return List.of();
     }
@@ -223,10 +226,15 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
           typeElement);
       return false;
     }
-    TypeElement contract = processingEnv.getElementUtils().getTypeElement(RUNTIME_HEALTH_CHECK);
+    TypeElement contract =
+        Objects.requireNonNull(processingEnv)
+            .getElementUtils()
+            .getTypeElement(RUNTIME_HEALTH_CHECK);
     TypeMirror typeMirror = typeElement.asType();
     if (contract == null
-        || !processingEnv.getTypeUtils().isAssignable(typeMirror, contract.asType())) {
+        || !Objects.requireNonNull(processingEnv)
+            .getTypeUtils()
+            .isAssignable(typeMirror, contract.asType())) {
       reportError(
           "@HealthCheck class must implement "
               + RUNTIME_HEALTH_CHECK
@@ -257,7 +265,9 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    Objects.requireNonNull(processingEnv)
+        .getMessager()
+        .printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private record ObserveSpec(

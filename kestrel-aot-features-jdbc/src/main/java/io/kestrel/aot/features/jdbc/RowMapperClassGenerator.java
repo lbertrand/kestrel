@@ -28,6 +28,7 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 final class RowMapperClassGenerator {
 
@@ -251,7 +252,7 @@ final class RowMapperClassGenerator {
     return "java.util.Optional".equals(qualifiedName(type));
   }
 
-  private static String qualifiedName(TypeMirror type) {
+  private static @Nullable String qualifiedName(TypeMirror type) {
     if (type instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
       return te.getQualifiedName().toString();
     }

@@ -176,7 +176,7 @@ class DynamicConfigTest {
     try (DynamicConfig config =
             DynamicConfig.builder().file(yamlFile).pollEvery(Duration.ofMillis(40)).build();
         ConfigRef<AppSettings> ref = config.watch("app.info", AppSettings::read);
-        Config.Subscription ignored = ref.onUpdate(observedUpdates::add)) {
+        Config.Subscription _ = ref.onUpdate(observedUpdates::add)) {
 
       assertThat(ref.get().name()).isEqualTo("V1");
       assertThat(ref.get().maxConnections()).isEqualTo(10);
@@ -375,16 +375,18 @@ class DynamicConfigTest {
                             res.header("Content-Type", "application/yaml")
                                 .send("remote:\n  key: fromHttp\n")))
             .start();
-    try (DynamicConfig httpCfg =
+    DynamicConfig httpCfg =
         DynamicConfig.builder()
             .optionalUrl(URI.create("http://localhost:" + server.actualPort() + "/cfg.yaml"))
             .pollEvery(Duration.ofSeconds(10))
-            .build()) {
+            .build();
+    try {
       assertThat(httpCfg.getString("remote.key")).hasValue("fromHttp");
       assertThat(httpCfg.getList("missing.list")).isEmpty();
       httpCfg.close();
       httpCfg.close();
     } finally {
+      httpCfg.close();
       server.stop();
     }
 

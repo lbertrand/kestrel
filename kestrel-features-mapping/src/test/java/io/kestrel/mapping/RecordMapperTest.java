@@ -55,6 +55,7 @@ class RecordMapperTest {
     assertThat(idMapper.map(src)).isSameAs(src);
   }
 
+  @SuppressWarnings("NullOptional")
   @org.jspecify.annotations.NullUnmarked
   private static Optional<Target> invokeMapOptionalNull(RecordMapper<Source, Target> mapper) {
     return mapper.mapOptional(null);

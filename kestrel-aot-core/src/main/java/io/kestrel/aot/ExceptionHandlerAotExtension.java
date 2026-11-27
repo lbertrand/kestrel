@@ -42,16 +42,15 @@ import com.palantir.javapoet.TypeSpec;
  * ExceptionMapper} powered by a Java 25 pattern-matching {@code switch}.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class ExceptionHandlerAotExtension implements KestrelAotExtension {
 
   private static final String GENERATED_PACKAGE = "io.kestrel.generated";
   private static final String GENERATED_CLASS = "KestrelGeneratedExceptionMapper";
 
-  private ProcessingEnvironment processingEnv;
-  private Types typeUtils;
-  private TypeMirror throwableType;
-  private MediaProcessor mediaProcessor;
+  private @org.jspecify.annotations.Nullable ProcessingEnvironment processingEnv;
+  private @org.jspecify.annotations.Nullable Types typeUtils;
+  private @org.jspecify.annotations.Nullable TypeMirror throwableType;
+  private @org.jspecify.annotations.Nullable MediaProcessor mediaProcessor;
   private final List<HandlerMeta> handlers = new ArrayList<>();
   private final Set<String> seenExceptionTypes = new HashSet<>();
   private boolean hasErrors;
@@ -72,6 +71,22 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
       generators.add(generator);
     }
     this.mediaProcessor = new MediaProcessor(processingEnv, generators);
+  }
+
+  private MediaProcessor requireMediaProcessor() {
+    return java.util.Objects.requireNonNull(mediaProcessor);
+  }
+
+  private TypeMirror requireThrowableType() {
+    return java.util.Objects.requireNonNull(throwableType);
+  }
+
+  private Types requireTypeUtils() {
+    return java.util.Objects.requireNonNull(typeUtils);
+  }
+
+  private ProcessingEnvironment requireEnv() {
+    return java.util.Objects.requireNonNull(processingEnv);
   }
 
   @Override
@@ -95,13 +110,13 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
     if (ExceptionHandlerCodegen.isControllerClass(owner)) {
       return;
     }
-    if (!ExceptionHandlerCodegen.validateModifiers(method, owner, processingEnv)) {
+    if (!ExceptionHandlerCodegen.validateModifiers(method, owner, requireEnv())) {
       hasErrors = true;
       return;
     }
     Optional<HandlerMeta> metaOpt =
         ExceptionHandlerCodegen.parseAndValidateSignature(
-            method, owner, processingEnv, typeUtils, throwableType);
+            method, owner, requireEnv(), requireTypeUtils(), requireThrowableType());
     if (metaOpt.isEmpty()) {
       hasErrors = true;
       return;
@@ -110,7 +125,7 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
     String exTypeKey = meta.exceptionType().toString();
     if (!seenExceptionTypes.add(exTypeKey)) {
       ExceptionHandlerCodegen.reportError(
-          processingEnv, "Duplicate @ExceptionHandler for exception type: " + exTypeKey, method);
+          requireEnv(), "Duplicate @ExceptionHandler for exception type: " + exTypeKey, method);
       hasErrors = true;
       return;
     }
@@ -138,7 +153,7 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
 
     JavaFile.builder(GENERATED_PACKAGE, typeBuilder.build())
         .build()
-        .writeTo(processingEnv.getFiler());
+        .writeTo(requireEnv().getFiler());
     if (ownersHaveNoArgCtors) {
       writeServiceFile();
     }
@@ -156,7 +171,8 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
   }
 
   @Override
-  public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
+  public List<CodeBlock> contributeToApplication(
+      String builderVar, @org.jspecify.annotations.Nullable BeanWiringContext wiring) {
     if (!generated) {
       return List.of();
     }
@@ -202,7 +218,12 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
     for (var entry : sortedOwners.entrySet()) {
       TypeElement owner = entry.getValue();
       orderedOwners.add(owner);
-      mediaProcessor.collectReturnMediaTypes(typeBuilder, mediaContext, owner, byOwner.get(owner));
+      requireMediaProcessor()
+          .collectReturnMediaTypes(
+              typeBuilder,
+              mediaContext,
+              owner,
+              java.util.Objects.requireNonNull(byOwner.get(owner)));
 
       String fieldName = "handler" + index++;
       ownerFields.put(entry.getKey(), fieldName);
@@ -247,14 +268,16 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
     ExceptionHandlerCodegen.appendSwitchDispatch(
         method,
         sortedHandlers,
-        meta -> ownerFields.get(meta.owner().getQualifiedName().toString()),
+        meta ->
+            java.util.Objects.requireNonNull(
+                ownerFields.get(meta.owner().getQualifiedName().toString())),
         mediaContext);
     return method.build();
   }
 
   private void writeServiceFile() throws IOException {
     var file =
-        processingEnv
+        requireEnv()
             .getFiler()
             .createResource(
                 StandardLocation.CLASS_OUTPUT, "", "META-INF/services/io.kestrel.ExceptionMapper");

@@ -56,7 +56,7 @@ class HelidonKestrelRequestTest {
     when(helidonRequest.path()).thenReturn(path);
     var pathParams = mock(Parameters.class);
     when(path.pathParameters()).thenReturn(pathParams);
-    var optionalValue = mock(io.helidon.common.mapper.OptionalValue.class);
+    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
     when(pathParams.first("name")).thenReturn(optionalValue);
     when(optionalValue.asOptional()).thenReturn(Optional.of("value"));
 
@@ -69,10 +69,11 @@ class HelidonKestrelRequestTest {
     when(helidonRequest.path()).thenReturn(path);
     var pathParams = mock(Parameters.class);
     when(path.pathParameters()).thenReturn(pathParams);
-    var optionalValue = mock(io.helidon.common.mapper.OptionalValue.class);
+    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
+    io.helidon.common.mapper.OptionalValue<Long> longValue = mock();
     when(pathParams.first("id")).thenReturn(optionalValue);
-    when(optionalValue.as(Long.class)).thenReturn(optionalValue);
-    when(optionalValue.asOptional()).thenReturn(Optional.of(123L));
+    when(optionalValue.as(Long.class)).thenReturn(longValue);
+    when(longValue.asOptional()).thenReturn(Optional.of(123L));
 
     assertThat(kestrelRequest.pathParam("id", Long.class)).hasValue(123L);
   }
@@ -81,7 +82,7 @@ class HelidonKestrelRequestTest {
   void testQueryParam() {
     var query = mock(io.helidon.common.uri.UriQuery.class);
     when(helidonRequest.query()).thenReturn(query);
-    var optionalValue = mock(io.helidon.common.mapper.OptionalValue.class);
+    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
     when(query.first("q")).thenReturn(optionalValue);
     when(optionalValue.asOptional()).thenReturn(Optional.of("kestrel"));
 
@@ -92,10 +93,11 @@ class HelidonKestrelRequestTest {
   void testQueryParamAsType() {
     var query = mock(io.helidon.common.uri.UriQuery.class);
     when(helidonRequest.query()).thenReturn(query);
-    var optionalValue = mock(io.helidon.common.mapper.OptionalValue.class);
+    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
+    io.helidon.common.mapper.OptionalValue<Integer> intValue = mock();
     when(query.first("limit")).thenReturn(optionalValue);
-    when(optionalValue.as(Integer.class)).thenReturn(optionalValue);
-    when(optionalValue.asOptional()).thenReturn(Optional.of(10));
+    when(optionalValue.as(Integer.class)).thenReturn(intValue);
+    when(intValue.asOptional()).thenReturn(Optional.of(10));
 
     assertThat(kestrelRequest.queryParam("limit", Integer.class)).hasValue(10);
   }
@@ -231,7 +233,7 @@ class HelidonKestrelRequestTest {
   void testCookiesMethodPathAndUri() {
     var headers = mock(ServerRequestHeaders.class);
     var cookies = mock(Parameters.class);
-    var cookieVal = mock(io.helidon.common.mapper.OptionalValue.class);
+    io.helidon.common.mapper.OptionalValue<String> cookieVal = mock();
     when(helidonRequest.headers()).thenReturn(headers);
     when(headers.cookies()).thenReturn(cookies);
     when(cookies.first("sid")).thenReturn(cookieVal);

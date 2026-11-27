@@ -48,15 +48,16 @@ class KestrelTestExtensionTest {
     extension = new KestrelTestExtension();
 
     when(context.getStore(any(ExtensionContext.Namespace.class))).thenReturn(store);
-    when(context.getRequiredTestClass()).thenReturn((Class) Object.class);
+    org.mockito.Mockito.doReturn(Object.class).when(context).getRequiredTestClass();
     when(appProvider.createApp()).thenReturn(kestrel);
     when(kestrel.actualPort()).thenReturn(8080);
   }
 
   @Test
   void beforeAll_shouldStartKestrelAndProvideClient() throws Exception {
-    try (MockedStatic<ServiceLoader> mockedServiceLoader = mockStatic(ServiceLoader.class)) {
-      ServiceLoader<KestrelAppProvider> mockAppProviderLoader = mock(ServiceLoader.class);
+    try (@SuppressWarnings("rawtypes")
+        MockedStatic<ServiceLoader> mockedServiceLoader = mockStatic(ServiceLoader.class)) {
+      ServiceLoader<KestrelAppProvider> mockAppProviderLoader = mock();
       when(mockAppProviderLoader.findFirst()).thenReturn(Optional.of(appProvider));
 
       mockedServiceLoader
@@ -73,8 +74,9 @@ class KestrelTestExtensionTest {
 
   @Test
   void beforeAll_shouldThrowExceptionIfNoAppProviderFound() throws Exception {
-    try (MockedStatic<ServiceLoader> mockedServiceLoader = mockStatic(ServiceLoader.class)) {
-      ServiceLoader<KestrelAppProvider> mockAppProviderLoader = mock(ServiceLoader.class);
+    try (@SuppressWarnings("rawtypes")
+        MockedStatic<ServiceLoader> mockedServiceLoader = mockStatic(ServiceLoader.class)) {
+      ServiceLoader<KestrelAppProvider> mockAppProviderLoader = mock();
       when(mockAppProviderLoader.findFirst()).thenReturn(Optional.empty());
 
       mockedServiceLoader
@@ -99,12 +101,13 @@ class KestrelTestExtensionTest {
   @Test
   void shouldThrowIfKestrelAppMethodIsNotStatic() {
     class InvalidTest {
+      @SuppressWarnings("UnusedMethod")
       @KestrelApp
       Kestrel setup() {
         return null;
       }
     }
-    when(context.getRequiredTestClass()).thenReturn((Class) InvalidTest.class);
+    org.mockito.Mockito.doReturn(InvalidTest.class).when(context).getRequiredTestClass();
 
     assertThatIllegalStateException()
         .isThrownBy(() -> extension.beforeAll(context))
@@ -114,12 +117,13 @@ class KestrelTestExtensionTest {
   @Test
   void shouldThrowIfKestrelAppMethodReturnsWrongType() {
     class InvalidTest {
+      @SuppressWarnings("UnusedMethod")
       @KestrelApp
       static String setup() {
         return "";
       }
     }
-    when(context.getRequiredTestClass()).thenReturn((Class) InvalidTest.class);
+    org.mockito.Mockito.doReturn(InvalidTest.class).when(context).getRequiredTestClass();
 
     assertThatIllegalStateException()
         .isThrownBy(() -> extension.beforeAll(context))
@@ -134,13 +138,14 @@ class KestrelTestExtensionTest {
     class ValidTest {
       static Kestrel lastInstance;
 
+      @SuppressWarnings("UnusedMethod")
       @KestrelApp
       static Kestrel setup() {
         return lastInstance;
       }
     }
     ValidTest.lastInstance = mockKestrel;
-    when(context.getRequiredTestClass()).thenReturn((Class) ValidTest.class);
+    org.mockito.Mockito.doReturn(ValidTest.class).when(context).getRequiredTestClass();
 
     extension.beforeAll(context);
 
@@ -158,7 +163,7 @@ class KestrelTestExtensionTest {
     class ExplicitProviderTest {}
 
     when(context.getElement()).thenReturn(Optional.of(ExplicitProviderTest.class));
-    when(context.getRequiredTestClass()).thenReturn((Class) ExplicitProviderTest.class);
+    org.mockito.Mockito.doReturn(ExplicitProviderTest.class).when(context).getRequiredTestClass();
 
     extension.beforeAll(context);
 
@@ -175,7 +180,7 @@ class KestrelTestExtensionTest {
     class MetaAnnotatedTest {}
 
     when(context.getElement()).thenReturn(Optional.of(MetaAnnotatedTest.class));
-    when(context.getRequiredTestClass()).thenReturn((Class) MetaAnnotatedTest.class);
+    org.mockito.Mockito.doReturn(MetaAnnotatedTest.class).when(context).getRequiredTestClass();
 
     extension.beforeAll(context);
 
@@ -193,7 +198,7 @@ class KestrelTestExtensionTest {
     class FailingTest {}
 
     when(context.getElement()).thenReturn(Optional.of(FailingTest.class));
-    when(context.getRequiredTestClass()).thenReturn((Class) FailingTest.class);
+    org.mockito.Mockito.doReturn(FailingTest.class).when(context).getRequiredTestClass();
 
     assertThatIllegalStateException()
         .isThrownBy(() -> extension.beforeAll(context))

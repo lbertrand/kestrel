@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -20,6 +21,7 @@ import io.kestrel.aot.staticfiles.StaticFilesMappings;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that validates {@link StaticFiles} declarations on {@code @Kestrel} classes and
@@ -32,7 +34,7 @@ public class StaticFilesAotExtension implements KestrelAotExtension {
   private static final ClassName STATIC_FILES =
       ClassName.get("io.kestrel.staticfiles", "StaticFiles");
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final List<Mapping> mappings = new ArrayList<>();
   private final Set<String> analyzedTypes = new HashSet<>();
   private boolean hasErrors;
@@ -117,7 +119,9 @@ public class StaticFilesAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    Objects.requireNonNull(processingEnv)
+        .getMessager()
+        .printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private record Mapping(String location, String context) {}

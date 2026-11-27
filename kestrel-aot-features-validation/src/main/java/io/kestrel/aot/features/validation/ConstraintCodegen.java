@@ -33,6 +33,7 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.FieldSpec;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 /** Compile-time constraint validation and JavaPoet check emission. */
 final class ConstraintCodegen {
@@ -108,7 +109,8 @@ final class ConstraintCodegen {
     if (size != null) {
       ok &= emitSize(ctx, size);
     }
-    ok &= emitNumericConstraints(ctx) & emitPatternAndEmail(ctx);
+    ok &= emitNumericConstraints(ctx);
+    ok &= emitPatternAndEmail(ctx);
     return ok;
   }
 
@@ -321,7 +323,7 @@ final class ConstraintCodegen {
     ctx.body().endControlFlow();
   }
 
-  static CodeBlock resolveSizeExpression(
+  static @Nullable CodeBlock resolveSizeExpression(
       TypeMirror type, String valueExpr, ProcessingEnvironment env) {
     if (isString(type)) {
       return CodeBlock.of("$L.length()", valueExpr);
@@ -339,7 +341,7 @@ final class ConstraintCodegen {
     return type instanceof DeclaredType && isSubtypeOf(type, "java.util.Collection", env);
   }
 
-  static TypeMirror extractSingleTypeArg(TypeMirror type) {
+  static @Nullable TypeMirror extractSingleTypeArg(TypeMirror type) {
     if (type instanceof DeclaredType dt && dt.getTypeArguments().size() == 1) {
       return dt.getTypeArguments().getFirst();
     }

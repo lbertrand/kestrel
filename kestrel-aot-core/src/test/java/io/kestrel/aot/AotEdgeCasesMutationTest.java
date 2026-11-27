@@ -170,7 +170,7 @@ class AotEdgeCasesMutationTest {
                 new BeanWiringPlan.WiredBean(
                     "b0",
                     com.palantir.javapoet.ClassName.OBJECT,
-                    null,
+                    org.mockito.Mockito.mock(javax.lang.model.type.TypeMirror.class),
                     java.util.List.of(),
                     BeanWiringPlan.LifecycleKind.NONE,
                     java.util.List.of(),

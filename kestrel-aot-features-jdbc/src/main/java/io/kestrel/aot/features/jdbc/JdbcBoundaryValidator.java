@@ -20,7 +20,6 @@ import io.kestrel.aot.annotations.MediaMarker;
  * Validates that {@code @MediaMarker} API DTOs never cross into {@code @Repository} signatures or
  * {@code RowMapper<T>} declarations.
  */
-@org.jspecify.annotations.NullUnmarked
 final class JdbcBoundaryValidator {
 
   private static final String ROW_MAPPER_FQN = "io.kestrel.jdbc.RowMapper";

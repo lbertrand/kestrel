@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -33,21 +34,29 @@ import io.kestrel.aot.httpclient.HttpClient;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.JavaFile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Compile-time AOT extension generating {@code *_HttpClientImpl} {@code @Singleton} beans for
  * {@link HttpClient}-annotated interfaces.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class HttpClientAotExtension implements KestrelAotExtension {
 
   private static final Pattern PATH_PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final Map<String, ClientSpec> pendingClients = new LinkedHashMap<>();
   private final Set<String> generatedClients = new HashSet<>();
-  private List<MediaGenerator> mediaGenerators;
+  private @Nullable List<MediaGenerator> mediaGenerators;
+
+  private ProcessingEnvironment requireEnv() {
+    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
+  }
+
+  private List<MediaGenerator> requireMediaGenerators() {
+    return Objects.requireNonNull(mediaGenerators, "MediaGenerators not initialized");
+  }
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -85,13 +94,13 @@ public class HttpClientAotExtension implements KestrelAotExtension {
       return;
     }
     HttpClientClassGenerator generator =
-        new HttpClientClassGenerator(mediaGenerators, processingEnv);
+        new HttpClientClassGenerator(requireMediaGenerators(), requireEnv());
     for (Map.Entry<String, ClientSpec> entry : pendingClients.entrySet()) {
       String fqcn = entry.getKey();
       if (generatedClients.add(fqcn)) {
         ClientSpec spec = entry.getValue();
         JavaFile file = generator.generate(spec);
-        file.writeTo(processingEnv.getFiler());
+        file.writeTo(requireEnv().getFiler());
       }
     }
     pendingClients.clear();
@@ -122,7 +131,7 @@ public class HttpClientAotExtension implements KestrelAotExtension {
     pendingClients.put(fqcn, new ClientSpec(typeElement, baseUrl, configPrefix, methods));
   }
 
-  private List<MethodSpec> collectMethods(TypeElement typeElement) {
+  private @Nullable List<MethodSpec> collectMethods(TypeElement typeElement) {
     List<MethodSpec> methods = new ArrayList<>();
     for (Element enclosed : typeElement.getEnclosedElements()) {
       if (!(enclosed instanceof ExecutableElement exec)) {
@@ -143,7 +152,7 @@ public class HttpClientAotExtension implements KestrelAotExtension {
     return methods;
   }
 
-  private VerbInfo resolveVerb(ExecutableElement method) {
+  private @Nullable VerbInfo resolveVerb(ExecutableElement method) {
     List<VerbInfo> found = new ArrayList<>();
     addVerbIfPresent(method, Get.class, "get", found);
     addVerbIfPresent(method, Post.class, "post", found);
@@ -201,7 +210,7 @@ public class HttpClientAotExtension implements KestrelAotExtension {
   }
 
   private void error(Element element, String message) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private record VerbInfo(String verb, String path) {}

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 
-import io.kestrel.ConfigRequestHandler;
 import io.kestrel.HttpMethod;
 import io.kestrel.KestrelFilter;
 import io.kestrel.RequestHandler;
@@ -16,7 +15,6 @@ import org.junit.jupiter.api.Test;
 class RouterTreeTest {
 
   private static final RequestHandler DUMMY_HANDLER = (req, res) -> {};
-  private static final ConfigRequestHandler DUMMY_CONFIG_HANDLER = (req, res, config) -> {};
 
   @Test
   void shouldReturnStaticRoutesBeforeDynamicRoutes() {

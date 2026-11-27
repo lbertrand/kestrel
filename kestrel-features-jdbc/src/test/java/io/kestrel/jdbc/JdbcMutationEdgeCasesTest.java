@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 @org.jspecify.annotations.NullUnmarked
 class JdbcMutationEdgeCasesTest {
 
+  @SuppressWarnings("try")
   @Test
   void coversPrimitiveGettersOptionalRowsTransactionsAndConfigBoundaries() {
     String url = "jdbc:h2:mem:jdbc_edges_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";

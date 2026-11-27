@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -20,6 +21,7 @@ import io.kestrel.aot.jdbc.Column;
 import io.kestrel.aot.jdbc.RowMapped;
 
 import com.google.auto.service.AutoService;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that discovers {@link RowMapped} records and generates zero-reflection {@code
@@ -28,7 +30,12 @@ import com.google.auto.service.AutoService;
 @AutoService(KestrelAotExtension.class)
 public class RowMapperAotExtension implements KestrelAotExtension {
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
+
+  private ProcessingEnvironment requireEnv() {
+    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
+  }
+
   private final Map<String, TypeElement> pendingTargets = new LinkedHashMap<>();
   private final Set<String> generatedMappers = new HashSet<>();
   private final Set<String> checkedRowMapperTypes = new HashSet<>();
@@ -47,7 +54,7 @@ public class RowMapperAotExtension implements KestrelAotExtension {
   @Override
   public void analyze(RoundEnvironment roundEnv) {
     if (!JdbcBoundaryValidator.validateRowMapperDeclarations(
-        roundEnv, checkedRowMapperTypes, processingEnv)) {
+        roundEnv, checkedRowMapperTypes, requireEnv())) {
       hasErrors = true;
     }
     analyzeRowMapped(roundEnv);
@@ -92,7 +99,7 @@ public class RowMapperAotExtension implements KestrelAotExtension {
     }
     for (Map.Entry<String, TypeElement> entry : pendingTargets.entrySet()) {
       if (generatedMappers.add(entry.getKey())) {
-        RowMapperClassGenerator.generate(entry.getValue(), processingEnv);
+        RowMapperClassGenerator.generate(entry.getValue(), requireEnv());
       }
     }
     pendingTargets.clear();
@@ -109,7 +116,7 @@ public class RowMapperAotExtension implements KestrelAotExtension {
         hasErrors = true;
         return false;
       }
-      if (!RowMapperClassGenerator.isSupportedComponent(component, processingEnv)) {
+      if (!RowMapperClassGenerator.isSupportedComponent(component, requireEnv())) {
         hasErrors = true;
         return false;
       }
@@ -137,6 +144,6 @@ public class RowMapperAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 }

@@ -18,9 +18,9 @@ import javax.tools.Diagnostic;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /** Parses {@code @Mapping(constant = "...")} literals into compile-time JavaPoet expressions. */
-@org.jspecify.annotations.NullUnmarked
 final class MappingConstantParser {
 
   private final ProcessingEnvironment env;
@@ -29,7 +29,7 @@ final class MappingConstantParser {
     this.env = env;
   }
 
-  CodeBlock parse(String raw, TypeMirror targetType, Element anchor, String targetName) {
+  @Nullable CodeBlock parse(String raw, TypeMirror targetType, Element anchor, String targetName) {
     if (targetType instanceof DeclaredType dt
         && "java.util.Optional".equals(((TypeElement) dt.asElement()).getQualifiedName().toString())
         && dt.getTypeArguments().size() == 1) {
@@ -39,7 +39,7 @@ final class MappingConstantParser {
     return parseConcrete(raw, targetType, anchor, targetName);
   }
 
-  private CodeBlock parseConcrete(
+  private @Nullable CodeBlock parseConcrete(
       String raw, TypeMirror targetType, Element anchor, String targetName) {
     if (targetType.getKind().isPrimitive()) {
       return parsePrimitive(raw, targetType.getKind(), anchor, targetName);
@@ -65,7 +65,8 @@ final class MappingConstantParser {
     return null;
   }
 
-  private CodeBlock parsePrimitive(String raw, TypeKind kind, Element anchor, String targetName) {
+  private @Nullable CodeBlock parsePrimitive(
+      String raw, TypeKind kind, Element anchor, String targetName) {
     try {
       return switch (kind) {
         case BOOLEAN -> CodeBlock.of("$L", parseStrictBoolean(raw));
@@ -86,7 +87,7 @@ final class MappingConstantParser {
     }
   }
 
-  private CodeBlock parseBoxedOrNumeric(
+  private @Nullable CodeBlock parseBoxedOrNumeric(
       String raw, String fqcn, Element anchor, String targetName) {
     try {
       return switch (fqcn) {
@@ -116,7 +117,7 @@ final class MappingConstantParser {
     }
   }
 
-  private CodeBlock parseTemporalOrUuid(
+  private @Nullable CodeBlock parseTemporalOrUuid(
       String raw, String fqcn, Element anchor, String targetName) {
     String trimmed = raw.trim();
     try {
@@ -149,7 +150,8 @@ final class MappingConstantParser {
     }
   }
 
-  private CodeBlock parseEnum(String raw, TypeElement enumType, Element anchor, String targetName) {
+  private @Nullable CodeBlock parseEnum(
+      String raw, TypeElement enumType, Element anchor, String targetName) {
     String constantName = raw.trim();
     boolean exists =
         enumType.getEnclosedElements().stream()

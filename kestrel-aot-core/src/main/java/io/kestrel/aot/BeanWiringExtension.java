@@ -29,10 +29,9 @@ import com.google.auto.service.AutoService;
  * compile-time flat wiring in {@code *_AotApplication}.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class BeanWiringExtension implements KestrelAotExtension {
 
-  private ProcessingEnvironment processingEnv;
+  private @org.jspecify.annotations.Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedSingletons = new HashSet<>();
   private final Set<String> analyzedFactories = new HashSet<>();
   private final Set<String> analyzedBeanMethods = new HashSet<>();
@@ -43,6 +42,10 @@ public class BeanWiringExtension implements KestrelAotExtension {
   @Override
   public void init(ProcessingEnvironment processingEnv) {
     this.processingEnv = processingEnv;
+  }
+
+  private ProcessingEnvironment requireEnv() {
+    return java.util.Objects.requireNonNull(processingEnv);
   }
 
   @Override
@@ -95,11 +98,11 @@ public class BeanWiringExtension implements KestrelAotExtension {
   }
 
   private void analyzeSingleton(TypeElement type) {
-    if (!BeanConstructorResolver.validateConcreteType(type, "@Singleton", processingEnv)) {
+    if (!BeanConstructorResolver.validateConcreteType(type, "@Singleton", requireEnv())) {
       hasErrors = true;
       return;
     }
-    Optional<ExecutableElement> ctor = BeanConstructorResolver.resolve(type, processingEnv, false);
+    Optional<ExecutableElement> ctor = BeanConstructorResolver.resolve(type, requireEnv(), false);
     if (ctor.isEmpty()) {
       hasErrors = true;
       return;
@@ -108,11 +111,11 @@ public class BeanWiringExtension implements KestrelAotExtension {
   }
 
   private void analyzeFactory(TypeElement type) {
-    if (!BeanConstructorResolver.validateConcreteType(type, "@Factory", processingEnv)) {
+    if (!BeanConstructorResolver.validateConcreteType(type, "@Factory", requireEnv())) {
       hasErrors = true;
       return;
     }
-    Optional<ExecutableElement> ctor = BeanConstructorResolver.resolve(type, processingEnv, false);
+    Optional<ExecutableElement> ctor = BeanConstructorResolver.resolve(type, requireEnv(), false);
     if (ctor.isEmpty()) {
       hasErrors = true;
       return;
@@ -124,7 +127,7 @@ public class BeanWiringExtension implements KestrelAotExtension {
   private void analyzeBeanMethod(ExecutableElement method) {
     Element enclosing = method.getEnclosingElement();
     if (!(enclosing instanceof TypeElement owner) || owner.getAnnotation(Factory.class) == null) {
-      processingEnv
+      requireEnv()
           .getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,
@@ -139,7 +142,7 @@ public class BeanWiringExtension implements KestrelAotExtension {
     }
     if (method.getModifiers().contains(Modifier.PRIVATE)
         || method.getModifiers().contains(Modifier.ABSTRACT)) {
-      processingEnv
+      requireEnv()
           .getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,
@@ -150,7 +153,7 @@ public class BeanWiringExtension implements KestrelAotExtension {
     }
     TypeKind returnKind = method.getReturnType().getKind();
     if (returnKind == TypeKind.VOID || returnKind.isPrimitive()) {
-      processingEnv
+      requireEnv()
           .getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,

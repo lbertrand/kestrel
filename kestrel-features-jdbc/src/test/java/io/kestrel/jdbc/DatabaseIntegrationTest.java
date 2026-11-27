@@ -29,6 +29,7 @@ class DatabaseIntegrationTest {
     ARCHIVED
   }
 
+  @SuppressWarnings("ArrayRecordComponent")
   record ItemRow(
       long id,
       int qty,

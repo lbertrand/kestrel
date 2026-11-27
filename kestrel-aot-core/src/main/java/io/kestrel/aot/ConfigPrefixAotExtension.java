@@ -36,20 +36,23 @@ import com.palantir.javapoet.TypeSpec;
  * annotated with {@link ConfigPrefix} (or injected via {@link ConfigPrefix} parameters).
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class ConfigPrefixAotExtension implements KestrelAotExtension {
 
   private static final ClassName CONFIG_READER_CLASS = ClassName.get("io.kestrel", "ConfigReader");
   private static final ClassName CONFIG_EXCEPTION_CLASS =
       ClassName.get("io.kestrel.exception", "ConfigException");
 
-  private ProcessingEnvironment processingEnv;
+  private @org.jspecify.annotations.Nullable ProcessingEnvironment processingEnv;
   private final Map<String, RecordEntry> records = new LinkedHashMap<>();
   private boolean hasErrors;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
     this.processingEnv = processingEnv;
+  }
+
+  private ProcessingEnvironment requireEnv() {
+    return java.util.Objects.requireNonNull(processingEnv);
   }
 
   @Override
@@ -96,7 +99,7 @@ public class ConfigPrefixAotExtension implements KestrelAotExtension {
       hasErrors = true;
       return;
     }
-    Optional<String> effectivePrefix = ConfigCodegen.resolveConfigPrefix(param, processingEnv);
+    Optional<String> effectivePrefix = ConfigCodegen.resolveConfigPrefix(param, requireEnv());
     if (effectivePrefix.isEmpty()) {
       reportError(
           "@ConfigPrefix on parameter requires a prefix value on the parameter or target record: "
@@ -155,16 +158,16 @@ public class ConfigPrefixAotExtension implements KestrelAotExtension {
       if (hasErrors) {
         return;
       }
-      ClassName readerClass = ConfigCodegen.readerClassName(processingEnv, entry.recordType());
+      ClassName readerClass = ConfigCodegen.readerClassName(requireEnv(), entry.recordType());
       JavaFile.builder(readerClass.packageName(), readerSpec)
           .build()
-          .writeTo(processingEnv.getFiler());
+          .writeTo(requireEnv().getFiler());
     }
   }
 
   private TypeSpec buildReaderTypeSpec(RecordEntry entry) {
     TypeElement recordType = entry.recordType();
-    ClassName readerClass = ConfigCodegen.readerClassName(processingEnv, recordType);
+    ClassName readerClass = ConfigCodegen.readerClassName(requireEnv(), recordType);
     TypeName recordTypeName = TypeName.get(recordType.asType());
 
     TypeSpec.Builder typeBuilder =
@@ -276,7 +279,7 @@ public class ConfigPrefixAotExtension implements KestrelAotExtension {
     if (defaultAnn != null) {
       CodeBlock defLiteral =
           ConfigCodegen.emitDefaultLiteral(
-              kindOpt.get(), defaultAnn.value(), component, processingEnv);
+              kindOpt.get(), defaultAnn.value(), component, requireEnv());
       body.add("var $L = $L.orElse(", varName, lookup);
       body.add(defLiteral);
       body.add(");\n");
@@ -309,7 +312,7 @@ public class ConfigPrefixAotExtension implements KestrelAotExtension {
       hasErrors = true;
       return;
     }
-    ClassName nestedReader = ConfigCodegen.readerClassName(processingEnv, nested);
+    ClassName nestedReader = ConfigCodegen.readerClassName(requireEnv(), nested);
     if (kebabName.equals(exactName)) {
       body.addStatement(
           "var $L = $T.INSTANCE.read(config, keyPrefix + $S)", varName, nestedReader, exactName);
@@ -382,7 +385,7 @@ public class ConfigPrefixAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private record RecordEntry(TypeElement recordType, Optional<String> defaultPrefix) {}

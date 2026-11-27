@@ -6,9 +6,9 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /** Internal compile-time model types for AOT record mapper generation. */
-@org.jspecify.annotations.NullUnmarked
 final class MapperModels {
 
   private MapperModels() {}
@@ -67,5 +67,8 @@ final class MapperModels {
   record ComponentBinding(String targetName, CodeBlock expression) {}
 
   record DelegateMethod(
-      String ownerField, String methodName, TypeMirror paramType, TypeMirror returnType) {}
+      @Nullable String ownerField,
+      String methodName,
+      TypeMirror paramType,
+      TypeMirror returnType) {}
 }

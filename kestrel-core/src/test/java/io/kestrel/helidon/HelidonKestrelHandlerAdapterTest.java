@@ -190,7 +190,7 @@ class HelidonKestrelHandlerAdapterTest {
   void testAdaptResponseHandlerModes() throws Exception {
     var helidonReq = mock(ServerRequest.class);
     var helidonRes = mock(ServerResponse.class);
-    MediaWriter<String> writer = mock(MediaWriter.class);
+    MediaWriter<String> writer = mock();
     var out = new ByteArrayOutputStream();
     when(writer.contentType()).thenReturn("application/json");
     when(helidonRes.outputStream()).thenReturn(out);

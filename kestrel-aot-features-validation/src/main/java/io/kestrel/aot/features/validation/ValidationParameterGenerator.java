@@ -3,6 +3,7 @@ package io.kestrel.aot.features.validation;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.TypeElement;
@@ -19,6 +20,7 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Compile-time {@link ParameterValidatorGenerator} emitting direct {@code
@@ -31,8 +33,12 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
   private static final TypeName VIOLATION_LIST_TYPE =
       ParameterizedTypeName.get(ClassName.get(List.class), ConstraintCodegen.VIOLATION_CLASS);
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final Map<TypeSpec.Builder, Integer> patternCounters = new HashMap<>();
+
+  private ProcessingEnvironment requireEnv() {
+    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
+  }
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -49,12 +55,12 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
       TypeElement target = ValidatorClassGenerator.asCustomDeclaredType(param.asType());
       if (target == null) {
         ConstraintCodegen.reportError(
-            processingEnv,
+            requireEnv(),
             "@Valid parameter must be a non-JDK class or record: " + param.asType(),
             param);
         return Optional.empty();
       }
-      ClassName validatorClass = ConstraintCodegen.validatorClassName(processingEnv, target);
+      ClassName validatorClass = ConstraintCodegen.validatorClassName(requireEnv(), target);
       out.addStatement("$T.INSTANCE.validateOrThrow($L)", validatorClass, argName);
       generated = true;
     }
@@ -81,7 +87,7 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
     TypeMirror valueType = isOptional ? ConstraintCodegen.extractSingleTypeArg(rawType) : rawType;
     if (valueType == null) {
       ConstraintCodegen.reportError(
-          processingEnv, "Unsupported Optional parameter type for validation: " + rawType, param);
+          requireEnv(), "Unsupported Optional parameter type for validation: " + rawType, param);
       return;
     }
 
@@ -99,7 +105,7 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
               checks,
               providerBuilder,
               patternField,
-              processingEnv));
+              requireEnv()));
     }
     out.add(rewriteViolationsHelperCalls(checks.build(), violationsVar));
     out.beginControlFlow("if ($L != null)", violationsVar);
@@ -138,7 +144,7 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
             checks,
             providerBuilder,
             patternField,
-            processingEnv));
+            requireEnv()));
     checks.endControlFlow();
   }
 

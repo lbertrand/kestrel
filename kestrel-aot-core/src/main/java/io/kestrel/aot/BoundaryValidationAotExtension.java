@@ -19,10 +19,9 @@ import com.google.auto.service.AutoService;
  * with a {@link MediaMarker} annotation.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class BoundaryValidationAotExtension implements KestrelAotExtension {
 
-  private ProcessingEnvironment processingEnv;
+  private @org.jspecify.annotations.Nullable ProcessingEnvironment processingEnv;
   private final Set<String> checkedTypes = new HashSet<>();
 
   @Override
@@ -73,7 +72,7 @@ public class BoundaryValidationAotExtension implements KestrelAotExtension {
       }
     }
     if (mediaName != null && persistenceName != null) {
-      processingEnv
+      java.util.Objects.requireNonNull(processingEnv)
           .getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,

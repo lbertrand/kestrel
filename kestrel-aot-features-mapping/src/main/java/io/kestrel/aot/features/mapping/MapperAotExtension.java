@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -18,18 +19,22 @@ import io.kestrel.aot.mapping.Mapper;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.JavaFile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Compile-time {@link KestrelAotExtension} generating {@code *_Impl} {@code @Singleton} classes for
  * {@link Mapper}-annotated interfaces.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class MapperAotExtension implements KestrelAotExtension {
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final Map<String, MapperSpec> pendingMappers = new LinkedHashMap<>();
   private final Set<String> generatedMappers = new HashSet<>();
+
+  private ProcessingEnvironment requireEnv() {
+    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
+  }
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -43,7 +48,7 @@ public class MapperAotExtension implements KestrelAotExtension {
 
   @Override
   public void analyze(RoundEnvironment roundEnv) {
-    MapperSpecAnalyzer analyzer = new MapperSpecAnalyzer(processingEnv);
+    MapperSpecAnalyzer analyzer = new MapperSpecAnalyzer(requireEnv());
     for (Element element : roundEnv.getElementsAnnotatedWith(Mapper.class)) {
       if (!(element instanceof TypeElement typeElement)) {
         continue;
@@ -53,7 +58,7 @@ public class MapperAotExtension implements KestrelAotExtension {
         continue;
       }
       if (typeElement.getKind() != ElementKind.INTERFACE) {
-        processingEnv
+        requireEnv()
             .getMessager()
             .printMessage(
                 Diagnostic.Kind.ERROR,
@@ -73,12 +78,12 @@ public class MapperAotExtension implements KestrelAotExtension {
     if (pendingMappers.isEmpty()) {
       return;
     }
-    MapperClassGenerator generator = new MapperClassGenerator(processingEnv);
+    MapperClassGenerator generator = new MapperClassGenerator(requireEnv());
     for (Map.Entry<String, MapperSpec> entry : pendingMappers.entrySet()) {
       String fqcn = entry.getKey();
       if (generatedMappers.add(fqcn)) {
         JavaFile file = generator.generate(entry.getValue());
-        file.writeTo(processingEnv.getFiler());
+        file.writeTo(requireEnv().getFiler());
       }
     }
     pendingMappers.clear();

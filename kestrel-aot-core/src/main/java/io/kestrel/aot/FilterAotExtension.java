@@ -25,12 +25,11 @@ import com.palantir.javapoet.CodeBlock;
  * ordered {@code builder.filter(...)} registrations into {@code *_AotApplication}.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class FilterAotExtension implements KestrelAotExtension {
 
   private static final String KESTREL_FILTER = "io.kestrel.KestrelFilter";
 
-  private ProcessingEnvironment processingEnv;
+  private @org.jspecify.annotations.Nullable ProcessingEnvironment processingEnv;
   private final Set<String> seenFilters = new HashSet<>();
   private final List<FilterDef> filters = new ArrayList<>();
   private boolean hasErrors;
@@ -47,7 +46,8 @@ public class FilterAotExtension implements KestrelAotExtension {
 
   @Override
   public void analyze(RoundEnvironment roundEnv) {
-    TypeElement filterInterface = processingEnv.getElementUtils().getTypeElement(KESTREL_FILTER);
+    var env = java.util.Objects.requireNonNull(this.processingEnv);
+    TypeElement filterInterface = env.getElementUtils().getTypeElement(KESTREL_FILTER);
     TypeMirror filterType = filterInterface != null ? filterInterface.asType() : null;
     for (Element element : roundEnv.getElementsAnnotatedWith(Filter.class)) {
       if (element instanceof TypeElement type
@@ -100,15 +100,15 @@ public class FilterAotExtension implements KestrelAotExtension {
     return contributions;
   }
 
-  private void analyzeFilter(TypeElement type, TypeMirror filterType) {
-    if (!BeanConstructorResolver.validateConcreteType(type, "@Filter", processingEnv)) {
+  private void analyzeFilter(
+      TypeElement type, @org.jspecify.annotations.Nullable TypeMirror filterType) {
+    var env = java.util.Objects.requireNonNull(this.processingEnv);
+    if (!BeanConstructorResolver.validateConcreteType(type, "@Filter", env)) {
       hasErrors = true;
       return;
     }
-    if (filterType != null
-        && !processingEnv.getTypeUtils().isAssignable(type.asType(), filterType)) {
-      processingEnv
-          .getMessager()
+    if (filterType != null && !env.getTypeUtils().isAssignable(type.asType(), filterType)) {
+      env.getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,
               "@Filter class must implement io.kestrel.KestrelFilter: " + type.getQualifiedName(),
@@ -119,8 +119,7 @@ public class FilterAotExtension implements KestrelAotExtension {
     Filter annotation = type.getAnnotation(Filter.class);
     String path = annotation.path();
     if (!path.isEmpty() && path.isBlank()) {
-      processingEnv
-          .getMessager()
+      env.getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,
               "@Filter(path) must not be blank when specified: " + type.getQualifiedName(),

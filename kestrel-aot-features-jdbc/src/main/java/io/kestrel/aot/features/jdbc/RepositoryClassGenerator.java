@@ -27,7 +27,6 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
 /** Generates {@code *_Impl} {@code @Singleton} classes for {@code @Repository} interfaces. */
-@org.jspecify.annotations.NullUnmarked
 final class RepositoryClassGenerator {
 
   private static final ClassName DATABASE_CLASS = ClassName.get("io.kestrel.jdbc", "Database");
@@ -174,19 +173,22 @@ final class RepositoryClassGenerator {
     switch (ret.kind()) {
       case ROW_LIST -> {
         ClassName mapper =
-            RowMapperClassGenerator.mapperClassName(processingEnv, ret.rowMappedTarget());
+            RowMapperClassGenerator.mapperClassName(
+                processingEnv, java.util.Objects.requireNonNull(ret.rowMappedTarget()));
         mb.addStatement(
             "return $L.query($L, $T.INSTANCE$L)", opsTarget, sqlConst, mapper, argsCode);
       }
       case ROW_OPTIONAL -> {
         ClassName mapper =
-            RowMapperClassGenerator.mapperClassName(processingEnv, ret.rowMappedTarget());
+            RowMapperClassGenerator.mapperClassName(
+                processingEnv, java.util.Objects.requireNonNull(ret.rowMappedTarget()));
         mb.addStatement(
             "return $L.queryOne($L, $T.INSTANCE$L)", opsTarget, sqlConst, mapper, argsCode);
       }
       case ROW_SINGLE -> {
         ClassName mapper =
-            RowMapperClassGenerator.mapperClassName(processingEnv, ret.rowMappedTarget());
+            RowMapperClassGenerator.mapperClassName(
+                processingEnv, java.util.Objects.requireNonNull(ret.rowMappedTarget()));
         mb.addStatement(
             "return $L.queryOne($L, $T.INSTANCE$L).orElseThrow(() -> new $T($S))",
             opsTarget,
@@ -197,7 +199,13 @@ final class RepositoryClassGenerator {
             "Expected one row, but query returned none");
       }
       case SCALAR ->
-          emitScalarQuery(mb, retType, ret.scalarColumn(), sqlConst, opsTarget, argsCode);
+          emitScalarQuery(
+              mb,
+              retType,
+              java.util.Objects.requireNonNull(ret.scalarColumn()),
+              sqlConst,
+              opsTarget,
+              argsCode);
       default -> throw new IllegalStateException("Unexpected query return kind: " + ret.kind());
     }
   }

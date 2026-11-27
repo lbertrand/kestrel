@@ -22,7 +22,6 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
 /** Emits zero-reflection parameter binding and validation code for AOT route handlers. */
-@org.jspecify.annotations.NullUnmarked
 final class RouteParameterCodegen {
 
   private final ProcessingEnvironment processingEnv;
@@ -119,7 +118,7 @@ final class RouteParameterCodegen {
       TypeSpec.Builder typeBuilder) {
     String fieldName = context.typeToField.get(param.asType().toString());
     MediaGenerator gen = context.typeToGenerator.get(param.asType().toString());
-    if (gen != null) {
+    if (gen != null && fieldName != null) {
       body.add("var $L = $L;\n", argName, gen.generateRead(fieldName, "req", param.asType()));
       emitParameterValidations(body, param, argName, typeBuilder);
     }

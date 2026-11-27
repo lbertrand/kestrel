@@ -22,9 +22,9 @@ import io.kestrel.aot.mapping.Mapping;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /** Resolves target record component bindings from parameters, paths, constants, and defaults. */
-@org.jspecify.annotations.NullUnmarked
 final class MappingSourceResolver {
 
   private final ProcessingEnvironment env;
@@ -40,7 +40,7 @@ final class MappingSourceResolver {
     this.typeAdapter = typeAdapter;
   }
 
-  List<ComponentBinding> bindRecordComponents(
+  @Nullable List<ComponentBinding> bindRecordComponents(
       Element anchor,
       List<ParamSpec> params,
       TypeElement targetRecord,
@@ -74,7 +74,7 @@ final class MappingSourceResolver {
     return failed ? null : bindings;
   }
 
-  private Map<String, Mapping> indexMappings(
+  private @Nullable Map<String, Mapping> indexMappings(
       Element anchor, List<? extends RecordComponentElement> components, Mapping[] annotations) {
     Set<String> validTargets = new LinkedHashSet<>();
     for (RecordComponentElement comp : components) {
@@ -101,12 +101,12 @@ final class MappingSourceResolver {
     return map;
   }
 
-  private CodeBlock resolveComponent(
+  private @Nullable CodeBlock resolveComponent(
       Element anchor,
       List<ParamSpec> params,
       String targetName,
       TypeMirror targetType,
-      Mapping mapping,
+      @Nullable Mapping mapping,
       Set<String> requiredNonNullParams,
       Set<String> visitingRecords) {
     if (mapping == null) {
@@ -117,7 +117,7 @@ final class MappingSourceResolver {
         anchor, params, targetName, targetType, mapping, requiredNonNullParams, visitingRecords);
   }
 
-  private CodeBlock resolveExplicit(
+  private @Nullable CodeBlock resolveExplicit(
       Element anchor,
       List<ParamSpec> params,
       String targetName,
@@ -190,7 +190,7 @@ final class MappingSourceResolver {
     return true;
   }
 
-  private CodeBlock resolveSourceAndAdapt(
+  private @Nullable CodeBlock resolveSourceAndAdapt(
       Element anchor,
       List<ParamSpec> params,
       String targetName,
@@ -229,7 +229,7 @@ final class MappingSourceResolver {
     return adapted;
   }
 
-  private CodeBlock resolveImplicit(
+  private @Nullable CodeBlock resolveImplicit(
       Element anchor,
       List<ParamSpec> params,
       String targetName,
@@ -255,7 +255,7 @@ final class MappingSourceResolver {
         visitingRecords);
   }
 
-  private ResolvedSource findImplicitSource(
+  private @Nullable ResolvedSource findImplicitSource(
       Element anchor,
       List<ParamSpec> params,
       String targetName,
@@ -279,7 +279,7 @@ final class MappingSourceResolver {
     return findUniqueRecordComponentAcrossParams(anchor, params, targetName, requiredNonNullParams);
   }
 
-  private ResolvedSource findUniqueRecordComponentAcrossParams(
+  private @Nullable ResolvedSource findUniqueRecordComponentAcrossParams(
       Element anchor,
       List<ParamSpec> params,
       String targetName,
@@ -303,7 +303,7 @@ final class MappingSourceResolver {
     return match;
   }
 
-  private ResolvedSource resolvePath(
+  private @Nullable ResolvedSource resolvePath(
       Element anchor,
       List<ParamSpec> params,
       String sourcePath,
@@ -333,7 +333,7 @@ final class MappingSourceResolver {
     return resolved;
   }
 
-  private ResolvedSource resolveSingleSegment(
+  private @Nullable ResolvedSource resolveSingleSegment(
       Element anchor,
       List<ParamSpec> params,
       String name,
@@ -354,7 +354,7 @@ final class MappingSourceResolver {
     return null;
   }
 
-  private static ParamSpec findParamByName(List<ParamSpec> params, String name) {
+  private static @Nullable ParamSpec findParamByName(List<ParamSpec> params, String name) {
     for (ParamSpec param : params) {
       if (name.equals(param.name())) {
         return param;
@@ -363,7 +363,7 @@ final class MappingSourceResolver {
     return null;
   }
 
-  private ResolvedSource resolveRecordChain(
+  private @Nullable ResolvedSource resolveRecordChain(
       ParamSpec root, List<String> chain, Set<String> requiredNonNullParams, boolean markRequired) {
     TypeMirror currentType = root.type();
     List<String> prefixes = new ArrayList<>();
@@ -394,7 +394,8 @@ final class MappingSourceResolver {
     return new ResolvedSource(CodeBlock.of("$L", guard.toString()), currentType);
   }
 
-  private static RecordComponentElement findRecordComponent(TypeMirror type, String name) {
+  private static @Nullable RecordComponentElement findRecordComponent(
+      TypeMirror type, String name) {
     if (!(type instanceof DeclaredType dt) || dt.asElement().getKind() != ElementKind.RECORD) {
       return null;
     }
@@ -406,7 +407,7 @@ final class MappingSourceResolver {
     return null;
   }
 
-  CodeBlock inlineNested(
+  @Nullable CodeBlock inlineNested(
       Element anchor,
       CodeBlock sourceExpr,
       TypeMirror sourceType,

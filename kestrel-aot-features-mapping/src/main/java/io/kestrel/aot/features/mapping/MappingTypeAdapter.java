@@ -1,6 +1,7 @@
 package io.kestrel.aot.features.mapping;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -17,11 +18,11 @@ import io.kestrel.aot.features.mapping.MapperModels.ContainerKind;
 import io.kestrel.aot.features.mapping.MapperModels.DelegateMethod;
 
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Adapts resolved source expressions to target component types (Optional, delegates, containers).
  */
-@org.jspecify.annotations.NullUnmarked
 final class MappingTypeAdapter {
 
   private final ProcessingEnvironment env;
@@ -34,7 +35,7 @@ final class MappingTypeAdapter {
     this.delegates = delegates;
   }
 
-  CodeBlock adapt(
+  @Nullable CodeBlock adapt(
       CodeBlock sourceExpr,
       TypeMirror sourceType,
       TypeMirror targetType,
@@ -73,12 +74,12 @@ final class MappingTypeAdapter {
     return null;
   }
 
-  private CodeBlock adaptOptional(
+  private @Nullable CodeBlock adaptOptional(
       CodeBlock sourceExpr,
       TypeMirror sourceType,
       TypeMirror targetType,
-      TypeMirror srcOpt,
-      TypeMirror tgtOpt,
+      @Nullable TypeMirror srcOpt,
+      @Nullable TypeMirror tgtOpt,
       Element anchor,
       String targetName) {
     if (srcOpt != null && tgtOpt != null) {
@@ -88,10 +89,11 @@ final class MappingTypeAdapter {
     if (srcOpt != null) {
       return unwrapToTarget(sourceExpr, srcOpt, targetType, anchor, targetName);
     }
-    return wrapToOptional(sourceExpr, sourceType, targetType, tgtOpt, anchor, targetName);
+    return wrapToOptional(
+        sourceExpr, sourceType, targetType, Objects.requireNonNull(tgtOpt), anchor, targetName);
   }
 
-  private CodeBlock adaptOptionalToOptional(
+  private @Nullable CodeBlock adaptOptionalToOptional(
       CodeBlock sourceExpr,
       TypeMirror sourceType,
       TypeMirror targetType,
@@ -117,7 +119,7 @@ final class MappingTypeAdapter {
     return null;
   }
 
-  private CodeBlock unwrapToTarget(
+  private @Nullable CodeBlock unwrapToTarget(
       CodeBlock sourceExpr,
       TypeMirror srcInner,
       TypeMirror targetType,
@@ -144,7 +146,7 @@ final class MappingTypeAdapter {
     return null;
   }
 
-  private CodeBlock wrapToOptional(
+  private @Nullable CodeBlock wrapToOptional(
       CodeBlock sourceExpr,
       TypeMirror sourceType,
       TypeMirror targetType,
@@ -171,7 +173,7 @@ final class MappingTypeAdapter {
     return null;
   }
 
-  private CodeBlock adaptContainer(
+  private @Nullable CodeBlock adaptContainer(
       CodeBlock sourceExpr,
       TypeMirror sourceType,
       TypeMirror targetType,
@@ -208,7 +210,7 @@ final class MappingTypeAdapter {
         Collectors.class);
   }
 
-  private CodeBlock resolveContainerMapperFn(
+  private @Nullable CodeBlock resolveContainerMapperFn(
       TypeMirror srcElem,
       TypeMirror tgtElem,
       InlineRecordMapper inlineMapper,
@@ -225,7 +227,7 @@ final class MappingTypeAdapter {
     return null;
   }
 
-  DelegateMethod findDelegate(TypeMirror sourceType, TypeMirror targetType) {
+  @Nullable DelegateMethod findDelegate(TypeMirror sourceType, TypeMirror targetType) {
     for (DelegateMethod candidate : delegates) {
       if (types.isAssignable(sourceType, candidate.paramType())
           && types.isAssignable(candidate.returnType(), targetType)) {
@@ -249,7 +251,7 @@ final class MappingTypeAdapter {
     return CodeBlock.of("$L::$L", delegate.ownerField(), delegate.methodName());
   }
 
-  static ContainerKind containerKind(TypeMirror type) {
+  static @Nullable ContainerKind containerKind(TypeMirror type) {
     if (!(type instanceof DeclaredType dt) || dt.getTypeArguments().size() != 1) {
       return null;
     }
@@ -262,14 +264,14 @@ final class MappingTypeAdapter {
     };
   }
 
-  static TypeMirror singleTypeArg(TypeMirror type) {
+  static @Nullable TypeMirror singleTypeArg(TypeMirror type) {
     if (type instanceof DeclaredType dt && dt.getTypeArguments().size() == 1) {
       return dt.getTypeArguments().getFirst();
     }
     return null;
   }
 
-  static TypeMirror unwrapOptionalType(TypeMirror type) {
+  static @Nullable TypeMirror unwrapOptionalType(TypeMirror type) {
     return containerKind(type) == ContainerKind.OPTIONAL ? singleTypeArg(type) : null;
   }
 
@@ -283,7 +285,7 @@ final class MappingTypeAdapter {
 
   @FunctionalInterface
   interface InlineRecordMapper {
-    CodeBlock mapInline(
+    @Nullable CodeBlock mapInline(
         CodeBlock sourceExpr, TypeMirror sourceType, TypeMirror targetType, Set<String> visiting);
   }
 }

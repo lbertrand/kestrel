@@ -3,6 +3,7 @@ package io.kestrel.aot.features.security;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -37,7 +38,6 @@ import org.jspecify.annotations.Nullable;
  * *_RouteProvider}.
  */
 @AutoService(RouteGuardGenerator.class)
-@org.jspecify.annotations.NullUnmarked
 public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
 
   private static final ClassName SECURITY_CONTEXT =
@@ -52,7 +52,11 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
   private static final String POLICY_FQN = "io.kestrel.security.AuthorizationPolicy";
   private static final String AUTHORIZE_FQN = Authorize.class.getName();
 
-  private ProcessingEnvironment env;
+  private @Nullable ProcessingEnvironment env;
+
+  private ProcessingEnvironment requireEnv() {
+    return Objects.requireNonNull(env, "ProcessingEnvironment not initialized");
+  }
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -196,9 +200,9 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
       error(anchor, "@Authorize policy must be a concrete class: " + te.getQualifiedName());
       return false;
     }
-    TypeElement policyInterface = env.getElementUtils().getTypeElement(POLICY_FQN);
+    TypeElement policyInterface = requireEnv().getElementUtils().getTypeElement(POLICY_FQN);
     if (policyInterface != null
-        && !env.getTypeUtils().isAssignable(te.asType(), policyInterface.asType())) {
+        && !requireEnv().getTypeUtils().isAssignable(te.asType(), policyInterface.asType())) {
       error(
           anchor, "@Authorize policy must implement " + POLICY_FQN + ": " + te.getQualifiedName());
       return false;
@@ -228,6 +232,6 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
   }
 
   private void error(Element element, String message) {
-    env.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 }

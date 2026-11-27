@@ -147,8 +147,8 @@ final class ProblemDetailJsonParser {
       case '"' -> parseString();
       case '{' -> parseObject();
       case '[' -> parseArray();
-      case 't' -> parseLiteral("true", Boolean.TRUE);
-      case 'f' -> parseLiteral("false", Boolean.FALSE);
+      case 't' -> parseLiteral("true", true);
+      case 'f' -> parseLiteral("false", false);
       case 'n' -> parseLiteral("null", null);
       default -> parseNumber();
     };
@@ -217,7 +217,9 @@ final class ProblemDetailJsonParser {
       pos++;
     }
     readDigits();
-    boolean decimal = readFractionIfPresent() | readExponentIfPresent();
+    boolean hasFraction = readFractionIfPresent();
+    boolean hasExponent = readExponentIfPresent();
+    boolean decimal = hasFraction || hasExponent;
     String token = input.substring(start, pos);
     try {
       if (decimal) {

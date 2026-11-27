@@ -28,49 +28,49 @@ final class RequestValueConverter {
     Objects.requireNonNull(raw, "raw must not be null");
     Objects.requireNonNull(type, "type must not be null");
     if (type == String.class) {
-      return Optional.of(cast(raw));
+      return Optional.of(cast(raw, type));
     }
     if (type == Boolean.class || type == boolean.class) {
-      return parseBoolean(raw);
+      return parseBoolean(raw).map(v -> cast(v, type));
     }
     if (type == UUID.class) {
-      return parseUuid(raw);
+      return parseUuid(raw).map(v -> cast(v, type));
     }
     Function<String, Object> parser = NUMERIC_PARSERS.get(type);
     if (parser != null) {
-      return parseNumeric(raw, parser);
+      return parseNumeric(raw, parser).map(v -> cast(v, type));
     }
     throw new IllegalArgumentException("Unsupported request parameter type: " + type.getName());
   }
 
-  private static <T> Optional<T> parseNumeric(String raw, Function<String, Object> parser) {
+  private static Optional<Object> parseNumeric(String raw, Function<String, Object> parser) {
     try {
-      return Optional.of(cast(parser.apply(raw)));
+      return Optional.of(parser.apply(raw));
     } catch (NumberFormatException ignored) {
       return Optional.empty();
     }
   }
 
-  private static <T> Optional<T> parseBoolean(String raw) {
+  private static Optional<Boolean> parseBoolean(String raw) {
     if ("true".equalsIgnoreCase(raw)) {
-      return Optional.of(cast(Boolean.TRUE));
+      return Optional.of(true);
     }
     if ("false".equalsIgnoreCase(raw)) {
-      return Optional.of(cast(Boolean.FALSE));
+      return Optional.of(false);
     }
     return Optional.empty();
   }
 
-  private static <T> Optional<T> parseUuid(String raw) {
+  private static Optional<UUID> parseUuid(String raw) {
     try {
-      return Optional.of(cast(UUID.fromString(raw)));
+      return Optional.of(UUID.fromString(raw));
     } catch (IllegalArgumentException ignored) {
       return Optional.empty();
     }
   }
 
   @SuppressWarnings("unchecked")
-  private static <T> T cast(Object value) {
-    return (T) value;
+  private static <T> T cast(Object value, Class<T> type) {
+    return type.isPrimitive() ? (T) value : type.cast(value);
   }
 }

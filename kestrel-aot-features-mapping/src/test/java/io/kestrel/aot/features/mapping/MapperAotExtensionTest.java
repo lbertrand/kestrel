@@ -27,6 +27,7 @@ import io.kestrel.mapping.RecordMapper;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.Compiler;
 import com.google.testing.compile.JavaFileObjects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 public class MapperAotExtensionTest {
@@ -39,15 +40,19 @@ public class MapperAotExtensionTest {
   public record Author(String name) {}
 
   public record SourceNote(
-      long id, String title, Author author, Optional<String> tag, String internalSecret) {}
+      long id,
+      String title,
+      @Nullable Author author,
+      Optional<String> tag,
+      String internalSecret) {}
 
   public record TargetNote(
       long id,
       String headline,
-      String authorName,
-      String tag,
+      @Nullable String authorName,
+      @Nullable String tag,
       Optional<String> titleCopy,
-      String ignoredNote,
+      @Nullable String ignoredNote,
       Optional<String> ignoredOpt,
       Status status,
       BigDecimal price,
@@ -108,10 +113,10 @@ public class MapperAotExtensionTest {
     TargetNote map(SourceNote source);
 
     @Override
-    List<TargetNote> mapList(List<SourceNote> sources);
+    List<TargetNote> mapList(@Nullable List<SourceNote> sources);
 
     @Override
-    Set<TargetNote> mapSet(Set<SourceNote> sources);
+    Set<TargetNote> mapSet(@Nullable Set<SourceNote> sources);
 
     @Override
     Optional<TargetNote> mapOptional(Optional<SourceNote> source);
@@ -142,6 +147,7 @@ public class MapperAotExtensionTest {
                       public SampleApp(MapperAotExtensionTest.FullTestMapper mapper) {}
                     }
                     """));
+    assertThat(compilation).succeeded();
     // Compile the test mapper interface directly via source file as well
     JavaFileObject mapperSrc =
         JavaFileObjects.forSourceString(
@@ -195,6 +201,7 @@ public class MapperAotExtensionTest {
     verifyCompiledDemoMapper(new CompilationClassLoader(demoComp));
   }
 
+  @SuppressWarnings("NullAway")
   private static void verifyCompiledDemoMapper(ClassLoader cl) throws Exception {
     Class<?> implClass = cl.loadClass("com.example.DemoMapper_Impl");
     @SuppressWarnings("unchecked")

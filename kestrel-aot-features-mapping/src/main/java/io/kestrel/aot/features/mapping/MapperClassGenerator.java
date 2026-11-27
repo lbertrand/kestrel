@@ -36,7 +36,6 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
 /** Generates {@code <Interface>_Impl} {@code @Singleton} classes for {@link MapperSpec}. */
-@org.jspecify.annotations.NullUnmarked
 final class MapperClassGenerator {
 
   private static final ClassName SINGLETON_ANN =

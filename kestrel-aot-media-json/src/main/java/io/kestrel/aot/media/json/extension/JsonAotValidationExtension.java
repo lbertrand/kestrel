@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -35,6 +36,7 @@ import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Kestrel AOT extension that automatically detects POJOs/records used in JSON routes or marked with
@@ -46,7 +48,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
   private static final List<Class<? extends Annotation>> VERBS =
       List.of(Get.class, Post.class, Put.class, Delete.class, Patch.class);
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> jsonTypesToImport = new TreeSet<>();
   private boolean initialGenerated;
 
@@ -104,7 +106,9 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
   }
 
   private void processExecutable(ExecutableElement exec) {
-    TypeElement controller = (TypeElement) exec.getEnclosingElement();
+    if (!(exec.getEnclosingElement() instanceof TypeElement controller)) {
+      return;
+    }
 
     // Check return type
     List<AnnotationMirror> methodAggregated =
@@ -132,7 +136,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
   }
 
   private List<AnnotationMirror> getPrioritizedMediaAnnotations(
-      VariableElement param, ExecutableElement method, TypeElement controller) {
+      @Nullable VariableElement param, ExecutableElement method, TypeElement controller) {
     // Priority: Parameter > Method > Class
     List<Element> hierarchy = new ArrayList<>();
     if (param != null) {
@@ -216,7 +220,7 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
 
     JavaFile.builder("io.kestrel.generated", createImportsInterface(importsList))
         .build()
-        .writeTo(processingEnv.getFiler());
+        .writeTo(Objects.requireNonNull(processingEnv).getFiler());
 
     initialGenerated = true;
   }

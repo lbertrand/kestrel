@@ -25,8 +25,6 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
 
   private static final HexFormat HEX = HexFormat.of();
   private static final int TRACEPARENT_LENGTH = 55;
-  private static final int TRACE_ID_HEX_LEN = 32;
-  private static final int SPAN_ID_HEX_LEN = 16;
 
   /** Validates and normalizes trace context identifiers. */
   public TraceContext {

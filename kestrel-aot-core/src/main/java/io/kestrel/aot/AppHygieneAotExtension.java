@@ -30,7 +30,6 @@ import com.google.auto.service.AutoService;
  * <p>Controlled via {@code -Akestrel.guardrails=strict|warn|off} (default {@code strict}).
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class AppHygieneAotExtension implements KestrelAotExtension {
 
   static final String GUARDRAILS_OPTION = "kestrel.guardrails";
@@ -60,9 +59,9 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
           "java.util.Date",
           "java.util.Calendar");
 
-  private ProcessingEnvironment env;
-  private Types types;
-  private Diagnostic.Kind severity;
+  private @org.jspecify.annotations.Nullable ProcessingEnvironment env;
+  private @org.jspecify.annotations.Nullable Types types;
+  private Diagnostic.Kind severity = Diagnostic.Kind.ERROR;
   private boolean enabled;
   private final Set<String> checkedTypes = new HashSet<>();
 
@@ -81,6 +80,14 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
       this.enabled = true;
       this.severity = Diagnostic.Kind.ERROR;
     }
+  }
+
+  private Types requireTypes() {
+    return java.util.Objects.requireNonNull(types);
+  }
+
+  private ProcessingEnvironment requireEnv() {
+    return java.util.Objects.requireNonNull(env);
   }
 
   @Override
@@ -122,7 +129,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
   private void inspectDtoCandidates(RoundEnvironment roundEnv) {
     Set<TypeElement> dtoCandidates = new HashSet<>();
     for (String annName : DTO_ANNOTATIONS) {
-      TypeElement annType = env.getElementUtils().getTypeElement(annName);
+      TypeElement annType = requireEnv().getElementUtils().getTypeElement(annName);
       if (annType == null) {
         continue;
       }
@@ -182,9 +189,9 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
           exec,
           "Avoid 'synchronized' methods on Kestrel virtual-thread beans ("
               + exec.getSimpleName()
-              + "); use ReentrantLock or atomic types to prevent carrier-thread pinning");
+              + "); use ReentrantLock or atomic requireTypes() to prevent carrier-thread pinning");
     }
-    if (OPTIONAL_TYPE.equals(types.erasure(exec.getReturnType()).toString())
+    if (OPTIONAL_TYPE.equals(requireTypes().erasure(exec.getReturnType()).toString())
         && hasNullableAnnotation(exec, exec.getReturnType())) {
       report(
           exec,
@@ -193,7 +200,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
               + "'; return or pass Optional.empty() instead of null");
     }
     for (VariableElement param : exec.getParameters()) {
-      if (OPTIONAL_TYPE.equals(types.erasure(param.asType()).toString())
+      if (OPTIONAL_TYPE.equals(requireTypes().erasure(param.asType()).toString())
           && hasNullableAnnotation(param, param.asType())) {
         report(
             param,
@@ -219,7 +226,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
                 + dto.getSimpleName()
                 + "' must be final");
       }
-      String fieldType = types.erasure(field.asType()).toString();
+      String fieldType = requireTypes().erasure(field.asType()).toString();
       if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
         report(
             field,
@@ -229,7 +236,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
                 + dto.getSimpleName()
                 + "."
                 + field.getSimpleName()
-                + "'; prefer List, Set, Map, or java.time types");
+                + "'; prefer List, Set, Map, or java.time requireTypes()");
       } else if (!allowOptionalFields && OPTIONAL_TYPE.equals(fieldType)) {
         report(
             field,
@@ -237,7 +244,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
                 + field.getSimpleName()
                 + "' on DTO '"
                 + dto.getSimpleName()
-                + "'; use @Nullable instead and reserve Optional for return types");
+                + "'; use @Nullable instead and reserve Optional for return requireTypes()");
       }
     }
   }
@@ -261,7 +268,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
               + " dependencies or AtomicReference)");
     }
 
-    TypeMirror erased = types.erasure(field.asType());
+    TypeMirror erased = requireTypes().erasure(field.asType());
     String fieldType = erased.toString();
     if (OPTIONAL_TYPE.equals(fieldType)) {
       report(
@@ -269,7 +276,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
           "Avoid Optional field '"
               + field.getSimpleName()
               + "' on Kestrel bean; use @Nullable or a concrete dependency and reserve Optional"
-              + " for return types");
+              + " for return requireTypes()");
     } else if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
       report(
           field,
@@ -316,6 +323,6 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
   }
 
   private void report(Element element, String message) {
-    env.getMessager().printMessage(severity, message, element);
+    requireEnv().getMessager().printMessage(severity, message, element);
   }
 }

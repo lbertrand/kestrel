@@ -25,7 +25,6 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
-@org.jspecify.annotations.NullUnmarked
 class MediaProcessor {
 
   private static final ClassName RESPONSE_CLASS = ClassName.get("io.kestrel", "Response");
@@ -112,8 +111,8 @@ class MediaProcessor {
     }
     body.addStatement("res.status(response.status())");
     body.addStatement("response.headers().forEach(res::header)");
-    if (gen != null) {
-      String fieldName = context.typeToField.get(typeKey);
+    String fieldName = typeKey == null ? null : context.typeToField.get(typeKey);
+    if (gen != null && fieldName != null) {
       body.beginControlFlow("if (response.body() != null)");
       body.add(gen.generateWrite(fieldName, "res", CodeBlock.of("response.body()")));
       body.nextControlFlow("else");
@@ -128,7 +127,7 @@ class MediaProcessor {
       TypeSpec.Builder typeBuilder,
       MediaContext context,
       TypeMirror type,
-      VariableElement param,
+      @org.jspecify.annotations.Nullable VariableElement param,
       ExecutableElement method,
       TypeElement controller) {
     String typeKey = type.toString();
@@ -159,7 +158,9 @@ class MediaProcessor {
   }
 
   private List<AnnotationMirror> getPrioritizedMediaAnnotations(
-      VariableElement param, ExecutableElement method, TypeElement controller) {
+      @org.jspecify.annotations.Nullable VariableElement param,
+      ExecutableElement method,
+      TypeElement controller) {
     List<Element> elements = new ArrayList<>();
     if (param != null) {
       elements.add(param);
@@ -186,7 +187,7 @@ class MediaProcessor {
     return List.of();
   }
 
-  private MediaGenerator findGenerator(
+  private @org.jspecify.annotations.Nullable MediaGenerator findGenerator(
       TypeMirror type, List<? extends AnnotationMirror> annotations) {
     List<MediaGenerator> supported =
         mediaGenerators.stream().filter(g -> g.supports(type, annotations)).toList();

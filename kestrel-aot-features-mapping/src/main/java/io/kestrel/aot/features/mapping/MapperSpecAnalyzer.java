@@ -39,8 +39,9 @@ import io.kestrel.aot.features.mapping.MapperModels.SelfCallElement;
 import io.kestrel.aot.mapping.Mapper;
 import io.kestrel.aot.mapping.Mapping;
 
+import org.jspecify.annotations.Nullable;
+
 /** Analyzes {@link Mapper} interfaces and builds validated {@link MapperSpec} plans. */
-@org.jspecify.annotations.NullUnmarked
 final class MapperSpecAnalyzer {
 
   private static final String MAPPER_FQN = Mapper.class.getName();
@@ -55,7 +56,7 @@ final class MapperSpecAnalyzer {
     this.types = env.getTypeUtils();
   }
 
-  MapperSpec analyze(TypeElement iface) {
+  @Nullable MapperSpec analyze(TypeElement iface) {
     List<Collaborator> collaborators = extractCollaborators(iface);
     if (collaborators == null) {
       return null;
@@ -83,7 +84,7 @@ final class MapperSpecAnalyzer {
     return failed ? null : new MapperSpec(iface, collaborators, plans);
   }
 
-  private List<Collaborator> extractCollaborators(TypeElement iface) {
+  private @Nullable List<Collaborator> extractCollaborators(TypeElement iface) {
     AnnotationMirror mirror = findMapperMirror(iface);
     List<Collaborator> result = new ArrayList<>();
     if (mirror == null) {
@@ -145,7 +146,7 @@ final class MapperSpecAnalyzer {
     return delegates;
   }
 
-  private MethodPlan analyzeMethod(
+  private @Nullable MethodPlan analyzeMethod(
       DeclaredType ifaceType,
       ExecutableElement exec,
       MappingTypeAdapter typeAdapter,
@@ -207,7 +208,7 @@ final class MapperSpecAnalyzer {
         List.copyOf(requiredNonNullParams));
   }
 
-  private ContainerMethodPlan analyzeContainerMethod(
+  private @Nullable ContainerMethodPlan analyzeContainerMethod(
       ExecutableElement exec,
       ParamSpec param,
       TypeMirror returnType,
@@ -224,6 +225,9 @@ final class MapperSpecAnalyzer {
     }
     TypeMirror srcElem = MappingTypeAdapter.singleTypeArg(param.type());
     TypeMirror tgtElem = MappingTypeAdapter.singleTypeArg(returnType);
+    if (srcElem == null || tgtElem == null) {
+      return null;
+    }
     ElementPlan elementPlan = resolveElementPlan(exec, srcElem, tgtElem, typeAdapter, resolver);
     if (elementPlan == null) {
       return null;
@@ -232,7 +236,7 @@ final class MapperSpecAnalyzer {
         exec, param.name(), param.type(), returnType, kind, srcElem, tgtElem, elementPlan);
   }
 
-  private ElementPlan resolveElementPlan(
+  private @Nullable ElementPlan resolveElementPlan(
       ExecutableElement exec,
       TypeMirror srcElem,
       TypeMirror tgtElem,
@@ -271,7 +275,8 @@ final class MapperSpecAnalyzer {
     if (!exec.getModifiers().contains(Modifier.ABSTRACT)) {
       return false;
     }
-    return !"java.lang.Object".equals(exec.getEnclosingElement().toString());
+    var enclosing = exec.getEnclosingElement();
+    return enclosing != null && !"java.lang.Object".equals(enclosing.toString());
   }
 
   private static boolean isOneArgCallable(Element member, boolean requirePublic) {
@@ -285,10 +290,11 @@ final class MapperSpecAnalyzer {
     if (requirePublic && !exec.getModifiers().contains(Modifier.PUBLIC)) {
       return false;
     }
-    return !"java.lang.Object".equals(exec.getEnclosingElement().toString());
+    var enclosing = exec.getEnclosingElement();
+    return enclosing != null && !"java.lang.Object".equals(enclosing.toString());
   }
 
-  private static AnnotationMirror findMapperMirror(TypeElement iface) {
+  private static @Nullable AnnotationMirror findMapperMirror(TypeElement iface) {
     for (AnnotationMirror mirror : iface.getAnnotationMirrors()) {
       if (MAPPER_FQN.equals(mirror.getAnnotationType().toString())) {
         return mirror;

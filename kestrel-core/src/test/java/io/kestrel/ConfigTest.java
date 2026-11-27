@@ -244,7 +244,7 @@ class ConfigTest {
     assertThat(scoped.getList("tags")).hasValue(List.of("yaml-a", "yaml-b"));
 
     AtomicReference<String> observed = new AtomicReference<>();
-    try (Config.Subscription sub =
+    try (Config.Subscription _ =
         scoped.onChange(updated -> observed.set(updated.getString("name").orElse("")))) {
       base.update(Map.of("app.name", "two"));
       assertThat(observed.get()).isEqualTo("two");

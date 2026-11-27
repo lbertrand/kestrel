@@ -2,6 +2,7 @@ package io.kestrel.aot.features.jdbc;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -21,7 +22,6 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 
 /** Emits static-SQL {@code CrudRepository<T, ID>} methods for {@code @Table} records. */
-@org.jspecify.annotations.NullUnmarked
 final class CrudMethodGenerator {
 
   private static final ClassName DB_EXCEPTION_CLASS =
@@ -31,11 +31,12 @@ final class CrudMethodGenerator {
 
   static void emitCrudMethods(
       TypeSpec.Builder typeBuilder, CrudSpec crud, ProcessingEnvironment env) {
-    TypeElement entity = crud.entityType();
-    String table = crud.tableName();
-    RecordComponentElement idComp = crud.idInfo().component();
+    TypeElement entity = Objects.requireNonNull(crud.entityType());
+    String table = Objects.requireNonNull(crud.tableName());
+    var idInfo = Objects.requireNonNull(crud.idInfo());
+    RecordComponentElement idComp = idInfo.component();
     String idCol = RowMapperClassGenerator.resolveColumnName(idComp);
-    boolean idGenerated = crud.idInfo().generated();
+    boolean idGenerated = idInfo.generated();
 
     List<? extends RecordComponentElement> allComponents = entity.getRecordComponents();
     List<RecordComponentElement> nonIdComponents =

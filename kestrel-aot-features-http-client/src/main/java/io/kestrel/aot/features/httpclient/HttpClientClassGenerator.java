@@ -30,12 +30,11 @@ import io.kestrel.aot.features.httpclient.HttpClientAotExtension.MethodSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.FieldSpec;
 import com.palantir.javapoet.JavaFile;
-import com.palantir.javapoet.MethodSpec.Builder;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 /** Generates {@code *_HttpClientImpl} classes backed by {@code KestrelHttpClient}. */
-@org.jspecify.annotations.NullUnmarked
 final class HttpClientClassGenerator {
 
   private static final ClassName CLIENT_CLASS =
@@ -73,7 +72,7 @@ final class HttpClientClassGenerator {
     addConstructors(typeBuilder, spec);
     addLifecycleMethods(typeBuilder);
 
-    GenContext ctx = new GenContext(typeBuilder, iface, new LinkedHashMap<>(), new int[] {0});
+    GenContext ctx = new GenContext(typeBuilder, iface, new LinkedHashMap<>());
     for (MethodSpec methodSpec : spec.methods()) {
       emitMethod(ctx, methodSpec);
     }
@@ -83,7 +82,7 @@ final class HttpClientClassGenerator {
   }
 
   private void addConstructors(TypeSpec.Builder typeBuilder, ClientSpec spec) {
-    Builder primary =
+    com.palantir.javapoet.MethodSpec.Builder primary =
         com.palantir.javapoet.MethodSpec.constructorBuilder()
             .addAnnotation(INJECT_ANN)
             .addModifiers(Modifier.PUBLIC);
@@ -136,7 +135,7 @@ final class HttpClientClassGenerator {
 
   private void emitMethod(GenContext ctx, MethodSpec methodSpec) {
     ExecutableElement exec = methodSpec.element();
-    Builder methodBuilder =
+    com.palantir.javapoet.MethodSpec.Builder methodBuilder =
         com.palantir.javapoet.MethodSpec.overriding(exec)
             .addStatement("var req = this.client.$L($S)", methodSpec.verb(), methodSpec.path());
 
@@ -148,7 +147,10 @@ final class HttpClientClassGenerator {
   }
 
   private void emitParamBinding(
-      GenContext ctx, ExecutableElement exec, VariableElement param, Builder methodBuilder) {
+      GenContext ctx,
+      ExecutableElement exec,
+      VariableElement param,
+      com.palantir.javapoet.MethodSpec.Builder methodBuilder) {
     String name = param.getSimpleName().toString();
     PathParam pathParam = param.getAnnotation(PathParam.class);
     if (pathParam != null) {
@@ -183,7 +185,7 @@ final class HttpClientClassGenerator {
       ExecutableElement exec,
       VariableElement param,
       String paramName,
-      Builder methodBuilder) {
+      com.palantir.javapoet.MethodSpec.Builder methodBuilder) {
     TypeMirror bodyType = param.asType();
     if ("java.lang.String".equals(bodyType.toString())) {
       methodBuilder.addStatement("req.body($L)", paramName);
@@ -203,7 +205,10 @@ final class HttpClientClassGenerator {
     }
   }
 
-  private void emitReturnInvocation(GenContext ctx, ExecutableElement exec, Builder methodBuilder) {
+  private void emitReturnInvocation(
+      GenContext ctx,
+      ExecutableElement exec,
+      com.palantir.javapoet.MethodSpec.Builder methodBuilder) {
     TypeMirror returnType = exec.getReturnType();
     if (returnType.getKind() == TypeKind.VOID) {
       methodBuilder.addStatement("req.send()");
@@ -238,7 +243,10 @@ final class HttpClientClassGenerator {
     }
   }
 
-  private void emitStringReturn(Builder methodBuilder, boolean isOptional, boolean isHttpResponse) {
+  private void emitStringReturn(
+      com.palantir.javapoet.MethodSpec.Builder methodBuilder,
+      boolean isOptional,
+      boolean isHttpResponse) {
     if (isHttpResponse) {
       methodBuilder.addStatement("return req.exchange()");
     } else if (isOptional) {
@@ -248,7 +256,7 @@ final class HttpClientClassGenerator {
     }
   }
 
-  private String resolveCodec(
+  private @Nullable String resolveCodec(
       GenContext ctx, TypeMirror targetType, List<AnnotationMirror> markers) {
     String key = targetType.toString();
     String existing = ctx.codecFields().get(key);
@@ -257,7 +265,7 @@ final class HttpClientClassGenerator {
     }
     for (MediaGenerator gen : mediaGenerators) {
       if (gen.supports(targetType, markers)) {
-        String fieldName = "CODEC_" + ctx.codecIndex()[0]++;
+        String fieldName = "CODEC_" + ctx.codecFields().size();
         Optional<FieldSpec> fieldOpt = gen.generateStaticField(fieldName, targetType);
         if (fieldOpt.isPresent()) {
           ctx.typeBuilder().addField(fieldOpt.get());
@@ -270,7 +278,7 @@ final class HttpClientClassGenerator {
   }
 
   private List<AnnotationMirror> collectMediaMarkers(
-      VariableElement param, ExecutableElement method, TypeElement iface) {
+      @Nullable VariableElement param, ExecutableElement method, TypeElement iface) {
     List<Element> hierarchy = new ArrayList<>(3);
     if (param != null) {
       hierarchy.add(param);
@@ -299,8 +307,5 @@ final class HttpClientClassGenerator {
   }
 
   private record GenContext(
-      TypeSpec.Builder typeBuilder,
-      TypeElement iface,
-      Map<String, String> codecFields,
-      int[] codecIndex) {}
+      TypeSpec.Builder typeBuilder, TypeElement iface, Map<String, String> codecFields) {}
 }

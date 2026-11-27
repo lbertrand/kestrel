@@ -12,7 +12,6 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 
 /** Immutable compile-time wiring plan consumed by {@link CoreAotExtension}. */
-@org.jspecify.annotations.NullUnmarked
 final class BeanWiringPlan {
 
   static final String STARTUP_CONFIG_VAR = "startupConfig";
@@ -26,14 +25,14 @@ final class BeanWiringPlan {
   }
 
   private final boolean hasErrors;
-  private final CodeBlock configExpression;
+  private final @org.jspecify.annotations.Nullable CodeBlock configExpression;
   private final boolean needsConfig;
   private final List<WiredBean> orderedBeans;
   private final Map<String, String> varByQualifiedType;
 
   BeanWiringPlan(
       boolean hasErrors,
-      CodeBlock configExpression,
+      @org.jspecify.annotations.Nullable CodeBlock configExpression,
       boolean needsConfig,
       List<WiredBean> orderedBeans,
       Map<String, String> varByQualifiedType) {
@@ -52,7 +51,7 @@ final class BeanWiringPlan {
     return hasErrors;
   }
 
-  CodeBlock configExpression() {
+  @org.jspecify.annotations.Nullable CodeBlock configExpression() {
     return configExpression;
   }
 
@@ -85,15 +84,15 @@ final class BeanWiringPlan {
 
   private static final class PlanWiringContext implements BeanWiringContext {
 
-    private final String configVar;
+    private final @org.jspecify.annotations.Nullable String configVar;
     private final boolean testMode;
-    private final String controllersFilterVar;
+    private final @org.jspecify.annotations.Nullable String controllersFilterVar;
     private final Map<String, String> varByQualifiedType;
 
     private PlanWiringContext(
-        String configVar,
+        @org.jspecify.annotations.Nullable String configVar,
         boolean testMode,
-        String controllersFilterVar,
+        @org.jspecify.annotations.Nullable String controllersFilterVar,
         Map<String, String> varByQualifiedType) {
       this.configVar = configVar;
       this.testMode = testMode;
@@ -111,7 +110,7 @@ final class BeanWiringPlan {
     }
 
     @Override
-    public String configVar() {
+    public @org.jspecify.annotations.Nullable String configVar() {
       return configVar;
     }
 
@@ -121,7 +120,7 @@ final class BeanWiringPlan {
     }
 
     @Override
-    public String controllersFilterVar() {
+    public @org.jspecify.annotations.Nullable String controllersFilterVar() {
       return controllersFilterVar;
     }
   }

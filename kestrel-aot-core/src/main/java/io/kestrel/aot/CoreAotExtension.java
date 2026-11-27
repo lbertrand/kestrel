@@ -38,16 +38,19 @@ import com.palantir.javapoet.WildcardTypeName;
  * bootstrap class implementing {@code KestrelApplication} with direct programmatic wiring.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class CoreAotExtension implements KestrelAotExtension {
 
-  private ProcessingEnvironment processingEnv;
-  private TypeElement kestrelAppElement;
+  private @org.jspecify.annotations.Nullable ProcessingEnvironment processingEnv;
+  private @org.jspecify.annotations.Nullable TypeElement kestrelAppElement;
   private boolean hasErrors;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
     this.processingEnv = processingEnv;
+  }
+
+  private ProcessingEnvironment requireEnv() {
+    return java.util.Objects.requireNonNull(processingEnv);
   }
 
   /**
@@ -69,7 +72,7 @@ public class CoreAotExtension implements KestrelAotExtension {
         // Enforce singleton application class constraint
         if (this.kestrelAppElement != null && !this.kestrelAppElement.equals(kestrelAppClass)) {
           hasErrors = true;
-          processingEnv
+          requireEnv()
               .getMessager()
               .printMessage(
                   Diagnostic.Kind.ERROR,
@@ -81,7 +84,7 @@ public class CoreAotExtension implements KestrelAotExtension {
         }
 
         this.kestrelAppElement = kestrelAppClass;
-        processingEnv
+        requireEnv()
             .getMessager()
             .printMessage(
                 Diagnostic.Kind.NOTE,
@@ -112,7 +115,7 @@ public class CoreAotExtension implements KestrelAotExtension {
       return;
     }
     if (kestrelAppElement == null) {
-      processingEnv
+      requireEnv()
           .getMessager()
           .printMessage(
               Diagnostic.Kind.NOTE,
@@ -121,7 +124,7 @@ public class CoreAotExtension implements KestrelAotExtension {
     }
 
     var packageName =
-        processingEnv
+        requireEnv()
             .getElementUtils()
             .getPackageOf(kestrelAppElement)
             .getQualifiedName()
@@ -159,10 +162,10 @@ public class CoreAotExtension implements KestrelAotExtension {
 
     JavaFile.builder(packageName, mainApplicationClass.build())
         .build()
-        .writeTo(processingEnv.getFiler());
+        .writeTo(requireEnv().getFiler());
     writeApplicationServiceFile(packageName + "." + generatedClassName);
 
-    processingEnv
+    requireEnv()
         .getMessager()
         .printMessage(
             Diagnostic.Kind.NOTE,
@@ -356,7 +359,7 @@ public class CoreAotExtension implements KestrelAotExtension {
 
   private void writeApplicationServiceFile(String implementationClass) throws IOException {
     var file =
-        processingEnv
+        requireEnv()
             .getFiler()
             .createResource(
                 StandardLocation.CLASS_OUTPUT,
@@ -371,7 +374,7 @@ public class CoreAotExtension implements KestrelAotExtension {
    * Returns the discovered Kestrel application element. * @return The TypeElement annotated
    * with @Kestrel, or null if none was found.
    */
-  public TypeElement getKestrelAppElement() {
+  @org.jspecify.annotations.Nullable public TypeElement getKestrelAppElement() {
     return kestrelAppElement;
   }
 }

@@ -29,7 +29,6 @@ import com.palantir.javapoet.CodeBlock;
  * rounds and that code generation occurs once analysis is complete.
  */
 @AutoService(Processor.class)
-@org.jspecify.annotations.NullUnmarked
 public class KestrelAotProcessor extends AbstractProcessor {
 
   private final List<KestrelAotExtension> extensions = new ArrayList<>();
@@ -120,7 +119,7 @@ public class KestrelAotProcessor extends AbstractProcessor {
     }
   }
 
-  private CoreAotExtension findCoreAndGenerateOthers() {
+  private @org.jspecify.annotations.Nullable CoreAotExtension findCoreAndGenerateOthers() {
     CoreAotExtension coreExtension = null;
     for (KestrelAotExtension ext : extensions) {
       if (ext instanceof CoreAotExtension core) {
@@ -132,7 +131,7 @@ public class KestrelAotProcessor extends AbstractProcessor {
     return coreExtension;
   }
 
-  private BeanWiringExtension findWiringExtension() {
+  private @org.jspecify.annotations.Nullable BeanWiringExtension findWiringExtension() {
     for (KestrelAotExtension ext : extensions) {
       if (ext instanceof BeanWiringExtension wiring) {
         return wiring;
@@ -141,7 +140,8 @@ public class KestrelAotProcessor extends AbstractProcessor {
     return null;
   }
 
-  private BeanWiringPlan buildWiringPlan(BeanWiringExtension wiringExtension) {
+  private BeanWiringPlan buildWiringPlan(
+      @org.jspecify.annotations.Nullable BeanWiringExtension wiringExtension) {
     Set<TypeElement> requiredBeans = new LinkedHashSet<>();
     CodeBlock configExpr = null;
     for (KestrelAotExtension ext : extensions) {

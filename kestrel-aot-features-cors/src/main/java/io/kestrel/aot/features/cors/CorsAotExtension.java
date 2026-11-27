@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -19,6 +20,7 @@ import io.kestrel.aot.cors.Cors;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that validates {@link Cors} declarations on {@code @Kestrel} classes and
@@ -30,9 +32,9 @@ public class CorsAotExtension implements KestrelAotExtension {
 
   private static final ClassName CORS_CLASS = ClassName.get("io.kestrel.cors", "Cors");
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedTypes = new HashSet<>();
-  private CorsSpec spec;
+  private @Nullable CorsSpec spec;
   private boolean hasErrors;
 
   @Override
@@ -135,7 +137,7 @@ public class CorsAotExtension implements KestrelAotExtension {
             origins, methods, headers, exposed, ann.allowCredentials(), ann.maxAgeSeconds());
   }
 
-  private List<String> normalize(
+  private @Nullable List<String> normalize(
       String attrName, String[] rawValues, boolean requiredNonEmpty, TypeElement typeElement) {
     if (requiredNonEmpty && rawValues.length == 0) {
       reportError("@Cors " + attrName + " must not be empty", typeElement);
@@ -164,7 +166,9 @@ public class CorsAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    Objects.requireNonNull(processingEnv)
+        .getMessager()
+        .printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private record CorsSpec(

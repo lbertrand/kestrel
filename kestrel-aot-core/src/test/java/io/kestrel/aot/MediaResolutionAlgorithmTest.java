@@ -31,18 +31,6 @@ class MediaResolutionAlgorithmTest {
         "@Retention(RetentionPolicy.SOURCE) @MediaMarker public @interface Json {}");
   }
 
-  private JavaFileObject mockXmlAnnotation() {
-    // This will be supported by "AmbiguousMediaGenerator" or checking failure if needed
-    // Actually, AmbiguousMediaGenerator supports names containing "Ambiguous".
-    // Let's create one that creates conflict if used with Json.
-    return JavaFileObjects.forSourceLines(
-        "io.kestrel.test.Ambiguous",
-        "package io.kestrel.test;",
-        "import io.kestrel.aot.annotations.MediaMarker;",
-        "import java.lang.annotation.*;",
-        "@Retention(RetentionPolicy.SOURCE) @MediaMarker public @interface Ambiguous {}");
-  }
-
   private JavaFileObject unsupportedAnnotation() {
     return JavaFileObjects.forSourceLines(
         "io.kestrel.test.Unknown",

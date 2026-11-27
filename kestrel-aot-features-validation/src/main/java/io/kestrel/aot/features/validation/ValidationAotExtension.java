@@ -3,6 +3,7 @@ package io.kestrel.aot.features.validation;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -25,6 +26,7 @@ import io.kestrel.aot.validation.Size;
 import io.kestrel.aot.validation.Valid;
 
 import com.google.auto.service.AutoService;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that discovers {@link Valid}-annotated types and constrained DTOs/records and
@@ -47,8 +49,12 @@ public class ValidationAotExtension implements KestrelAotExtension {
           Pattern.class.getName(),
           Email.class.getName());
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final Map<String, TypeElement> targets = new TreeMap<>();
+
+  private ProcessingEnvironment requireEnv() {
+    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
+  }
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -69,7 +75,7 @@ public class ValidationAotExtension implements KestrelAotExtension {
       if (Valid.class.getName().equals(annoName)) {
         continue;
       }
-      TypeElement annoType = processingEnv.getElementUtils().getTypeElement(annoName);
+      TypeElement annoType = requireEnv().getElementUtils().getTypeElement(annoName);
       if (annoType == null) {
         continue;
       }
@@ -116,9 +122,10 @@ public class ValidationAotExtension implements KestrelAotExtension {
   }
 
   private void collectTypeMirror(TypeMirror type) {
-    if (ConstraintCodegen.isCollectionType(type, processingEnv)) {
+    if (ConstraintCodegen.isCollectionType(type, requireEnv())) {
       TypeMirror elemType = ConstraintCodegen.extractSingleTypeArg(type);
-      TypeElement elemEl = ValidatorClassGenerator.asCustomDeclaredType(elemType);
+      TypeElement elemEl =
+          elemType != null ? ValidatorClassGenerator.asCustomDeclaredType(elemType) : null;
       if (elemEl != null) {
         registerTarget(elemEl);
       }
@@ -138,7 +145,7 @@ public class ValidationAotExtension implements KestrelAotExtension {
     Map<String, TypeElement> snapshot = new LinkedHashMap<>(targets);
     Set<String> validTargetNames = snapshot.keySet();
     for (TypeElement target : snapshot.values()) {
-      ValidatorClassGenerator.generate(target, processingEnv, validTargetNames);
+      ValidatorClassGenerator.generate(target, requireEnv(), validTargetNames);
     }
   }
 }

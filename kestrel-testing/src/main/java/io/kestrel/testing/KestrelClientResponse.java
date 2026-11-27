@@ -207,7 +207,7 @@ public class KestrelClientResponse {
 
     private final T body;
 
-    public ObjectBodyAssertion(T body) {
+    ObjectBodyAssertion(T body) {
       this.body = body;
     }
 
@@ -245,6 +245,7 @@ public class KestrelClientResponse {
   public interface ListBodyAssertion<T> extends BodyAssertion<List<T>> {
     void hasSize(int size);
 
+    @SuppressWarnings("unchecked")
     void containsExactly(T... expectedValues);
 
     @Override
@@ -259,7 +260,7 @@ public class KestrelClientResponse {
 
     private final List<T> bodyList;
 
-    public ObjectListBodyAssertion(List<T> bodyList) {
+    ObjectListBodyAssertion(List<T> bodyList) {
       super(bodyList);
       this.bodyList = bodyList;
     }

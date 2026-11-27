@@ -253,11 +253,11 @@ class KestrelHttpClientTest {
       assertThat(new HttpClientResponse<>(200, Map.of(), null, null).isSuccessful()).isTrue();
       assertThat(new HttpClientResponse<>(299, Map.of(), null, null).isSuccessful()).isTrue();
       assertThat(new HttpClientResponse<>(300, Map.of(), null, null).isSuccessful()).isFalse();
-
-      client.close();
-      client.close();
     } finally {
       server.stop();
     }
+    KestrelHttpClient idempotent = KestrelHttpClient.create();
+    idempotent.close();
+    idempotent.close();
   }
 }

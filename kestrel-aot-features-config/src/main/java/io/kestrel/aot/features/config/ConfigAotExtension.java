@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -28,6 +29,7 @@ import io.kestrel.exception.ConfigException;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that validates {@link ConfigSource} declarations on {@code @Kestrel} classes and
@@ -40,10 +42,10 @@ public class ConfigAotExtension implements KestrelAotExtension {
   private static final ClassName DYNAMIC_CONFIG =
       ClassName.get("io.kestrel.config", "DynamicConfig");
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private final List<SourceEntry> entries = new ArrayList<>();
   private final Set<String> analyzedTypes = new HashSet<>();
-  private Duration pollInterval;
+  private @Nullable Duration pollInterval;
   private boolean watchFiles;
   private boolean hasErrors;
 
@@ -73,7 +75,7 @@ public class ConfigAotExtension implements KestrelAotExtension {
   public void generate() throws IOException {}
 
   @Override
-  public CodeBlock configExpression() {
+  public @Nullable CodeBlock configExpression() {
     if (entries.isEmpty() || hasErrors) {
       return null;
     }
@@ -142,7 +144,7 @@ public class ConfigAotExtension implements KestrelAotExtension {
     entries.add(new SourceEntry(spec.kind(), spec.location(), ann.optional()));
   }
 
-  private SourceSpec resolveSourceSpec(TypeElement typeElement, ConfigSource ann) {
+  private @Nullable SourceSpec resolveSourceSpec(TypeElement typeElement, ConfigSource ann) {
     List<SourceSpec> specs = new ArrayList<>(4);
     addIfNonBlank(specs, SourceKind.FILE, ann.file());
     addIfNonBlank(specs, SourceKind.DIRECTORY, ann.directory());
@@ -232,7 +234,7 @@ public class ConfigAotExtension implements KestrelAotExtension {
     return true;
   }
 
-  private Duration parsePositiveDuration(String rawPoll, TypeElement typeElement) {
+  private @Nullable Duration parsePositiveDuration(String rawPoll, TypeElement typeElement) {
     try {
       Duration duration = Config.fromMap(Map.of("v", rawPoll)).getDuration("v").orElseThrow();
       if (duration.isZero() || duration.isNegative()) {
@@ -271,8 +273,8 @@ public class ConfigAotExtension implements KestrelAotExtension {
   }
 
   private static CodeBlock emitDurationLiteral(Duration duration) {
-    if (duration.getNano() == 0) {
-      return CodeBlock.of("$T.ofSeconds($LL)", Duration.class, duration.getSeconds());
+    if (duration.toNanosPart() == 0) {
+      return CodeBlock.of("$T.ofSeconds($LL)", Duration.class, duration.toSeconds());
     }
     long nanos = duration.toNanos();
     if (nanos % 1_000_000L == 0) {
@@ -282,7 +284,9 @@ public class ConfigAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    Objects.requireNonNull(processingEnv)
+        .getMessager()
+        .printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private enum SourceKind {

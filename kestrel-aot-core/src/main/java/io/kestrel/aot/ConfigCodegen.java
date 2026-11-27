@@ -28,7 +28,6 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeName;
 
-@org.jspecify.annotations.NullUnmarked
 final class ConfigCodegen {
 
   static final ClassName CONFIG_CLASS = ClassName.get("io.kestrel", "Config");
@@ -76,7 +75,7 @@ final class ConfigCodegen {
     return name.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase(Locale.ROOT);
   }
 
-  static TypeElement asRecordTypeElement(TypeMirror type) {
+  static @org.jspecify.annotations.Nullable TypeElement asRecordTypeElement(TypeMirror type) {
     if (type instanceof DeclaredType dt
         && dt.asElement() instanceof TypeElement te
         && te.getKind() == ElementKind.RECORD) {
@@ -102,7 +101,7 @@ final class ConfigCodegen {
         && CONFIG_REF_CLASS.toString().equals(te.getQualifiedName().toString());
   }
 
-  static TypeMirror unwrapConfigRef(TypeMirror type) {
+  static @org.jspecify.annotations.Nullable TypeMirror unwrapConfigRef(TypeMirror type) {
     if (isConfigRefType(type)
         && type instanceof DeclaredType dt
         && dt.getTypeArguments().size() == 1) {
@@ -111,7 +110,7 @@ final class ConfigCodegen {
     return null;
   }
 
-  static TypeElement targetRecordType(TypeMirror type) {
+  static @org.jspecify.annotations.Nullable TypeElement targetRecordType(TypeMirror type) {
     if (isConfigRefType(type)) {
       TypeMirror unwrapped = unwrapConfigRef(type);
       return unwrapped != null ? asRecordTypeElement(unwrapped) : null;
@@ -287,8 +286,8 @@ final class ConfigCodegen {
     if (d.isZero()) {
       return CodeBlock.of("$T.ZERO", Duration.class);
     }
-    if (d.getNano() == 0) {
-      return CodeBlock.of("$T.ofSeconds($LL)", Duration.class, d.getSeconds());
+    if (d.toNanosPart() == 0) {
+      return CodeBlock.of("$T.ofSeconds($LL)", Duration.class, d.toSeconds());
     }
     long nanos = d.toNanos();
     if (nanos % 1_000_000L == 0) {

@@ -2,6 +2,7 @@ package io.kestrel.aot.features.security;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
@@ -24,6 +25,7 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Compile-time {@link KestrelAotExtension} generating {@code KestrelSecurityFilter} and registering
@@ -31,7 +33,6 @@ import com.palantir.javapoet.TypeSpec;
  * application.
  */
 @AutoService(KestrelAotExtension.class)
-@org.jspecify.annotations.NullUnmarked
 public class SecurityAotExtension implements KestrelAotExtension {
 
   private static final String GENERATED_PACKAGE = "io.kestrel.generated";
@@ -46,7 +47,7 @@ public class SecurityAotExtension implements KestrelAotExtension {
       ClassName.get("io.kestrel.security", "Authenticator");
   private static final ClassName SECURITY = ClassName.get("io.kestrel.security", "Security");
 
-  private ProcessingEnvironment processingEnv;
+  private @Nullable ProcessingEnvironment processingEnv;
   private boolean hasKestrelApp;
   private boolean securityActive;
   private boolean filterGenerated;
@@ -88,7 +89,7 @@ public class SecurityAotExtension implements KestrelAotExtension {
       return;
     }
     filterGenerated = true;
-    generateSecurityFilter().writeTo(processingEnv.getFiler());
+    generateSecurityFilter().writeTo(Objects.requireNonNull(processingEnv).getFiler());
   }
 
   @Override

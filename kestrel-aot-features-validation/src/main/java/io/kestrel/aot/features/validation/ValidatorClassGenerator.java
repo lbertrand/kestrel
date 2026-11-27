@@ -26,6 +26,7 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 /** Generates zero-reflection {@code *_Validator} classes for records and POJOs. */
 final class ValidatorClassGenerator {
@@ -118,8 +119,10 @@ final class ValidatorClassGenerator {
       Set<String> validTargets) {
     if (ConstraintCodegen.isCollectionType(prop.type(), env)) {
       TypeMirror elemType = ConstraintCodegen.extractSingleTypeArg(prop.type());
-      TypeElement elemEl = asCustomDeclaredType(elemType);
-      if (elemEl == null || !validTargets.contains(elemEl.getQualifiedName().toString())) {
+      TypeElement elemEl = elemType != null ? asCustomDeclaredType(elemType) : null;
+      if (elemType == null
+          || elemEl == null
+          || !validTargets.contains(elemEl.getQualifiedName().toString())) {
         ConstraintCodegen.reportError(
             env,
             "@Valid collection element type cannot be validated: " + prop.type(),
@@ -250,7 +253,8 @@ final class ValidatorClassGenerator {
     return true;
   }
 
-  private static List<PropertySpec> resolveProperties(TypeElement type, ProcessingEnvironment env) {
+  private static @Nullable List<PropertySpec> resolveProperties(
+      TypeElement type, ProcessingEnvironment env) {
     if (type.getKind() == ElementKind.RECORD) {
       List<PropertySpec> props = new ArrayList<>();
       for (RecordComponentElement comp : type.getRecordComponents()) {
@@ -282,7 +286,7 @@ final class ValidatorClassGenerator {
     return props;
   }
 
-  private static String findPublicGetter(TypeElement type, VariableElement field) {
+  private static @Nullable String findPublicGetter(TypeElement type, VariableElement field) {
     String fieldName = field.getSimpleName().toString();
     String cap = Character.toUpperCase(fieldName.charAt(0)) + fieldName.substring(1);
     String getCandidate = "get" + cap;
@@ -300,7 +304,7 @@ final class ValidatorClassGenerator {
     return null;
   }
 
-  static TypeElement asCustomDeclaredType(TypeMirror type) {
+  static @Nullable TypeElement asCustomDeclaredType(TypeMirror type) {
     if (type instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
       String qn = te.getQualifiedName().toString();
       if (!qn.startsWith("java.") && !qn.startsWith("javax.")) {

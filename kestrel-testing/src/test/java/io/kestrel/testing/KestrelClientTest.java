@@ -76,7 +76,10 @@ class KestrelClientTest {
   @Test
   void testBodyWithMediaWriterSetsContentTypeWhenNonBlank() throws Exception {
     HttpClient mockClient = mock(HttpClient.class);
-    when(mockClient.send(any(), any())).thenReturn(mock(HttpResponse.class));
+    HttpResponse<String> mockRes = mock();
+    when(mockClient.send(
+            any(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+        .thenReturn(mockRes);
 
     var request =
         new KestrelClientRequest(mockClient, "POST", URI.create("http://host/data"))
@@ -92,7 +95,10 @@ class KestrelClientTest {
   @Test
   void testBodyWithMediaWriterSkipsBlankOrNullContentType() throws Exception {
     HttpClient mockClient = mock(HttpClient.class);
-    when(mockClient.send(any(), any())).thenReturn(mock(HttpResponse.class));
+    HttpResponse<String> mockRes = mock();
+    when(mockClient.send(
+            any(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+        .thenReturn(mockRes);
 
     new KestrelClientRequest(mockClient, "POST", URI.create("http://host/null"))
         .body(new MyDto("a"), new MyDtoWriter(null))
@@ -119,8 +125,10 @@ class KestrelClientTest {
   @Test
   void testExchange() throws Exception {
     HttpClient mockClient = mock(HttpClient.class);
-    HttpResponse mockRes = mock(HttpResponse.class);
-    when(mockClient.send(any(), any())).thenReturn(mockRes);
+    HttpResponse<String> mockRes = mock();
+    when(mockClient.send(
+            any(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+        .thenReturn(mockRes);
 
     var request = new KestrelClientRequest(mockClient, "GET", URI.create("http://host"));
 
