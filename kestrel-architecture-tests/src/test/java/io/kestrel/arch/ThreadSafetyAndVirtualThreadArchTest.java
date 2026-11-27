@@ -100,6 +100,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .areDeclaredInClassesThat()
         .resideInAnyPackage(
             "io.kestrel",
+            "io.kestrel.concurrency..",
             "io.kestrel.helidon..",
             "io.kestrel.http..",
             "io.kestrel.media..",
@@ -112,6 +113,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.mapping..",
             "io.kestrel.observability..",
             "io.kestrel.openapi..",
+            "io.kestrel.scheduling..",
             "io.kestrel.security..",
             "io.kestrel.staticfiles..",
             "io.kestrel.validation..")
@@ -201,6 +203,8 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.openapi.OpenApi")
         .or()
         .haveFullyQualifiedName("io.kestrel.openapi.OpenApiDocument")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.scheduling.CronExpression")
         .or()
         .haveFullyQualifiedName("io.kestrel.staticfiles.StaticFiles")
         .should()

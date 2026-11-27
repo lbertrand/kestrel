@@ -21,6 +21,7 @@
         <module>kestrel-features-mapping</module>
         <module>kestrel-features-observability</module>
         <module>kestrel-features-openapi</module>
+        <module>kestrel-features-scheduling</module>
         <module>kestrel-features-security</module>
         <module>kestrel-features-static-files</module>
         <module>kestrel-features-validation</module>
@@ -45,6 +46,8 @@
         <module>kestrel-aot-features-observability</module>
         <module>kestrel-aot-features-openapi-api</module>
         <module>kestrel-aot-features-openapi</module>
+        <module>kestrel-aot-features-scheduling-api</module>
+        <module>kestrel-aot-features-scheduling</module>
         <module>kestrel-aot-features-security-api</module>
         <module>kestrel-aot-features-security</module>
         <module>kestrel-aot-features-static-files-api</module>
@@ -308,6 +311,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-scheduling</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-scheduling-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-security</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -405,6 +418,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-openapi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-scheduling</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

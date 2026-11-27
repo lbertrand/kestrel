@@ -49,6 +49,7 @@ class FacadeIntegrityArchTest {
         .that()
         .resideInAnyPackage(
             "io.kestrel",
+            "io.kestrel.concurrency..",
             "io.kestrel.http..",
             "io.kestrel.media",
             "io.kestrel.exception..",
@@ -58,6 +59,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.jdbc..",
             "io.kestrel.mapping..",
             "io.kestrel.openapi..",
+            "io.kestrel.scheduling..",
             "io.kestrel.security..")
         .should()
         .dependOnClassesThat()
@@ -80,6 +82,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.aot.mapping..",
             "io.kestrel.aot.observability..",
             "io.kestrel.aot.openapi..",
+            "io.kestrel.aot.scheduling..",
             "io.kestrel.aot.security..",
             "io.kestrel.aot.staticfiles..",
             "io.kestrel.aot.validation..")

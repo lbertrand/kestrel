@@ -113,6 +113,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-scheduling</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-scheduling-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-security</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -199,6 +209,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-openapi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-scheduling</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

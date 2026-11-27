@@ -88,6 +88,7 @@ class ZeroReflectionArchTest {
             "io.kestrel.mapping..",
             "io.kestrel.observability..",
             "io.kestrel.openapi..",
+            "io.kestrel.scheduling..",
             "io.kestrel.security..",
             "io.kestrel.staticfiles..",
             "io.kestrel.validation..",

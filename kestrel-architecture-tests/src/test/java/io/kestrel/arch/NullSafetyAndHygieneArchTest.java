@@ -24,6 +24,7 @@ class NullSafetyAndHygieneArchTest {
   private static final List<String> FRAMEWORK_PACKAGES =
       List.of(
           "io.kestrel",
+          "io.kestrel.concurrency",
           "io.kestrel.exception",
           "io.kestrel.helidon",
           "io.kestrel.http",
@@ -61,6 +62,9 @@ class NullSafetyAndHygieneArchTest {
           "io.kestrel.openapi",
           "io.kestrel.aot.openapi",
           "io.kestrel.aot.features.openapi",
+          "io.kestrel.scheduling",
+          "io.kestrel.aot.scheduling",
+          "io.kestrel.aot.features.scheduling",
           "io.kestrel.aot.security",
           "io.kestrel.aot.features.security",
           "io.kestrel.aot.staticfiles",
