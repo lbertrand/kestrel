@@ -283,6 +283,120 @@ class SecurityAotExtensionTest {
         .contains(".isAllowed(kestrelPrincipal, req)");
   }
 
+  @Test
+  void rejectsInvalidTargetsAndDuplicateSecurityValues() {
+    assertFails(
+        """
+        package com.example;
+        import io.kestrel.aot.annotations.Path;
+        import io.kestrel.aot.security.Authenticated;
+
+        @Path("/bad")
+        public class TestUnit {
+          @Authenticated
+          public String helper() {
+            return "x";
+          }
+        }
+        """,
+        "is only enforced on controller route handler methods");
+
+    assertFails(
+        """
+        package com.example;
+        import io.kestrel.aot.annotations.Get;
+        import io.kestrel.aot.annotations.Path;
+        import io.kestrel.aot.annotations.Text;
+        import io.kestrel.aot.security.Authenticated;
+
+        @Path("/bad")
+        public class TestUnit {
+          @Get("/secret")
+          @Text
+          @Authenticated
+          static String secret() {
+            return "x";
+          }
+        }
+        """,
+        "cannot be applied to private or static methods");
+
+    assertFails(
+        """
+        package com.example;
+        import io.kestrel.aot.annotations.Singleton;
+        import io.kestrel.aot.security.Authenticated;
+
+        @Singleton
+        @Authenticated
+        public class TestUnit {}
+        """,
+        "is only enforced on route controllers");
+
+    assertFails(
+        """
+        package com.example;
+        import io.kestrel.aot.annotations.Get;
+        import io.kestrel.aot.annotations.Path;
+        import io.kestrel.aot.annotations.Text;
+        import io.kestrel.aot.security.RolesAllowed;
+
+        @Path("/bad")
+        public class TestUnit {
+          @Get("/dup")
+          @Text
+          @RolesAllowed({"ADMIN", "ADMIN"})
+          public String dup() {
+            return "x";
+          }
+        }
+        """,
+        "contains duplicate value");
+
+    assertFails(
+        """
+        package com.example;
+        import io.kestrel.aot.annotations.Get;
+        import io.kestrel.aot.annotations.Path;
+        import io.kestrel.aot.annotations.Text;
+        import io.kestrel.aot.security.RequiresPermission;
+
+        @Path("/bad")
+        public class TestUnit {
+          @Get("/dup")
+          @Text
+          @RequiresPermission({"orders:read", " orders:read "})
+          public String dup() {
+            return "x";
+          }
+        }
+        """,
+        "contains duplicate value");
+
+    Compilation validControllerWithoutPath =
+        Compiler.javac()
+            .withProcessors(new KestrelAotProcessor())
+            .compile(
+                JavaFileObjects.forSourceString(
+                    "com.example.RootSecuredController",
+                    """
+                    package com.example;
+                    import io.kestrel.aot.annotations.Get;
+                    import io.kestrel.aot.annotations.Text;
+                    import io.kestrel.aot.security.Authenticated;
+
+                    @Authenticated
+                    public class RootSecuredController {
+                      @Get("/ok")
+                      @Text
+                      public String ok() {
+                        return "ok";
+                      }
+                    }
+                    """));
+    assertThat(validControllerWithoutPath).succeeded();
+  }
+
   private void assertFails(String source, String expectedError) {
     Compilation compilation =
         Compiler.javac()

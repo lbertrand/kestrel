@@ -208,6 +208,90 @@ class AppHygieneAotExtensionTest {
     assertThat(validComp).succeeded();
   }
 
+  @Test
+  void rejectsRawTypesLegacySqlDatesAndPublicMutableFieldsOnDtosAndBeans() {
+    String jsonAnn =
+        """
+        package io.kestrel.json;
+        import java.lang.annotation.*;
+        @Retention(RetentionPolicy.RUNTIME)
+        public @interface Json {}
+        """;
+
+    Compilation badDtoComp =
+        Compiler.javac()
+            .withProcessors(new KestrelAotProcessor())
+            .compile(
+                JavaFileObjects.forSourceString("io.kestrel.json.Json", jsonAnn),
+                JavaFileObjects.forSourceString(
+                    "com.example.LegacyDto",
+                    """
+                    package com.example;
+                    import io.kestrel.json.Json;
+                    import java.sql.Date;
+                    import java.sql.Timestamp;
+                    import java.util.List;
+                    import java.util.Map;
+                    @Json
+                    public class LegacyDto {
+                      public static final String OK_CONST = "v1";
+                      public String exposed;
+                      private Date legacyDate;
+                      private Timestamp legacyTs;
+                      private List rawList;
+                      private List<Map> nestedRaw;
+                    }
+                    """));
+    assertThat(badDtoComp).failed();
+    assertThat(badDtoComp).hadErrorContaining("Avoid public mutable field 'exposed'");
+    assertThat(badDtoComp).hadErrorContaining("java.sql.Date");
+    assertThat(badDtoComp).hadErrorContaining("java.sql.Timestamp");
+    assertThat(badDtoComp).hadErrorContaining("Avoid raw type 'java.util.List'");
+    assertThat(badDtoComp).hadErrorContaining("Avoid raw type 'java.util.Map'");
+
+    Compilation badBeanComp =
+        compile(
+            "com.example.RawFactory",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Factory;
+            import java.sql.Time;
+            import java.util.Set;
+            @Factory
+            public class RawFactory {
+              public String mutable;
+              private final Set rawSet = Set.of();
+              private final Time sqlTime = Time.valueOf("10:00:00");
+            }
+            """);
+    assertThat(badBeanComp).failed();
+    assertThat(badBeanComp).hadErrorContaining("Avoid public mutable field 'mutable'");
+    assertThat(badBeanComp).hadErrorContaining("Avoid raw type 'java.util.Set'");
+    assertThat(badBeanComp).hadErrorContaining("java.sql.Time");
+
+    Compilation warnComp =
+        Compiler.javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withOptions("-Akestrel.guardrails=warn")
+            .compile(
+                JavaFileObjects.forSourceString("io.kestrel.json.Json", jsonAnn),
+                JavaFileObjects.forSourceString(
+                    "com.example.WarnDto",
+                    """
+                    package com.example;
+                    import io.kestrel.json.Json;
+                    import java.util.List;
+                    @Json
+                    public class WarnDto {
+                      public String field;
+                      private List raw;
+                    }
+                    """));
+    assertThat(warnComp).succeeded();
+    assertThat(warnComp).hadWarningContaining("Avoid public mutable field 'field'");
+    assertThat(warnComp).hadWarningContaining("Avoid raw type 'java.util.List'");
+  }
+
   private static Compilation compile(String fqcn, String source) {
     return Compiler.javac()
         .withProcessors(new KestrelAotProcessor())

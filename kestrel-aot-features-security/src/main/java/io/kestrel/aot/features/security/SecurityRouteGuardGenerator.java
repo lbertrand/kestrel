@@ -1,5 +1,6 @@
 package io.kestrel.aot.features.security;
 
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -154,9 +155,15 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
       error(anchor, annName + " must specify at least one value");
       return null;
     }
+    Set<String> seen = new HashSet<>();
     for (String value : values) {
       if (value == null || value.isBlank()) {
         error(anchor, annName + " values must not be blank");
+        return null;
+      }
+      String trimmed = value.trim();
+      if (!seen.add(trimmed)) {
+        error(anchor, annName + " contains duplicate value '" + trimmed + "'");
         return null;
       }
     }

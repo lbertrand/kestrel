@@ -142,9 +142,12 @@ class RouteAnnotationExtensionTest {
             "public class PrimitiveController {",
             "  @Post(\"/int\")",
             "  public void postInt(@Body int value) { }",
-            "  @Post(\"/all\")",
-            "  public void postAll(",
-            "      @Body long l, @Body double d, @Body boolean b, @Body float f, @Body short s, @Body byte by) { }",
+            "  @Post(\"/long\") public void postLong(@Body long l) { }",
+            "  @Post(\"/double\") public void postDouble(@Body double d) { }",
+            "  @Post(\"/boolean\") public void postBoolean(@Body boolean b) { }",
+            "  @Post(\"/float\") public void postFloat(@Body float f) { }",
+            "  @Post(\"/short\") public void postShort(@Body short s) { }",
+            "  @Post(\"/byte\") public void postByte(@Body byte by) { }",
             "}");
 
     Compilation compilation =

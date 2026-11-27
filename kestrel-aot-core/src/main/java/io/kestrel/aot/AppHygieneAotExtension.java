@@ -10,6 +10,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -57,7 +58,18 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
           "java.text.SimpleDateFormat",
           "java.text.DateFormat",
           "java.util.Date",
-          "java.util.Calendar");
+          "java.util.Calendar",
+          "java.sql.Date",
+          "java.sql.Timestamp",
+          "java.sql.Time");
+
+  private static final Set<String> PARAMETERIZED_RAW_CHECK_TYPES =
+      Set.of(
+          "java.util.List",
+          "java.util.Set",
+          "java.util.Map",
+          "java.util.Collection",
+          "java.util.Optional");
 
   private @org.jspecify.annotations.Nullable ProcessingEnvironment env;
   private @org.jspecify.annotations.Nullable Types types;
@@ -189,7 +201,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
           exec,
           "Avoid 'synchronized' methods on Kestrel virtual-thread beans ("
               + exec.getSimpleName()
-              + "); use ReentrantLock or atomic requireTypes() to prevent carrier-thread pinning");
+              + "); use ReentrantLock or atomic types to prevent carrier-thread pinning");
     }
     if (OPTIONAL_TYPE.equals(requireTypes().erasure(exec.getReturnType()).toString())
         && hasNullableAnnotation(exec, exec.getReturnType())) {
@@ -213,60 +225,65 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
 
   private void inspectDto(TypeElement dto, boolean allowOptionalFields) {
     for (Element enclosed : dto.getEnclosedElements()) {
-      if (!(enclosed instanceof VariableElement field) || enclosed.getKind() != ElementKind.FIELD) {
-        continue;
-      }
-      if (field.getModifiers().contains(Modifier.STATIC)
-          && !field.getModifiers().contains(Modifier.FINAL)) {
-        report(
-            field,
-            "Static DTO field '"
-                + field.getSimpleName()
-                + "' on '"
-                + dto.getSimpleName()
-                + "' must be final");
-      }
-      String fieldType = requireTypes().erasure(field.asType()).toString();
-      if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
-        report(
-            field,
-            "Avoid mutable/legacy type '"
-                + fieldType
-                + "' on DTO '"
-                + dto.getSimpleName()
-                + "."
-                + field.getSimpleName()
-                + "'; prefer List, Set, Map, or java.time requireTypes()");
-      } else if (!allowOptionalFields && OPTIONAL_TYPE.equals(fieldType)) {
-        report(
-            field,
-            "Avoid Optional field '"
-                + field.getSimpleName()
-                + "' on DTO '"
-                + dto.getSimpleName()
-                + "'; use @Nullable instead and reserve Optional for return requireTypes()");
+      if (enclosed instanceof VariableElement field && enclosed.getKind() == ElementKind.FIELD) {
+        inspectDtoField(field, dto, allowOptionalFields);
       }
     }
   }
 
-  private void checkField(VariableElement field, boolean requireFinalInstanceFields) {
-    Set<Modifier> modifiers = field.getModifiers();
-    if (modifiers.contains(Modifier.STATIC)) {
-      if (!modifiers.contains(Modifier.FINAL)) {
-        report(
-            field,
-            "Static field '"
-                + field.getSimpleName()
-                + "' must be final on Kestrel beans (avoid mutable global state)");
-      }
-    } else if (requireFinalInstanceFields && !modifiers.contains(Modifier.FINAL)) {
+  private void inspectDtoField(
+      VariableElement field, TypeElement dto, boolean allowOptionalFields) {
+    checkMutableModifiers(
+        field,
+        false,
+        "Static DTO field '"
+            + field.getSimpleName()
+            + "' on '"
+            + dto.getSimpleName()
+            + "' must be final",
+        "",
+        "Avoid public mutable field '"
+            + field.getSimpleName()
+            + "' on DTO '"
+            + dto.getSimpleName()
+            + "'; prefer Java records or private encapsulated fields");
+    String fieldType = requireTypes().erasure(field.asType()).toString();
+    if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
       report(
           field,
-          "Instance field '"
+          "Avoid mutable/legacy type '"
+              + fieldType
+              + "' on DTO '"
+              + dto.getSimpleName()
+              + "."
               + field.getSimpleName()
-              + "' on @Path/@Singleton/@Filter bean must be final (use immutable constructor"
-              + " dependencies or AtomicReference)");
+              + "'; prefer List, Set, Map, or java.time types");
+    } else if (!allowOptionalFields && OPTIONAL_TYPE.equals(fieldType)) {
+      report(
+          field,
+          "Avoid Optional field '"
+              + field.getSimpleName()
+              + "' on DTO '"
+              + dto.getSimpleName()
+              + "'; use @Nullable instead and reserve Optional for return types");
     }
+    checkRawType(field, field.asType(), dto.getSimpleName().toString());
+  }
+
+  private void checkField(VariableElement field, boolean requireFinalInstanceFields) {
+    checkMutableModifiers(
+        field,
+        requireFinalInstanceFields,
+        "Static field '"
+            + field.getSimpleName()
+            + "' must be final on Kestrel beans (avoid mutable global state)",
+        "Instance field '"
+            + field.getSimpleName()
+            + "' on @Path/@Singleton/@Filter bean must be final (use immutable constructor"
+            + " dependencies or AtomicReference)",
+        "Avoid public mutable field '"
+            + field.getSimpleName()
+            + "' on Kestrel bean; prefer private final fields");
 
     TypeMirror erased = requireTypes().erasure(field.asType());
     String fieldType = erased.toString();
@@ -276,7 +293,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
           "Avoid Optional field '"
               + field.getSimpleName()
               + "' on Kestrel bean; use @Nullable or a concrete dependency and reserve Optional"
-              + " for return requireTypes()");
+              + " for return types");
     } else if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
       report(
           field,
@@ -285,6 +302,54 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
               + "' on Kestrel bean ("
               + field.getSimpleName()
               + "); prefer ConcurrentHashMap, List.copyOf, Instant/LocalDate, or ScopedValue");
+    }
+    Element enclosing = field.getEnclosingElement();
+    String ownerName = enclosing != null ? enclosing.getSimpleName().toString() : "Bean";
+    checkRawType(field, field.asType(), ownerName);
+  }
+
+  private void checkMutableModifiers(
+      VariableElement field,
+      boolean requireFinalInstance,
+      String nonFinalStaticMsg,
+      String nonFinalInstanceMsg,
+      String publicMutableMsg) {
+    Set<Modifier> modifiers = field.getModifiers();
+    if (modifiers.contains(Modifier.STATIC)) {
+      if (!modifiers.contains(Modifier.FINAL)) {
+        report(field, nonFinalStaticMsg);
+      }
+      return;
+    }
+    if (requireFinalInstance && !modifiers.contains(Modifier.FINAL)) {
+      report(field, nonFinalInstanceMsg);
+    } else if (!requireFinalInstance
+        && modifiers.contains(Modifier.PUBLIC)
+        && !modifiers.contains(Modifier.FINAL)) {
+      report(field, publicMutableMsg);
+    }
+  }
+
+  private void checkRawType(VariableElement field, TypeMirror type, String ownerName) {
+    if (type instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
+      String fqcn = te.getQualifiedName().toString();
+      if (!te.getTypeParameters().isEmpty()
+          && dt.getTypeArguments().isEmpty()
+          && PARAMETERIZED_RAW_CHECK_TYPES.contains(fqcn)) {
+        report(
+            field,
+            "Avoid raw type '"
+                + fqcn
+                + "' on '"
+                + ownerName
+                + "."
+                + field.getSimpleName()
+                + "'; specify explicit type arguments");
+        return;
+      }
+      for (TypeMirror arg : dt.getTypeArguments()) {
+        checkRawType(field, arg, ownerName);
+      }
     }
   }
 

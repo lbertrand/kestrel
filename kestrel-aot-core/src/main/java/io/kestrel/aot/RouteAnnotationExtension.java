@@ -4,16 +4,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
@@ -25,7 +21,6 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.ConfigPrefix;
@@ -138,7 +133,11 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         if (element instanceof ExecutableElement method
             && method.getEnclosingElement() instanceof TypeElement controller
             && controller.getKind() != ElementKind.INTERFACE) {
-          routesToProcess.computeIfAbsent(controller, k -> new ArrayList<>()).add(method);
+          List<ExecutableElement> list =
+              routesToProcess.computeIfAbsent(controller, k -> new ArrayList<>());
+          if (!list.contains(method)) {
+            list.add(method);
+          }
         }
       }
     }
@@ -154,6 +153,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         routesToProcess.entrySet().stream()
             .sorted(Comparator.comparing(e -> e.getKey().getQualifiedName().toString()))
             .toList();
+    RouteValidation.validateAllRoutes(sortedEntries, requireEnv());
 
     List<String> serviceProviders = new ArrayList<>();
     for (var entry : sortedEntries) {
@@ -338,9 +338,9 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       TypeElement controller, ClassName providerClass, List<TypeElement> collaborators) {}
 
   private void generateRoute(ProviderContext ctx, ExecutableElement method) {
-    RouteMeta routeMeta = resolveRouteMeta(method);
+    RouteValidation.RouteMeta routeMeta = RouteValidation.resolveRouteMeta(method);
     String fullPath = ctx.basePath() + routeMeta.subPath();
-    validatePathParams(fullPath, method);
+    RouteValidation.validatePathParams(fullPath, method, requireEnv());
 
     CodeBlock.Builder lambdaBody = CodeBlock.builder();
     if (ctx.hasScopedExceptions()) {
@@ -461,40 +461,4 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       body.add(gen.generateWrite(fieldName, "res", value));
     }
   }
-
-  private void validatePathParams(String path, ExecutableElement method) {
-    Set<String> placeholders = new HashSet<>();
-    Matcher m = Pattern.compile("\\{([^}]+)\\}").matcher(path);
-    while (m.find()) {
-      placeholders.add(m.group(1));
-    }
-    Set<String> annos =
-        method.getParameters().stream()
-            .filter(p -> p.getAnnotation(PathParam.class) != null)
-            .map(p -> p.getAnnotation(PathParam.class).value())
-            .collect(Collectors.toSet());
-    if (!placeholders.equals(annos)) {
-      String msg = "Path mismatch: " + placeholders + " vs " + annos;
-      requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, msg, method);
-    }
-  }
-
-  private RouteMeta resolveRouteMeta(ExecutableElement m) {
-    if (m.getAnnotation(Post.class) != null) {
-      return new RouteMeta("post", m.getAnnotation(Post.class).value());
-    }
-    if (m.getAnnotation(Put.class) != null) {
-      return new RouteMeta("put", m.getAnnotation(Put.class).value());
-    }
-    if (m.getAnnotation(Delete.class) != null) {
-      return new RouteMeta("delete", m.getAnnotation(Delete.class).value());
-    }
-    if (m.getAnnotation(Patch.class) != null) {
-      return new RouteMeta("patch", m.getAnnotation(Patch.class).value());
-    }
-    Get g = m.getAnnotation(Get.class);
-    return new RouteMeta("get", g != null ? g.value() : "/");
-  }
-
-  private record RouteMeta(String verb, String subPath) {}
 }

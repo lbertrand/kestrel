@@ -263,6 +263,166 @@ class ValidationAotExtensionTest {
     generated.contains("\"lowercase\"");
   }
 
+  @Test
+  void rejectsForgottenValidOnConstrainedBodyDtoAndRespectsGuardrailModes() {
+    JavaFileObject dto =
+        JavaFileObjects.forSourceString(
+            "com.example.CreateItemReq",
+            """
+            package com.example;
+            import io.kestrel.aot.validation.NotBlank;
+            import io.kestrel.json.Json;
+            @Json
+            public record CreateItemReq(@NotBlank String name) {}
+            """);
+    JavaFileObject missingValid =
+        JavaFileObjects.forSourceString(
+            "com.example.ItemRoutes",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.json.Json;
+            @Path("/items")
+            @Json
+            public class ItemRoutes {
+              @Post public String create(@Body CreateItemReq body) { return body.name(); }
+            }
+            """);
+
+    Compilation strict =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(dto, missingValid);
+    assertThat(strict).failed();
+    assertThat(strict).hadErrorContaining("is missing @Valid");
+
+    Compilation warn =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .withOptions("-Akestrel.guardrails=warn")
+            .compile(dto, missingValid);
+    assertThat(warn).succeeded();
+    assertThat(warn).hadWarningContaining("is missing @Valid");
+
+    Compilation off =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .withOptions("-Akestrel.guardrails=off")
+            .compile(dto, missingValid);
+    assertThat(off).succeeded();
+
+    JavaFileObject withValid =
+        JavaFileObjects.forSourceString(
+            "com.example.ValidItemRoutes",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.aot.validation.Valid;
+            import io.kestrel.json.Json;
+            @Path("/valid-items")
+            @Json
+            public class ValidItemRoutes {
+              @Post public String create(@Valid @Body CreateItemReq body) { return body.name(); }
+            }
+            """);
+    assertThat(
+            javac()
+                .withProcessors(new KestrelAotProcessor())
+                .withClasspath(getTestClasspath())
+                .compile(dto, withValid))
+        .succeeded();
+
+    JavaFileObject unconstrainedDto =
+        JavaFileObjects.forSourceString(
+            "com.example.PlainDto",
+            """
+            package com.example;
+            import io.kestrel.json.Json;
+            @Json
+            public record PlainDto(String name) {}
+            """);
+    JavaFileObject plainRoutes =
+        JavaFileObjects.forSourceString(
+            "com.example.PlainRoutes",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.json.Json;
+            @Path("/plain")
+            @Json
+            public class PlainRoutes {
+              @Post public String create(@Body PlainDto body) { return body.name(); }
+            }
+            """);
+    assertThat(
+            javac()
+                .withProcessors(new KestrelAotProcessor())
+                .withClasspath(getTestClasspath())
+                .compile(unconstrainedDto, plainRoutes))
+        .succeeded();
+
+    JavaFileObject clientInterface =
+        JavaFileObjects.forSourceString(
+            "com.example.ItemClient",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Post;
+            public interface ItemClient {
+              @Post("/items") String create(@Body CreateItemReq req);
+            }
+            """);
+    assertThat(
+            javac()
+                .withProcessors(new KestrelAotProcessor())
+                .withClasspath(getTestClasspath())
+                .compile(dto, clientInterface))
+        .succeeded();
+
+    JavaFileObject validTypePojo =
+        JavaFileObjects.forSourceString(
+            "com.example.TaggedDto",
+            """
+            package com.example;
+            import io.kestrel.aot.validation.Valid;
+            import io.kestrel.json.Json;
+            @Valid @Json
+            public record TaggedDto(String note) {}
+            """);
+    JavaFileObject taggedRoutes =
+        JavaFileObjects.forSourceString(
+            "com.example.TaggedRoutes",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Put;
+            import io.kestrel.json.Json;
+            @Path("/tagged")
+            @Json
+            public class TaggedRoutes {
+              @Put public String update(@Body TaggedDto body) { return body.note(); }
+              public String helper(@Body CreateItemReq ignored) { return "ok"; }
+            }
+            """);
+    Compilation taggedMissingValid =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(dto, validTypePojo, taggedRoutes);
+    assertThat(taggedMissingValid).failed();
+    assertThat(taggedMissingValid).hadErrorContaining("TaggedDto");
+  }
+
   private void assertError(String className, String source, String expectedError) {
     JavaFileObject file = JavaFileObjects.forSourceString(className, source);
     Compilation compilation =
