@@ -41,10 +41,11 @@ class RecordMapperTest {
     assertThatThrownBy(() -> mappedSet.add(new Target(3L, "THIRD")))
         .isInstanceOf(UnsupportedOperationException.class);
 
-    assertThat(mapper.mapOptional(null)).isEmpty();
     assertThat(mapper.mapOptional(Optional.empty())).isEmpty();
     assertThat(mapper.mapOptional(Optional.of(new Source(7L, "hi"))))
         .contains(new Target(7L, "HI"));
+    assertThatThrownBy(() -> invokeMapOptionalNull(mapper))
+        .isInstanceOf(NullPointerException.class);
 
     RecordMapper<Source, String> chained = mapper.andThen(Target::label);
     assertThat(chained.map(new Source(9L, "hello"))).isEqualTo("HELLO");
@@ -52,5 +53,10 @@ class RecordMapperTest {
     RecordMapper<Source, Source> idMapper = RecordMapper.identity();
     Source src = new Source(5L, "same");
     assertThat(idMapper.map(src)).isSameAs(src);
+  }
+
+  @org.jspecify.annotations.NullUnmarked
+  private static Optional<Target> invokeMapOptionalNull(RecordMapper<Source, Target> mapper) {
+    return mapper.mapOptional(null);
   }
 }

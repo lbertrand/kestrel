@@ -321,7 +321,7 @@ public interface Config {
     if (raw.isBlank()) {
       return List.of();
     }
-    String[] parts = raw.split(",");
+    String[] parts = raw.split(",", -1);
     List<String> items = new ArrayList<>(parts.length);
     for (String part : parts) {
       String trimmed = part.trim();

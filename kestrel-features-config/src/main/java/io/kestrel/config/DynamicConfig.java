@@ -160,8 +160,9 @@ public final class DynamicConfig implements Config, AutoCloseable {
     SnapshotConfig snapshot = new SnapshotConfig(updated, systemPropertyLookup, envLookup);
     SnapshotState nextState = new SnapshotState(updated, snapshot);
     SnapshotState previous =
-        current.getAndUpdate(existing -> existing.helidon() == updated ? existing : nextState);
-    if (previous.helidon() == updated) {
+        current.getAndUpdate(
+            existing -> Objects.equals(existing.helidon(), updated) ? existing : nextState);
+    if (Objects.equals(previous.helidon(), updated)) {
       return;
     }
     for (Consumer<Config> listener : listeners) {
@@ -214,7 +215,7 @@ public final class DynamicConfig implements Config, AutoCloseable {
     if (rawLocation == null || rawLocation.isBlank()) {
       return;
     }
-    for (String entry : rawLocation.split(",")) {
+    for (String entry : rawLocation.split(",", -1)) {
       String trimmed = entry.trim();
       if (!trimmed.isEmpty()) {
         Path path = Path.of(trimmed);
@@ -233,7 +234,10 @@ public final class DynamicConfig implements Config, AutoCloseable {
       return;
     }
     List<String> profiles =
-        Arrays.stream(rawProfiles.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        Arrays.stream(rawProfiles.split(",", -1))
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .toList();
     // Iterate in reverse so later comma-separated profiles take higher precedence
     for (int i = profiles.size() - 1; i >= 0; i--) {
       addClasspathBundle(builder, "application-" + profiles.get(i));

@@ -122,8 +122,9 @@ public final class HttpClientRequest {
     HttpResponse<byte[]> raw = executeRaw();
     byte[] bytes = raw.body();
     String text = bytes.length == 0 ? "" : new String(bytes, StandardCharsets.UTF_8);
-    ProblemDetail problem = parseProblemIfPresent(raw, bytes);
-    return new HttpClientResponse<>(raw.statusCode(), raw.headers().map(), text, problem);
+    Optional<ProblemDetail> problem = parseProblemIfPresent(raw, bytes);
+    return new HttpClientResponse<>(
+        raw.statusCode(), raw.headers().map(), text, problem.orElse(null));
   }
 
   /** Executes the request and deserializes 2xx bodies using {@code reader}. */
@@ -131,12 +132,13 @@ public final class HttpClientRequest {
     Objects.requireNonNull(reader, "reader must not be null");
     HttpResponse<byte[]> raw = executeRaw();
     byte[] bytes = raw.body();
-    ProblemDetail problem = parseProblemIfPresent(raw, bytes);
+    Optional<ProblemDetail> problem = parseProblemIfPresent(raw, bytes);
     T decoded = null;
     if (is2xx(raw.statusCode()) && bytes.length > 0) {
       decoded = reader.read(new ByteArrayInputStream(bytes));
     }
-    return new HttpClientResponse<>(raw.statusCode(), raw.headers().map(), decoded, problem);
+    return new HttpClientResponse<>(
+        raw.statusCode(), raw.headers().map(), decoded, problem.orElse(null));
   }
 
   /** Executes the request, throwing {@link HttpClientException} on non-2xx responses. */
@@ -268,19 +270,19 @@ public final class HttpClientRequest {
     return target.startsWith("/") ? base + target : base + "/" + target;
   }
 
-  private static @Nullable ProblemDetail parseProblemIfPresent(
+  private static Optional<ProblemDetail> parseProblemIfPresent(
       HttpResponse<byte[]> raw, byte[] bytes) {
     if (is2xx(raw.statusCode()) || bytes.length == 0) {
-      return null;
+      return Optional.empty();
     }
     Optional<String> ct = raw.headers().firstValue(HttpHeaderNames.CONTENT_TYPE);
     if (ct.isEmpty() || !ct.get().contains(MimeTypes.APPLICATION_PROBLEM_JSON)) {
-      return null;
+      return Optional.empty();
     }
     try {
-      return ProblemDetail.codec().read(new ByteArrayInputStream(bytes));
+      return Optional.of(ProblemDetail.codec().read(new ByteArrayInputStream(bytes)));
     } catch (RuntimeException ignored) {
-      return null;
+      return Optional.empty();
     }
   }
 

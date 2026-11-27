@@ -123,6 +123,91 @@ class AppHygieneAotExtensionTest {
         .noneMatch(msg -> msg.contains("must be final"));
   }
 
+  @Test
+  void rejectsOptionalFieldsNullableOptionalAndMutableDtosWhileAllowingConfigPrefix() {
+    Compilation optionalFieldComp =
+        compile(
+            "com.example.OptionalFieldService",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Singleton;
+            import java.util.Optional;
+            @Singleton
+            public class OptionalFieldService {
+              private final Optional<String> maybeName = Optional.empty();
+            }
+            """);
+    assertThat(optionalFieldComp).failed();
+    assertThat(optionalFieldComp).hadErrorContaining("Avoid Optional field 'maybeName'");
+
+    Compilation nullableOptionalComp =
+        compile(
+            "com.example.NullableOptionalController",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.*;
+            import java.util.Optional;
+            import org.jspecify.annotations.Nullable;
+            @Path("/opt")
+            public class NullableOptionalController {
+              @Get
+              public @Nullable Optional<String> getItem(
+                  @QueryParam("q") @Nullable Optional<String> q) {
+                return q;
+              }
+            }
+            """);
+    assertThat(nullableOptionalComp).failed();
+    assertThat(nullableOptionalComp).hadErrorContaining("Avoid @Nullable Optional");
+
+    String jsonAnn = "package io.kestrel.json; public @interface Json {}";
+    Compilation badDtoComp =
+        Compiler.javac()
+            .withProcessors(new KestrelAotProcessor())
+            .compile(
+                JavaFileObjects.forSourceString("io.kestrel.json.Json", jsonAnn),
+                JavaFileObjects.forSourceString(
+                    "com.example.BadDto",
+                    """
+                    package com.example;
+                    import io.kestrel.json.Json;
+                    import java.util.ArrayList;
+                    import java.util.Optional;
+                    @Json
+                    public record BadDto(ArrayList<String> items, Optional<String> note) {}
+                    """));
+    assertThat(badDtoComp).failed();
+    assertThat(badDtoComp).hadErrorContaining("java.util.ArrayList");
+    assertThat(badDtoComp).hadErrorContaining("Avoid Optional field 'note'");
+
+    Compilation validComp =
+        Compiler.javac()
+            .withProcessors(new KestrelAotProcessor())
+            .compile(
+                JavaFileObjects.forSourceString("io.kestrel.json.Json", jsonAnn),
+                JavaFileObjects.forSourceString(
+                    "com.example.GoodDto",
+                    """
+                    package com.example;
+                    import io.kestrel.json.Json;
+                    import java.time.Instant;
+                    import java.util.List;
+                    import org.jspecify.annotations.Nullable;
+                    @Json
+                    public record GoodDto(List<String> tags, Instant at, @Nullable String note) {}
+                    """),
+                JavaFileObjects.forSourceString(
+                    "com.example.GoodConfig",
+                    """
+                    package com.example;
+                    import io.kestrel.aot.annotations.ConfigPrefix;
+                    import java.util.Optional;
+                    @ConfigPrefix("app")
+                    public record GoodConfig(Optional<String> region) {}
+                    """));
+    assertThat(validComp).succeeded();
+  }
+
   private static Compilation compile(String fqcn, String source) {
     return Compiler.javac()
         .withProcessors(new KestrelAotProcessor())

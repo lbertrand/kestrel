@@ -164,7 +164,7 @@ public class KestrelAotProcessor extends AbstractProcessor {
       CoreAotExtension coreExtension, BeanWiringContext wiring) {
     List<CodeBlock> contributions = new ArrayList<>();
     for (KestrelAotExtension ext : extensions) {
-      if (ext != coreExtension) {
+      if (!java.util.Objects.equals(ext, coreExtension)) {
         contributions.addAll(ext.contributeToApplication("builder", wiring));
       }
     }

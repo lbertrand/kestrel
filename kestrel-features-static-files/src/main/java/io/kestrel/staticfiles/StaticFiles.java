@@ -2,6 +2,7 @@ package io.kestrel.staticfiles;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import io.kestrel.helidon.HelidonServerFeature;
 
@@ -11,8 +12,20 @@ import io.helidon.webserver.staticcontent.StaticContentFeature;
 /** Provides static file serving capabilities for Kestrel applications. */
 public record StaticFiles(List<StaticMapping> mappings) implements HelidonServerFeature {
 
+  /** Validates and defensively copies the static mappings list. */
+  public StaticFiles {
+    mappings = List.copyOf(Objects.requireNonNull(mappings, "mappings must not be null"));
+  }
+
   /** Represents a mapping between a classpath location and a web context. */
-  public record StaticMapping(String location, String context) {}
+  public record StaticMapping(String location, String context) {
+
+    /** Validates non-null location and context. */
+    public StaticMapping {
+      Objects.requireNonNull(location, "location must not be null");
+      Objects.requireNonNull(context, "context must not be null");
+    }
+  }
 
   /**
    * Creates a feature that serves static files from a classpath directory.

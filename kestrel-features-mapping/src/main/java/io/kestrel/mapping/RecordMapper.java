@@ -55,10 +55,11 @@ public interface RecordMapper<S, T> {
 
   /**
    * Maps an {@link Optional} source value, returning {@link Optional#empty()} when {@code source}
-   * is {@code null} or empty.
+   * is empty.
    */
-  default Optional<T> mapOptional(@Nullable Optional<S> source) {
-    if (source == null || source.isEmpty()) {
+  default Optional<T> mapOptional(Optional<S> source) {
+    Objects.requireNonNull(source, "source must not be null");
+    if (source.isEmpty()) {
       return Optional.empty();
     }
     return Optional.ofNullable(map(source.get()));

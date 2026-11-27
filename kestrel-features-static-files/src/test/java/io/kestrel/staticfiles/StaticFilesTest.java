@@ -1,11 +1,14 @@
 package io.kestrel.staticfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+@org.jspecify.annotations.NullUnmarked
 class StaticFilesTest {
 
   @Test
@@ -37,5 +40,20 @@ class StaticFilesTest {
     var staticFiles = StaticFiles.fromClasspath("/static").and("/extra").at("/ui");
     var feature = staticFiles.helidonFeature();
     assertThat(feature).isNotNull();
+  }
+
+  @Test
+  void defensivelyCopiesMappingsAndRejectsNulls() {
+    var mutable = new ArrayList<>(List.of(new StaticFiles.StaticMapping("/static", "/")));
+    var staticFiles = new StaticFiles(mutable);
+    mutable.add(new StaticFiles.StaticMapping("/other", "/other"));
+    assertThat(staticFiles.mappings()).hasSize(1);
+    assertThatThrownBy(() -> staticFiles.mappings().clear())
+        .isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> new StaticFiles(null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new StaticFiles.StaticMapping(null, "/"))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new StaticFiles.StaticMapping("/static", null))
+        .isInstanceOf(NullPointerException.class);
   }
 }

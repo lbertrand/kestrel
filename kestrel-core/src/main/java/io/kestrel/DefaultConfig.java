@@ -68,7 +68,7 @@ public class DefaultConfig implements Config {
     if (rawProfiles == null || rawProfiles.isBlank()) {
       return;
     }
-    for (String entry : rawProfiles.split(",")) {
+    for (String entry : rawProfiles.split(",", -1)) {
       String profile = entry.trim();
       if (!profile.isEmpty()) {
         loadPropertiesFile(classLoader, "application-" + profile + ".properties", loaded);

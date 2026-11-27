@@ -105,7 +105,7 @@ dependencies {
 }
 ```
 
-Kestrel's AOT processor also enforces virtual-thread and immutability guardrails on user beans (`@Path`, `@Singleton`, `@Filter`, `@Factory`, `@Kestrel`) at compile time (no `synchronized` methods, `final` fields, no `ThreadLocal` or legacy mutable collection fields); configure via `-Akestrel.guardrails=strict|warn|off` (default `strict`).
+Kestrel's AOT processor also enforces virtual-thread, null-safety, and immutability guardrails on user beans (`@Path`, `@Singleton`, `@Filter`, `@Factory`, `@Kestrel`) and DTOs (`@Json`, `@RowMapped`, `@Table`, `@ConfigPrefix`) at compile time (no `synchronized` methods, `final` fields on shared beans / `static` DTO fields, no `ThreadLocal` or legacy mutable collection fields, no `Optional` fields on beans or `@Json` DTOs, and no `@Nullable Optional`); configure via `-Akestrel.guardrails=strict|warn|off` (default `strict`).
 
 ## Building from Source
 

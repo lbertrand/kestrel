@@ -2,6 +2,7 @@ package io.kestrel.helidon;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelBuilder;
@@ -15,15 +16,15 @@ public class HelidonKestrelBuilder extends KestrelBuilder {
   @Override
   public Kestrel build() {
     return new HelidonKestrel(
-        this.port,
-        this.host,
-        this.shutdownTimeout,
+        Optional.ofNullable(this.port),
+        Optional.ofNullable(this.host),
+        Optional.ofNullable(this.shutdownTimeout),
         List.copyOf(this.routeProviders),
         List.copyOf(this.filters),
         List.copyOf(this.components),
         List.copyOf(this.serverFeatures),
         List.copyOf(this.exceptionMappers),
         new LinkedHashMap<>(this.exceptionHandlers),
-        this.config);
+        Optional.ofNullable(this.config));
   }
 }

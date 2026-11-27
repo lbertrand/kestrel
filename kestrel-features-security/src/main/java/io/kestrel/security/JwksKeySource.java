@@ -63,16 +63,16 @@ final class JwksKeySource implements AutoCloseable {
     CachedKeys current = cache.get();
     Instant now = clock.instant();
     if (!current.isExpired(now)) {
-      PublicKey match = findKey(current.keys(), kid);
-      if (match != null) {
-        return Optional.of(match);
+      Optional<PublicKey> match = findKey(current.keys(), kid);
+      if (match.isPresent()) {
+        return match;
       }
       if (!current.canRefreshUnknownKid(now, refreshCooldown)) {
         return Optional.empty();
       }
     }
     CachedKeys refreshed = refreshKeys(now);
-    return Optional.ofNullable(findKey(refreshed.keys(), kid));
+    return findKey(refreshed.keys(), kid);
   }
 
   private CachedKeys refreshKeys(Instant now) {
@@ -96,14 +96,14 @@ final class JwksKeySource implements AutoCloseable {
     }
   }
 
-  private static @Nullable PublicKey findKey(Map<String, PublicKey> keys, @Nullable String kid) {
+  private static Optional<PublicKey> findKey(Map<String, PublicKey> keys, @Nullable String kid) {
     if (keys.isEmpty()) {
-      return null;
+      return Optional.empty();
     }
     if (kid != null && !kid.isBlank()) {
-      return keys.get(kid);
+      return Optional.ofNullable(keys.get(kid));
     }
-    return keys.size() == 1 ? keys.values().iterator().next() : null;
+    return keys.size() == 1 ? Optional.of(keys.values().iterator().next()) : Optional.empty();
   }
 
   @SuppressWarnings("unchecked")
@@ -119,50 +119,51 @@ final class JwksKeySource implements AutoCloseable {
         continue;
       }
       Map<String, @Nullable Object> jwk = (Map<String, @Nullable Object>) rawMap;
-      PublicKey key = toPublicKey(jwk);
-      if (key != null) {
+      Optional<PublicKey> key = toPublicKey(jwk);
+      if (key.isPresent()) {
         String kid =
             jwk.get("kid") instanceof String s && !s.isBlank() ? s : "key-" + fallbackIndex;
-        result.put(kid, key);
+        result.put(kid, key.get());
         fallbackIndex++;
       }
     }
     return Map.copyOf(result);
   }
 
-  private static @Nullable PublicKey toPublicKey(Map<String, @Nullable Object> jwk) {
+  private static Optional<PublicKey> toPublicKey(Map<String, @Nullable Object> jwk) {
     if (!(jwk.get("kty") instanceof String kty)) {
-      return null;
+      return Optional.empty();
     }
     try {
       return switch (kty) {
         case "RSA" -> buildRsaKey(jwk);
         case "EC" -> buildEcKey(jwk);
         case "OKP" -> buildOkpKey(jwk);
-        default -> null;
+        default -> Optional.empty();
       };
     } catch (GeneralSecurityException | IllegalArgumentException e) {
-      return null;
+      return Optional.empty();
     }
   }
 
-  private static @Nullable PublicKey buildRsaKey(Map<String, @Nullable Object> jwk)
+  private static Optional<PublicKey> buildRsaKey(Map<String, @Nullable Object> jwk)
       throws GeneralSecurityException {
     if (!(jwk.get("n") instanceof String modulusEncoded)
         || !(jwk.get("e") instanceof String exponentEncoded)) {
-      return null;
+      return Optional.empty();
     }
     BigInteger modulus = new BigInteger(1, URL_DECODER.decode(modulusEncoded));
     BigInteger exponent = new BigInteger(1, URL_DECODER.decode(exponentEncoded));
-    return KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent));
+    return Optional.of(
+        KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent)));
   }
 
-  private static @Nullable PublicKey buildEcKey(Map<String, @Nullable Object> jwk)
+  private static Optional<PublicKey> buildEcKey(Map<String, @Nullable Object> jwk)
       throws GeneralSecurityException {
     if (!"P-256".equals(jwk.get("crv"))
         || !(jwk.get("x") instanceof String coordX)
         || !(jwk.get("y") instanceof String coordY)) {
-      return null;
+      return Optional.empty();
     }
     AlgorithmParameters params = AlgorithmParameters.getInstance("EC");
     params.init(new ECGenParameterSpec("secp256r1"));
@@ -171,17 +172,18 @@ final class JwksKeySource implements AutoCloseable {
         new ECPoint(
             new BigInteger(1, URL_DECODER.decode(coordX)),
             new BigInteger(1, URL_DECODER.decode(coordY)));
-    return KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(point, spec));
+    return Optional.of(
+        KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(point, spec)));
   }
 
-  private static @Nullable PublicKey buildOkpKey(Map<String, @Nullable Object> jwk)
+  private static Optional<PublicKey> buildOkpKey(Map<String, @Nullable Object> jwk)
       throws GeneralSecurityException {
     if (!"Ed25519".equals(jwk.get("crv")) || !(jwk.get("x") instanceof String coordX)) {
-      return null;
+      return Optional.empty();
     }
     byte[] raw = URL_DECODER.decode(coordX);
     if (raw.length == 0) {
-      return null;
+      return Optional.empty();
     }
     boolean oddBit = (raw[raw.length - 1] & 0x80) != 0;
     byte[] reversed = new byte[raw.length];
@@ -190,8 +192,9 @@ final class JwksKeySource implements AutoCloseable {
     }
     reversed[0] &= 0x7F;
     EdECPoint point = new EdECPoint(oddBit, new BigInteger(1, reversed));
-    return KeyFactory.getInstance("Ed25519")
-        .generatePublic(new EdECPublicKeySpec(NamedParameterSpec.ED25519, point));
+    return Optional.of(
+        KeyFactory.getInstance("Ed25519")
+            .generatePublic(new EdECPublicKeySpec(NamedParameterSpec.ED25519, point)));
   }
 
   @Override

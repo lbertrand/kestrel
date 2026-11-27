@@ -35,6 +35,14 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
 
   static final String GUARDRAILS_OPTION = "kestrel.guardrails";
 
+  private static final String OPTIONAL_TYPE = "java.util.Optional";
+  private static final String JSON_ANN = "io.kestrel.json.Json";
+  private static final String ROW_MAPPED_ANN = "io.kestrel.aot.jdbc.RowMapped";
+  private static final String TABLE_ANN = "io.kestrel.aot.jdbc.Table";
+  private static final String CONFIG_PREFIX_ANN = "io.kestrel.aot.annotations.ConfigPrefix";
+  private static final Set<String> DTO_ANNOTATIONS =
+      Set.of(JSON_ANN, ROW_MAPPED_ANN, TABLE_ANN, CONFIG_PREFIX_ANN);
+
   private static final Set<String> FORBIDDEN_FIELD_TYPES =
       Set.of(
           "java.lang.ThreadLocal",
@@ -82,7 +90,11 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
         Singleton.class.getName(),
         Filter.class.getName(),
         Factory.class.getName(),
-        Kestrel.class.getName());
+        Kestrel.class.getName(),
+        JSON_ANN,
+        ROW_MAPPED_ANN,
+        TABLE_ANN,
+        CONFIG_PREFIX_ANN);
   }
 
   @Override
@@ -90,17 +102,42 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
     if (!enabled) {
       return;
     }
-    Set<TypeElement> candidates = new HashSet<>();
-    collectCandidates(roundEnv, Path.class, candidates);
-    collectCandidates(roundEnv, Singleton.class, candidates);
-    collectCandidates(roundEnv, Filter.class, candidates);
-    collectCandidates(roundEnv, Factory.class, candidates);
-    collectCandidates(roundEnv, Kestrel.class, candidates);
+    Set<TypeElement> beanCandidates = new HashSet<>();
+    collectCandidates(roundEnv, Path.class, beanCandidates);
+    collectCandidates(roundEnv, Singleton.class, beanCandidates);
+    collectCandidates(roundEnv, Filter.class, beanCandidates);
+    collectCandidates(roundEnv, Factory.class, beanCandidates);
+    collectCandidates(roundEnv, Kestrel.class, beanCandidates);
 
-    for (TypeElement type : candidates) {
+    for (TypeElement type : beanCandidates) {
       String fqcn = type.getQualifiedName().toString();
       if (checkedTypes.add(fqcn) && !isGeneratedType(fqcn)) {
         inspectType(type);
+      }
+    }
+
+    inspectDtoCandidates(roundEnv);
+  }
+
+  private void inspectDtoCandidates(RoundEnvironment roundEnv) {
+    Set<TypeElement> dtoCandidates = new HashSet<>();
+    for (String annName : DTO_ANNOTATIONS) {
+      TypeElement annType = env.getElementUtils().getTypeElement(annName);
+      if (annType == null) {
+        continue;
+      }
+      for (Element el : roundEnv.getElementsAnnotatedWith(annType)) {
+        if (el instanceof TypeElement te
+            && (te.getKind() == ElementKind.CLASS || te.getKind() == ElementKind.RECORD)) {
+          dtoCandidates.add(te);
+        }
+      }
+    }
+    for (TypeElement dto : dtoCandidates) {
+      String fqcn = dto.getQualifiedName().toString();
+      if (checkedTypes.add("dto:" + fqcn) && !isGeneratedType(fqcn)) {
+        boolean allowOptionalFields = !hasAnnotation(dto, JSON_ANN);
+        inspectDto(dto, allowOptionalFields);
       }
     }
   }
@@ -147,6 +184,62 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
               + exec.getSimpleName()
               + "); use ReentrantLock or atomic types to prevent carrier-thread pinning");
     }
+    if (OPTIONAL_TYPE.equals(types.erasure(exec.getReturnType()).toString())
+        && hasNullableAnnotation(exec, exec.getReturnType())) {
+      report(
+          exec,
+          "Avoid @Nullable Optional on '"
+              + exec.getSimpleName()
+              + "'; return or pass Optional.empty() instead of null");
+    }
+    for (VariableElement param : exec.getParameters()) {
+      if (OPTIONAL_TYPE.equals(types.erasure(param.asType()).toString())
+          && hasNullableAnnotation(param, param.asType())) {
+        report(
+            param,
+            "Avoid @Nullable Optional on '"
+                + param.getSimpleName()
+                + "'; return or pass Optional.empty() instead of null");
+      }
+    }
+  }
+
+  private void inspectDto(TypeElement dto, boolean allowOptionalFields) {
+    for (Element enclosed : dto.getEnclosedElements()) {
+      if (!(enclosed instanceof VariableElement field) || enclosed.getKind() != ElementKind.FIELD) {
+        continue;
+      }
+      if (field.getModifiers().contains(Modifier.STATIC)
+          && !field.getModifiers().contains(Modifier.FINAL)) {
+        report(
+            field,
+            "Static DTO field '"
+                + field.getSimpleName()
+                + "' on '"
+                + dto.getSimpleName()
+                + "' must be final");
+      }
+      String fieldType = types.erasure(field.asType()).toString();
+      if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
+        report(
+            field,
+            "Avoid mutable/legacy type '"
+                + fieldType
+                + "' on DTO '"
+                + dto.getSimpleName()
+                + "."
+                + field.getSimpleName()
+                + "'; prefer List, Set, Map, or java.time types");
+      } else if (!allowOptionalFields && OPTIONAL_TYPE.equals(fieldType)) {
+        report(
+            field,
+            "Avoid Optional field '"
+                + field.getSimpleName()
+                + "' on DTO '"
+                + dto.getSimpleName()
+                + "'; use @Nullable instead and reserve Optional for return types");
+      }
+    }
   }
 
   private void checkField(VariableElement field, boolean requireFinalInstanceFields) {
@@ -170,7 +263,14 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
 
     TypeMirror erased = types.erasure(field.asType());
     String fieldType = erased.toString();
-    if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
+    if (OPTIONAL_TYPE.equals(fieldType)) {
+      report(
+          field,
+          "Avoid Optional field '"
+              + field.getSimpleName()
+              + "' on Kestrel bean; use @Nullable or a concrete dependency and reserve Optional"
+              + " for return types");
+    } else if (FORBIDDEN_FIELD_TYPES.contains(fieldType)) {
       report(
           field,
           "Avoid mutable/legacy field type '"
@@ -179,6 +279,29 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
               + field.getSimpleName()
               + "); prefer ConcurrentHashMap, List.copyOf, Instant/LocalDate, or ScopedValue");
     }
+  }
+
+  private static boolean hasAnnotation(Element element, String fqcn) {
+    return element.getAnnotationMirrors().stream()
+        .anyMatch(
+            mirror ->
+                mirror.getAnnotationType().asElement() instanceof TypeElement te
+                    && te.getQualifiedName().contentEquals(fqcn));
+  }
+
+  private static boolean hasNullableAnnotation(Element element, TypeMirror type) {
+    return hasNullableMirror(element.getAnnotationMirrors())
+        || hasNullableMirror(type.getAnnotationMirrors());
+  }
+
+  private static boolean hasNullableMirror(
+      java.util.List<? extends javax.lang.model.element.AnnotationMirror> mirrors) {
+    for (var mirror : mirrors) {
+      if (mirror.getAnnotationType().asElement().getSimpleName().contentEquals("Nullable")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean isGeneratedType(String fqcn) {

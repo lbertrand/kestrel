@@ -58,7 +58,7 @@ public class RouterTree {
    * @param handler The handler for the route.
    */
   public void addRoute(HttpMethod httpMethod, String path, RouteHandler handler) {
-    String[] segments = path.split("/");
+    String[] segments = path.split("/", -1);
     RouterNode currentNode = root;
 
     for (String segment : segments) {
@@ -168,7 +168,7 @@ public class RouterTree {
    * @param otherTree The other router tree to merge.
    */
   public void merge(String prefix, RouterTree otherTree) {
-    String[] segments = prefix.split("/");
+    String[] segments = prefix.split("/", -1);
     RouterNode mergeNode = root;
 
     for (String segment : segments) {

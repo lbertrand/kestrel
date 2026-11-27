@@ -6,7 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Abstract builder for creating a Kestrel server instance. Implementations of this builder will
@@ -14,10 +15,10 @@ import java.util.Optional;
  */
 public abstract class KestrelBuilder {
 
-  protected Optional<Integer> port = Optional.empty();
-  protected Optional<String> host = Optional.empty();
-  protected Optional<Duration> shutdownTimeout = Optional.empty();
-  protected Optional<Config> config = Optional.empty();
+  protected @Nullable Integer port;
+  protected @Nullable String host;
+  protected @Nullable Duration shutdownTimeout;
+  protected @Nullable Config config;
   protected final List<RouteProvider> routeProviders = new ArrayList<>();
   protected final List<KestrelFilter> filters = new ArrayList<>();
   protected final List<LifecycleComponent> components = new ArrayList<>();
@@ -57,7 +58,7 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder port(int port) {
-    this.port = Optional.of(port);
+    this.port = port;
     return this;
   }
 
@@ -70,7 +71,7 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder host(String host) {
-    this.host = Optional.of(host);
+    this.host = Objects.requireNonNull(host, "host must not be null");
     return this;
   }
 
@@ -83,7 +84,7 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder shutdownTimeout(Duration duration) {
-    this.shutdownTimeout = Optional.of(duration);
+    this.shutdownTimeout = Objects.requireNonNull(duration, "duration must not be null");
     return this;
   }
 
@@ -94,7 +95,7 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder config(Config config) {
-    this.config = Optional.of(Objects.requireNonNull(config, "config must not be null"));
+    this.config = Objects.requireNonNull(config, "config must not be null");
     return this;
   }
 

@@ -148,7 +148,10 @@ public class KestrelClientRequest {
 
       var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
       return new KestrelClientResponse(response);
-    } catch (IOException | InterruptedException e) {
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new KestrelClientConnectionException("HTTP request interrupted: " + e.getMessage(), e);
+    } catch (IOException e) {
       throw new KestrelClientConnectionException(
           "Error sending HTTP request: " + e.getMessage(), e);
     }

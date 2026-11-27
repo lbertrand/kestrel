@@ -107,10 +107,13 @@ public class MapperAotExtensionTest {
     @Mapping(target = "fallbackText", source = "tag", defaultExpression = "\"default-tag\"")
     TargetNote map(SourceNote source);
 
+    @Override
     List<TargetNote> mapList(List<SourceNote> sources);
 
+    @Override
     Set<TargetNote> mapSet(Set<SourceNote> sources);
 
+    @Override
     Optional<TargetNote> mapOptional(Optional<SourceNote> source);
 
     InlineOuterTgt mapInline(InlineOuterSrc src);

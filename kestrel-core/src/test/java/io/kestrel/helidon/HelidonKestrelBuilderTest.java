@@ -58,9 +58,9 @@ class HelidonKestrelBuilderTest {
         int expectedProviders,
         int expectedComponents,
         int expectedFeatures) {
-      assertThat(port).contains(expectedPort);
-      assertThat(host).contains(expectedHost);
-      assertThat(shutdownTimeout).contains(expectedTimeout);
+      assertThat(port).isEqualTo(expectedPort);
+      assertThat(host).isEqualTo(expectedHost);
+      assertThat(shutdownTimeout).isEqualTo(expectedTimeout);
       assertThat(filters).hasSize(expectedFilters);
       assertThat(routeProviders).hasSize(expectedProviders);
       assertThat(components).hasSize(expectedComponents);

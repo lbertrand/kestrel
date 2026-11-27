@@ -164,7 +164,7 @@ final class RepositorySpecAnalyzer {
     VariableElement txParam = findTransactionParam(method);
     List<VariableElement> bindParams =
         method.getParameters().stream()
-            .filter(p -> p != txParam)
+            .filter(p -> !java.util.Objects.equals(p, txParam))
             .<VariableElement>map(p -> p)
             .toList();
 
