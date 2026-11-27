@@ -561,6 +561,24 @@ class ExampleAotAppTest {
     client.get("/secure/owners/alice").bearerToken(adminToken).exchange().expectStatus(200);
   }
 
+  @Test
+  void openApiSpecAndScalarUiAreServedEndToEnd(KestrelClient client) {
+    String json = client.get("/openapi.json").exchange().expectStatus(200).expectBody().get();
+    assertThat(json)
+        .contains("\"openapi\": \"3.1.0\"")
+        .contains("\"title\": \"Kestrel AOT Example API\"")
+        .contains("\"/secure/me\"")
+        .contains("\"/notes\"");
+    String yaml = client.get("/openapi.yaml").exchange().expectStatus(200).expectBody().get();
+    assertThat(yaml).contains("openapi: \"3.1.0\"").contains("title: Kestrel AOT Example API");
+    client
+        .get("/openapi")
+        .exchange()
+        .expectStatus(200)
+        .expectBody()
+        .contains("@scalar/api-reference");
+  }
+
   private static String mintJwt(String subject, String role) throws Exception {
     var enc = java.util.Base64.getUrlEncoder().withoutPadding();
     String header =

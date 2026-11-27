@@ -140,4 +140,28 @@ class JsonMediaGeneratorExtraTest {
         .contentsAsUtf8String()
         .contains("JsonTypes.setOf(String.class)");
   }
+
+  @Test
+  void shouldNotClaimTextAnnotatedStringRoutes() {
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.TextController",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class TextController {",
+            "  @Post(\"/plain\") @Text public String plain(@Body @Text String input) { return input; }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(controller);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.TextController_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("MimeTypes.TEXT_PLAIN");
+  }
 }

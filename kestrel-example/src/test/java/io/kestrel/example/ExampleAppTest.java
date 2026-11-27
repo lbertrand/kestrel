@@ -611,6 +611,17 @@ class ExampleAppTest {
     io.kestrel.testing.KestrelGuardrails.check("io.kestrel.example");
   }
 
+  @Test
+  void openApiEndpointsAndSwaggerUiWork(KestrelClient client) {
+    String json = client.get("/openapi.json").exchange().expectStatus(200).expectBody().get();
+    assertThat(json)
+        .contains("\"openapi\": \"3.1.0\"")
+        .contains("\"title\": \"Kestrel Example API\"");
+    String yaml = client.get("/openapi.yaml").exchange().expectStatus(200).expectBody().get();
+    assertThat(yaml).contains("openapi: \"3.1.0\"").contains("title: Kestrel Example API");
+    client.get("/openapi").exchange().expectStatus(200).expectBody().contains("SwaggerUIBundle");
+  }
+
   private static String mintJwt(String subject, String role) throws Exception {
     var enc = java.util.Base64.getUrlEncoder().withoutPadding();
     String header =

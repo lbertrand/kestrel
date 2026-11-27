@@ -20,6 +20,7 @@
         <module>kestrel-features-jdbc</module>
         <module>kestrel-features-mapping</module>
         <module>kestrel-features-observability</module>
+        <module>kestrel-features-openapi</module>
         <module>kestrel-features-security</module>
         <module>kestrel-features-static-files</module>
         <module>kestrel-features-validation</module>
@@ -42,6 +43,8 @@
         <module>kestrel-aot-features-mapping</module>
         <module>kestrel-aot-features-observability-api</module>
         <module>kestrel-aot-features-observability</module>
+        <module>kestrel-aot-features-openapi-api</module>
+        <module>kestrel-aot-features-openapi</module>
         <module>kestrel-aot-features-security-api</module>
         <module>kestrel-aot-features-security</module>
         <module>kestrel-aot-features-static-files-api</module>
@@ -295,6 +298,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-openapi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-openapi-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-security</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -387,6 +400,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-observability</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-openapi</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -575,7 +593,7 @@
                         <arg>--should-stop=ifError=FLOW</arg>
                         <arg>-Xlint:unchecked,rawtypes,fallthrough,try,overrides</arg>
                         <arg>-Werror</arg>
-                        <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -XepExcludedPaths:.*/target/generated-sources/.* -Xep:NullAway:ERROR -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:TreatGeneratedAsUnannotated=true -XepOpt:NullAway:HandleTestAssertionLibraries=true -XepOpt:NullAway:ExcludedFieldAnnotations=org.mockito.Mock,org.mockito.Captor,org.mockito.Spy,org.mockito.InjectMocks,io.kestrel.aot.testing.MockBean -Xep:DoubleCheckedLocking:ERROR -Xep:SynchronizeOnNonFinalField:ERROR -Xep:LockOnBoxedPrimitive:ERROR -Xep:StaticGuardedByInstance:ERROR -Xep:WaitNotInLoop:ERROR -Xep:NonAtomicVolatileUpdate:ERROR -Xep:LockNotBeforeTry:ERROR -Xep:FutureReturnValueIgnored:ERROR -Xep:ThreadPriorityCheck:ERROR -Xep:ThreadJoinLoop:ERROR -Xep:StringCaseLocaleUsage:ERROR -Xep:DefaultCharset:ERROR -Xep:MutablePublicArray:ERROR -Xep:ModifyCollectionInEnhancedForLoop:ERROR -Xep:MixedMutabilityReturnType:ERROR -Xep:JavaUtilDate:ERROR -Xep:StringSplitter:ERROR -Xep:ReferenceEquality:ERROR -Xep:BoxedPrimitiveEquality:ERROR -Xep:CollectionUndefinedEquality:ERROR -Xep:EqualsGetClass:ERROR -Xep:MissingOverride:ERROR -Xep:CatchAndPrintStackTrace:ERROR -Xep:ObjectToString:ERROR -Xep:TimeUnitConversionChecker:ERROR -Xep:StreamResourceLeak:ERROR -Xep:NullableOptional:ERROR -Xep:OptionalNotPresent:ERROR -Xep:StringConcatToTextBlock:OFF -Xep:CheckReturnValue:ERROR -XepOpt:CheckReturnValue:Packages=io.kestrel.cors,io.kestrel.staticfiles,io.kestrel.observability,io.kestrel.mapping</arg>
+                        <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -XepExcludedPaths:.*/target/generated-sources/.* -Xep:NullAway:ERROR -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:TreatGeneratedAsUnannotated=true -XepOpt:NullAway:HandleTestAssertionLibraries=true -XepOpt:NullAway:ExcludedFieldAnnotations=org.mockito.Mock,org.mockito.Captor,org.mockito.Spy,org.mockito.InjectMocks,io.kestrel.aot.testing.MockBean -Xep:DoubleCheckedLocking:ERROR -Xep:SynchronizeOnNonFinalField:ERROR -Xep:LockOnBoxedPrimitive:ERROR -Xep:StaticGuardedByInstance:ERROR -Xep:WaitNotInLoop:ERROR -Xep:NonAtomicVolatileUpdate:ERROR -Xep:LockNotBeforeTry:ERROR -Xep:FutureReturnValueIgnored:ERROR -Xep:ThreadPriorityCheck:ERROR -Xep:ThreadJoinLoop:ERROR -Xep:StringCaseLocaleUsage:ERROR -Xep:DefaultCharset:ERROR -Xep:MutablePublicArray:ERROR -Xep:ModifyCollectionInEnhancedForLoop:ERROR -Xep:MixedMutabilityReturnType:ERROR -Xep:JavaUtilDate:ERROR -Xep:StringSplitter:ERROR -Xep:ReferenceEquality:ERROR -Xep:BoxedPrimitiveEquality:ERROR -Xep:CollectionUndefinedEquality:ERROR -Xep:EqualsGetClass:ERROR -Xep:MissingOverride:ERROR -Xep:CatchAndPrintStackTrace:ERROR -Xep:ObjectToString:ERROR -Xep:TimeUnitConversionChecker:ERROR -Xep:StreamResourceLeak:ERROR -Xep:NullableOptional:ERROR -Xep:OptionalNotPresent:ERROR -Xep:StringConcatToTextBlock:OFF -Xep:CheckReturnValue:ERROR -XepOpt:CheckReturnValue:Packages=io.kestrel.cors,io.kestrel.staticfiles,io.kestrel.observability,io.kestrel.mapping,io.kestrel.openapi</arg>
                     </compilerArgs>
                     <annotationProcessorPaths>
                         <path>

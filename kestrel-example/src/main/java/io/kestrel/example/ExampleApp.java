@@ -31,6 +31,12 @@ import io.kestrel.media.json.JsonCodec;
 import io.kestrel.media.json.JsonTypes;
 import io.kestrel.observability.HealthResult;
 import io.kestrel.observability.Observability;
+import io.kestrel.openapi.OpenApi;
+import io.kestrel.openapi.OpenApiDocument;
+import io.kestrel.openapi.OpenApiOperation;
+import io.kestrel.openapi.OpenApiResponse;
+import io.kestrel.openapi.OpenApiSchema;
+import io.kestrel.openapi.OpenApiUi;
 import io.kestrel.security.JwtAuthenticator;
 import io.kestrel.security.Security;
 import io.kestrel.staticfiles.StaticFiles;
@@ -325,8 +331,37 @@ public class ExampleApp {
             (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
         .exceptionMapper(Security.exceptionMapper())
         .exceptionMapper(ProblemDetailMapper.defaults())
+        .routes(openApiRoutes())
         .routes((r, startupConfig) -> configureRoutes(r, startupConfig, notesDb, echoClient))
         .build();
+  }
+
+  private static OpenApi openApiRoutes() {
+    OpenApiDocument doc =
+        OpenApiDocument.builder("Kestrel Example API", "1.0.0")
+            .addOperation(
+                OpenApiOperation.builder(HttpMethod.GET, "/products")
+                    .summary("List all products")
+                    .addResponse(
+                        new OpenApiResponse(
+                            200,
+                            "Product list",
+                            "application/json",
+                            OpenApiSchema.array(OpenApiSchema.ref("Product"))))
+                    .build())
+            .addSchema(
+                "Product",
+                OpenApiSchema.object(
+                    Map.of(
+                        "id",
+                        OpenApiSchema.int64(),
+                        "name",
+                        OpenApiSchema.string(),
+                        "price",
+                        OpenApiSchema.number()),
+                    List.of("id", "name", "price")))
+            .build();
+    return OpenApi.of(doc).ui(OpenApiUi.SWAGGER_UI);
   }
 
   private static Cors corsFeature() {

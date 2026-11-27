@@ -34,6 +34,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-openapi-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-security-api</artifactId>
         </dependency>
         <dependency>
@@ -51,6 +55,10 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-mapping</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-openapi</artifactId>
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>

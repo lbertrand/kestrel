@@ -310,7 +310,7 @@ public class MyApp {
 
 ## Quality Gates, Observability & Project Leyden
 
-*   **Full 44-Module Verification** (Spotless, Checkstyle, Enforcer, strict `-Xlint`/`-Werror`, Error Prone + `CheckReturnValue` + 100% `@NullMarked` NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
+*   **Full 47-Module Verification** (Spotless, Checkstyle, Enforcer, strict `-Xlint`/`-Werror`, Error Prone + `CheckReturnValue` + 100% `@NullMarked` NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
     ```shell
     ./scripts/verify-quality-gates.sh
     ```

@@ -111,6 +111,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.jdbc..",
             "io.kestrel.mapping..",
             "io.kestrel.observability..",
+            "io.kestrel.openapi..",
             "io.kestrel.security..",
             "io.kestrel.staticfiles..",
             "io.kestrel.validation..")
@@ -196,6 +197,10 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.httpclient.HttpClientConfig")
         .or()
         .haveFullyQualifiedName("io.kestrel.observability.Observability")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.openapi.OpenApi")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.openapi.OpenApiDocument")
         .or()
         .haveFullyQualifiedName("io.kestrel.staticfiles.StaticFiles")
         .should()

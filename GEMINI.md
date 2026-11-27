@@ -38,6 +38,7 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-features-static-files`: High-performance programmatic asset serving (`StaticFiles`).
     *   `kestrel-features-validation`: Zero-reflection programmatic request validation (`Validator<T>`, `Validation`, `ValidationContext`).
     *   `kestrel-features-observability`: Library-agnostic `Observability` feature (`HealthCheck`, `HealthResult`, `HealthStatus`, `HealthCheckType`, `NamedHealthCheck`) wrapping Helidon `ObserveFeature` (`/observe/health*`, `/observe/metrics`, tracing).
+    *   `kestrel-features-openapi`: Zero-reflection OpenAPI 3.1 immutable document model (`OpenApiDocument`, `OpenApiSchema`, `OpenApiOperation`), deterministic JSON/YAML renderers, and pre-rendered `OpenApi` `RouteProvider` (`/openapi.json`, `/openapi.yaml`, optional CDN `OpenApiUi`).
     *   `kestrel-features-config`: Library-agnostic dynamic configuration provider (`DynamicConfig` / `DynamicConfigBuilder`) backed internally by Helidon Config `4.5.7` + YAML with file watching, polling, and Kubernetes directory support.
     *   `kestrel-features-cors`: Immutable, library-agnostic programmatic CORS feature (`Cors`).
     *   `kestrel-features-http-client`: Virtual-thread-native, zero-reflection outbound HTTP client (`KestrelHttpClient`, `HttpClientConfig`, `HttpClientRequest`, `HttpClientResponse`, `HttpClientException`) with `MediaCodec<T>`, `TraceContext` propagation, and RFC 9457 `ProblemDetail` decoding.
@@ -56,6 +57,8 @@ This file serves as the source of truth for Gemini CLI sessions to maintain arch
     *   `kestrel-aot-features-mapping`: Compile-time `@Singleton` `<Interface>_Impl` record mapper generator (`MapperAotExtension`, `MapperSpecAnalyzer`, `MappingSourceResolver`, `MappingTypeAdapter`, `MappingConstantParser`, `MapperClassGenerator`) with zero cross-feature coupling.
     *   `kestrel-aot-features-observability-api`: `@Observe` and `@HealthCheck` metadata annotations (`io.kestrel.aot.observability`).
     *   `kestrel-aot-features-observability`: Compile-time `@Observe` / `@HealthCheck` validation and direct `Observability` feature wiring (`ObservabilityAotExtension`).
+    *   `kestrel-aot-features-openapi-api`: `@OpenApi`, `OpenApiUiMode`, `@Operation`, `@ApiResponse`/`@ApiResponses`, `@Tag`, and `@Schema` metadata annotations (`@io.kestrel.aot.openapi`).
+    *   `kestrel-aot-features-openapi`: Compile-time `META-INF/kestrel/openapi.{json,yaml}` generation (`OpenApiAotExtension`, `OpenApiRouteAnalyzer`, `OpenApiSchemaExtractor`) and direct `OpenApi.fromClasspath(...)` wiring.
     *   `kestrel-aot-features-security-api`: `@Authenticated`, `@RolesAllowed`, `@RequiresPermission`, `@Authorize`, and `Match` metadata annotations (`@io.kestrel.aot.security`).
     *   `kestrel-aot-features-security`: Compile-time route guard/policy/principal codegen (`SecurityRouteGuardGenerator`), target/duplicate-value validation, and `KestrelSecurityFilter` + `Security.exceptionMapper()` app wiring (`SecurityAotExtension`).
     *   `kestrel-aot-features-static-files-api`: Repeatable `@StaticFiles` metadata annotation (`@io.kestrel.aot.staticfiles.StaticFiles`).
@@ -172,3 +175,6 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 
 - **Phase 27: Framework Hardening, Immutability, Hot-Path Optimization & User-Facing Guardrails** [DONE] 👉 See [`27_HARDENING_IMMUTABILITY_AND_HOT_PATH.md`](./docs/features/27_HARDENING_IMMUTABILITY_AND_HOT_PATH.md)  
   *Goal: Eliminate `javapoet` runtime leakage, cut hot-path allocations/regexes, harden immutability and thread safety, enforce strict `-Xlint`/`-Werror`, `CheckReturnValue`, 100% `@NullMarked` NullAway, and ArchUnit/Pitest checks, and add compile-time user-facing bug catchers (routes, `@Valid`, hygiene, security).*
+
+- **Phase 28: Zero-Reflection OpenAPI 3.1** [DONE] 👉 See [`28_ZERO_REFLECTION_OPENAPI.md`](./docs/features/28_ZERO_REFLECTION_OPENAPI.md)  
+  *Goal: Provide triple-module OpenAPI 3.1 schema/spec generation at build time (`META-INF/kestrel/openapi.{json,yaml}`), zero-reflection programmatic `OpenApi` routes (`/openapi.json`, `/openapi.yaml`), and optional CDN UI (`SWAGGER_UI` / `SCALAR`).*
