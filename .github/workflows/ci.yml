@@ -53,7 +53,7 @@ jobs:
           cache: 'maven'
 
       - name: Run Pitest mutation coverage on core and runtime feature modules
-        run: ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage -Pmutation-testing -pl kestrel-core,kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json,kestrel-features-config,kestrel-features-cors,kestrel-features-http-client,kestrel-features-jdbc,kestrel-features-mapping,kestrel-features-observability,kestrel-features-openapi,kestrel-features-security,kestrel-features-static-files,kestrel-features-validation -am
+        run: ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage -Pmutation-testing -pl kestrel-core,kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json,kestrel-features-config,kestrel-features-cors,kestrel-features-http-client,kestrel-features-jdbc,kestrel-features-mapping,kestrel-features-observability,kestrel-features-openapi,kestrel-features-scheduling,kestrel-features-security,kestrel-features-static-files,kestrel-features-validation -am
 
   security-audit:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

@@ -42,14 +42,14 @@ EOF
   esac
 done
 
-echo "==> Running full 31-module verify (Spotless, Checkstyle, Enforcer, Error Prone, NullAway, JaCoCo, ArchUnit)..."
+echo "==> Running full 50-module verify (Spotless, Checkstyle, Enforcer, Error Prone, NullAway, JaCoCo, ArchUnit)..."
 ./mvnw spotless:check clean verify
 
 if [[ "${RUN_MUTATION}" == "true" ]]; then
-  echo "==> Running Pitest mutation testing on core modules (>= 85% threshold)..."
+  echo "==> Running Pitest mutation testing on core and runtime feature modules (>= 85% threshold)..."
   ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage \
     -Pmutation-testing \
-    -pl kestrel-core,kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json -am
+    -pl kestrel-core,kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json,kestrel-features-config,kestrel-features-cors,kestrel-features-http-client,kestrel-features-jdbc,kestrel-features-mapping,kestrel-features-observability,kestrel-features-openapi,kestrel-features-scheduling,kestrel-features-security,kestrel-features-static-files,kestrel-features-validation -am
 fi
 
 if [[ "${RUN_SECURITY}" == "true" ]]; then

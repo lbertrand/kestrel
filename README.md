@@ -27,7 +27,7 @@ The core philosophy is **"Write Blocking, Run Async."**
 Kestrel follows a strict symmetrical **Triple-Module** pattern (`-api` metadata, AOT processor, and programmatic runtime):
 
 *   **Core Stack**:
-    *   **`kestrel-core`**: Programmatic engine with zero-reflection `MediaCodec<T>` SPI, RFC 9457 `ProblemDetail` / `ProblemDetailMapper`, global & group-scoped `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, `LifecycleComponent` reverse-order shutdown, Java 25 `ScopedValue` `TraceContext`, and typesafe `Config` / `ConfigReader<T>` / `ConfigRef<T>`.
+    *   **`kestrel-core`**: Programmatic engine with zero-reflection `MediaCodec<T>` SPI, RFC 9457 `ProblemDetail` / `ProblemDetailMapper`, global & group-scoped `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, `LifecycleComponent` reverse-order shutdown, Java 25 `ScopedValue` `TraceContext`, zero-preview virtual-thread structured concurrency (`TaskScope`, `Subtask`, `ScopeException`, `ScopeTimeoutException`), and typesafe `Config` / `ConfigReader<T>` / `ConfigRef<T>`.
     *   **`kestrel-aot-core-api`**: Core AOT annotations (`@Kestrel`, `@Path`, `@Get`, `@Post`, `@ExceptionHandler`, `@Singleton`, `@Factory`, `@Bean`, `@Inject`, `@ConfigPrefix`, `@DefaultValue`, `@Value`, etc.) and extension SPI.
     *   **`kestrel-aot-core`**: Central AOT orchestrator generating direct `*_RouteProvider` (with controller-scoped `@ExceptionHandler` dispatch), `<Record>_ConfigReader`, Java 25 pattern-matching `KestrelGeneratedExceptionMapper`, flat compile-time DI wiring & lifecycle registration, and `<App>_AotApplication implements KestrelApplication`.
 *   **Media Ecosystem**:
@@ -39,6 +39,8 @@ Kestrel follows a strict symmetrical **Triple-Module** pattern (`-api` metadata,
     *   **`kestrel-features-jdbc`** / **`kestrel-aot-features-jdbc(-api)`**: Virtual-thread-safe HikariCP facade (`Database`, `Transaction`, `Row`, `RowMapper<T>`, `DatabaseHealthCheck`) and compile-time `@RowMapped`, `@Repository`, `@Query` codegen.
     *   **`kestrel-features-mapping`** / **`kestrel-aot-features-mapping(-api)`**: Zero-reflection `RecordMapper<S, T>` SPI and compile-time `@Mapper` / `@Mapping` record conversion.
     *   **`kestrel-features-observability`** / **`kestrel-aot-features-observability(-api)`**: Health checks (`/observe/health*`), metrics (`/observe/metrics`), and tracing (`Observability`, `@Observe`, `@HealthCheck`).
+    *   **`kestrel-features-openapi`** / **`kestrel-aot-features-openapi(-api)`**: Zero-reflection OpenAPI 3.1 immutable document model, deterministic JSON/YAML renderers (`/openapi.json`, `/openapi.yaml`), optional CDN UI (`SWAGGER_UI` / `SCALAR`), and compile-time spec generation (`@OpenApi`, `@Operation`, `@ApiResponse`, `@Tag`, `@Schema`).
+    *   **`kestrel-features-scheduling`** / **`kestrel-aot-features-scheduling(-api)`**: Virtual-thread background scheduler (`Scheduler`, `CronExpression`, `OverlapPolicy`, `TaskStats`, optional `SchedulerHealthCheck`) with fresh `TraceContext` per run, graceful shutdown draining, and compile-time `@Scheduled` wiring.
     *   **`kestrel-features-security`** / **`kestrel-aot-features-security(-api)`**: Zero-reflection JWT/JWKS authentication, `ScopedValue<Principal>` `SecurityContext`, RBAC, and fine-grained permissions (`@Authenticated`, `@RolesAllowed`, `@RequiresPermission`, `@Authorize`).
     *   **`kestrel-features-static-files`** / **`kestrel-aot-features-static-files(-api)`**: Composable programmatic (`StaticFiles`) and declarative (`@StaticFiles`) classpath asset serving.
     *   **`kestrel-features-validation`** / **`kestrel-aot-features-validation(-api)`**: Zero-reflection programmatic (`Validator<T>`, `Validation`) and compile-time `@Valid` constraint validation (`@NotNull`, `@NotBlank`, `@NotEmpty`, `@Size`, `@Min`, `@Max`, `@Positive`, `@PositiveOrZero`, `@Pattern`, `@Email`).
@@ -228,14 +230,16 @@ import io.kestrel.aot.validation.Valid;
 import io.kestrel.json.Json;
 
 @RowMapped
+public record NoteRow(long id, @Column("body_text") String text) {}
+
 @Json
-public record Note(long id, @Column("body_text") String text) {}
+public record NoteResponse(long id, String text) {}
 
 @Json
 public record CreateNoteRequest(@NotBlank String text) {}
 
 // In @Path("/notes") controller:
-// @Post @Json public Response<Note> create(@Valid @Body CreateNoteRequest input) { ... }
+// @Post @Json public Response<NoteResponse> create(@Valid @Body CreateNoteRequest input) { ... }
 ```
 
 ```java
@@ -310,7 +314,7 @@ public class MyApp {
 
 ## Quality Gates, Observability & Project Leyden
 
-*   **Full 47-Module Verification** (Spotless, Checkstyle, Enforcer, strict `-Xlint`/`-Werror`, Error Prone + `CheckReturnValue` + 100% `@NullMarked` NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
+*   **Full 50-Module Verification** (Spotless, Checkstyle, Enforcer, strict `-Xlint`/`-Werror`, Error Prone + `CheckReturnValue` + 100% `@NullMarked` NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
     ```shell
     ./scripts/verify-quality-gates.sh
     ```
