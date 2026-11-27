@@ -105,7 +105,11 @@ dependencies {
 }
 ```
 
-Kestrel's AOT processor also enforces virtual-thread, null-safety, and immutability guardrails on user beans (`@Path`, `@Singleton`, `@Filter`, `@Factory`, `@Kestrel`) and DTOs (`@Json`, `@RowMapped`, `@Table`, `@ConfigPrefix`) at compile time (no `synchronized` methods, `final` fields on shared beans / `static` DTO fields, no `ThreadLocal` or legacy mutable collection fields, no `Optional` fields on beans or `@Json` DTOs, and no `@Nullable Optional`); configure via `-Akestrel.guardrails=strict|warn|off` (default `strict`).
+Kestrel's AOT processor also enforces virtual-thread, null-safety, routing, validation, security, and immutability guardrails on user beans (`@Path`, `@Singleton`, `@Filter`, `@Factory`, `@Kestrel`) and DTOs (`@Json`, `@RowMapped`, `@Table`, `@ConfigPrefix`) at compile time:
+* **Routing & HTTP (`kestrel-aot-core`)**: rejects duplicate/conflicting routes across controllers, multiple HTTP verbs on a handler, `@Body` on `@Get`, and multiple `@Body` parameters on one handler.
+* **Validation (`kestrel-aot-features-validation`)**: catches forgotten `@Valid` on constrained `@Body` DTOs.
+* **Security (`kestrel-aot-features-security`)**: rejects security annotations on non-route methods or `private`/`static` handlers, class-level security on non-controllers, and duplicate values in `@RolesAllowed` / `@RequiresPermission`.
+* **Bean & DTO Hygiene (`AppHygieneAotExtension`)**: forbids `synchronized` methods, mutable (`public` or non-`final`) fields on shared beans/DTOs, raw types (`List`, `Set`, `Map`, `Collection`, `Optional`), `ThreadLocal`, legacy `java.sql.{Date,Timestamp,Time}` and mutable collection fields, `Optional` fields on beans or `@Json` DTOs, and `@Nullable Optional`; configure via `-Akestrel.guardrails=strict|warn|off` (default `strict`).
 
 ## Building from Source
 
@@ -305,7 +309,7 @@ public class MyApp {
 
 ## Quality Gates, Observability & Project Leyden
 
-*   **Full 31-Module Verification** (Spotless, Checkstyle, Enforcer, Error Prone + NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
+*   **Full 44-Module Verification** (Spotless, Checkstyle, Enforcer, strict `-Xlint`/`-Werror`, Error Prone + `CheckReturnValue` + 100% `@NullMarked` NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
     ```shell
     ./scripts/verify-quality-gates.sh
     ```
