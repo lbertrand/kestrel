@@ -103,7 +103,6 @@
         <maven-failsafe-plugin.version>3.5.4</maven-failsafe-plugin.version>
         <maven-surefire-plugin.version>3.5.4</maven-surefire-plugin.version>
         <maven.compiler.release>25</maven.compiler.release>
-        <mockito.version>5.21.0</mockito.version>
         <netty.version>4.2.9.Final</netty.version>
         <nullaway.version>0.14.4</nullaway.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
@@ -124,13 +123,6 @@
                 <groupId>org.junit</groupId>
                 <artifactId>junit-bom</artifactId>
                 <version>${junit.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            <dependency>
-                <groupId>org.mockito</groupId>
-                <artifactId>mockito-bom</artifactId>
-                <version>${mockito.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -611,7 +603,7 @@
                         <arg>--should-stop=ifError=FLOW</arg>
                         <arg>-Xlint:unchecked,rawtypes,fallthrough,try,overrides</arg>
                         <arg>-Werror</arg>
-                        <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -XepExcludedPaths:.*/target/generated-sources/.* -Xep:NullAway:ERROR -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:TreatGeneratedAsUnannotated=true -XepOpt:NullAway:HandleTestAssertionLibraries=true -XepOpt:NullAway:ExcludedFieldAnnotations=org.mockito.Mock,org.mockito.Captor,org.mockito.Spy,org.mockito.InjectMocks,io.kestrel.aot.testing.MockBean -Xep:DoubleCheckedLocking:ERROR -Xep:SynchronizeOnNonFinalField:ERROR -Xep:LockOnBoxedPrimitive:ERROR -Xep:StaticGuardedByInstance:ERROR -Xep:WaitNotInLoop:ERROR -Xep:NonAtomicVolatileUpdate:ERROR -Xep:LockNotBeforeTry:ERROR -Xep:FutureReturnValueIgnored:ERROR -Xep:ThreadPriorityCheck:ERROR -Xep:ThreadJoinLoop:ERROR -Xep:StringCaseLocaleUsage:ERROR -Xep:DefaultCharset:ERROR -Xep:MutablePublicArray:ERROR -Xep:ModifyCollectionInEnhancedForLoop:ERROR -Xep:MixedMutabilityReturnType:ERROR -Xep:JavaUtilDate:ERROR -Xep:StringSplitter:ERROR -Xep:ReferenceEquality:ERROR -Xep:BoxedPrimitiveEquality:ERROR -Xep:CollectionUndefinedEquality:ERROR -Xep:EqualsGetClass:ERROR -Xep:MissingOverride:ERROR -Xep:CatchAndPrintStackTrace:ERROR -Xep:ObjectToString:ERROR -Xep:TimeUnitConversionChecker:ERROR -Xep:StreamResourceLeak:ERROR -Xep:NullableOptional:ERROR -Xep:OptionalNotPresent:ERROR -Xep:StringConcatToTextBlock:OFF -Xep:CheckReturnValue:ERROR -XepOpt:CheckReturnValue:Packages=io.kestrel.cors,io.kestrel.staticfiles,io.kestrel.observability,io.kestrel.mapping,io.kestrel.openapi</arg>
+                        <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -XepExcludedPaths:.*/target/generated-sources/.* -Xep:NullAway:ERROR -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:TreatGeneratedAsUnannotated=true -XepOpt:NullAway:HandleTestAssertionLibraries=true -XepOpt:NullAway:ExcludedFieldAnnotations=io.kestrel.aot.testing.MockBean -Xep:DoubleCheckedLocking:ERROR -Xep:SynchronizeOnNonFinalField:ERROR -Xep:LockOnBoxedPrimitive:ERROR -Xep:StaticGuardedByInstance:ERROR -Xep:WaitNotInLoop:ERROR -Xep:NonAtomicVolatileUpdate:ERROR -Xep:LockNotBeforeTry:ERROR -Xep:FutureReturnValueIgnored:ERROR -Xep:ThreadPriorityCheck:ERROR -Xep:ThreadJoinLoop:ERROR -Xep:StringCaseLocaleUsage:ERROR -Xep:DefaultCharset:ERROR -Xep:MutablePublicArray:ERROR -Xep:ModifyCollectionInEnhancedForLoop:ERROR -Xep:MixedMutabilityReturnType:ERROR -Xep:JavaUtilDate:ERROR -Xep:StringSplitter:ERROR -Xep:ReferenceEquality:ERROR -Xep:BoxedPrimitiveEquality:ERROR -Xep:CollectionUndefinedEquality:ERROR -Xep:EqualsGetClass:ERROR -Xep:MissingOverride:ERROR -Xep:CatchAndPrintStackTrace:ERROR -Xep:ObjectToString:ERROR -Xep:TimeUnitConversionChecker:ERROR -Xep:StreamResourceLeak:ERROR -Xep:NullableOptional:ERROR -Xep:OptionalNotPresent:ERROR -Xep:StringConcatToTextBlock:OFF -Xep:CheckReturnValue:ERROR -XepOpt:CheckReturnValue:Packages=io.kestrel.cors,io.kestrel.staticfiles,io.kestrel.observability,io.kestrel.mapping,io.kestrel.openapi</arg>
                     </compilerArgs>
                     <annotationProcessorPaths>
                         <path>

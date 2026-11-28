@@ -1,10 +1,10 @@
 package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.verify;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.kestrel.Config;
@@ -13,26 +13,20 @@ import io.kestrel.KestrelFilter;
 import io.kestrel.RequestHandler;
 import io.kestrel.Router;
 
-import io.helidon.webserver.http.ServerRequest;
-import io.helidon.webserver.http.ServerResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(MockitoExtension.class)
 class HelidonKestrelFilterTest {
 
-  @Mock private Config config;
-  @Mock private ServerRequest helidonReq;
-  @Mock private ServerResponse helidonRes;
-
+  private FakeServerRequest helidonReq;
+  private FakeServerResponse helidonRes;
   private HelidonKestrelHandlerAdapter adapter;
 
   @BeforeEach
   void setUp() {
-    adapter = new HelidonKestrelHandlerAdapter(config);
+    helidonReq = new FakeServerRequest();
+    helidonRes = new FakeServerResponse();
+    adapter = new HelidonKestrelHandlerAdapter(Config.fromMap(Map.of()));
   }
 
   @Test
@@ -85,6 +79,6 @@ class HelidonKestrelFilterTest {
     helidonHandler.handle(helidonReq, helidonRes);
 
     assertThat(handlerCallCount.get()).isZero();
-    verify(helidonRes).status(401);
+    assertThat(helidonRes.statusCode()).isEqualTo(401);
   }
 }

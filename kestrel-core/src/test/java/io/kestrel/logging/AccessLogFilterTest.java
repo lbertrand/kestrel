@@ -2,8 +2,6 @@ package io.kestrel.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -12,13 +10,12 @@ import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.ResourceBundle;
 
 import io.kestrel.Config;
 import io.kestrel.Kestrel;
-import io.kestrel.KestrelRequest;
-import io.kestrel.KestrelResponse;
+import io.kestrel.TestKestrelFakes.FakeRequest;
+import io.kestrel.TestKestrelFakes.FakeResponse;
 import io.kestrel.TraceContext;
 
 import org.jspecify.annotations.Nullable;
@@ -53,18 +50,21 @@ class AccessLogFilterTest {
     assertThat(AccessLogFilter.isSensitiveHeader("X-Custom")).isFalse();
 
     // Excluded prefixes skip logging
-    KestrelRequest healthReq = mockRequest("GET", "/observe/health/ready", Map.of());
-    KestrelResponse healthRes = mockResponse(200);
-    filter.filter(healthReq, healthRes, () -> {});
+    filter.filter(
+        new FakeRequest().method("GET").path("/observe/health/ready"),
+        new FakeResponse().status(200),
+        () -> {});
     assertThat(logger.entries).isEmpty();
 
     // Non-excluded subpath still logs (/observe/healthy != /observe/health/*)
-    KestrelRequest healthyReq =
-        mockRequest(
-            "GET",
-            "/observe/healthy",
-            Map.of("Authorization", "Bearer secret", "X-Custom", "line1\nline2"));
-    KestrelResponse healthyRes = mockResponse(200);
+    FakeRequest healthyReq =
+        new FakeRequest()
+            .method("GET")
+            .path("/observe/healthy")
+            .header("Authorization", "Bearer secret")
+            .header("X-Custom", "line1\nline2");
+    FakeResponse healthyRes = new FakeResponse();
+    healthyRes.status(200);
     TraceContext ctx =
         new TraceContext("11112222333344445555666677778888", "aaaabbbbccccdddd", null);
     ctx.run(() -> filter.filter(healthyReq, healthyRes, () -> {}));
@@ -83,17 +83,19 @@ class AccessLogFilterTest {
         .doesNotContain("Bearer secret");
 
     // 4xx logs WARNING
-    KestrelRequest notFoundReq = mockRequest("POST", "/items", Map.of());
-    filter.filter(notFoundReq, mockResponse(404), () -> {});
+    FakeResponse notFoundRes = new FakeResponse();
+    notFoundRes.status(404);
+    filter.filter(new FakeRequest().method("POST").path("/items"), notFoundRes, () -> {});
     assertThat(logger.entries.get(1).level).isEqualTo(System.Logger.Level.WARNING);
 
     // Uncaught exception logs ERROR with status 500 and rethrows
-    KestrelRequest boomReq = mockRequest("DELETE", "/items/1", Map.of());
+    FakeRequest boomReq = new FakeRequest().method("DELETE").path("/items/1");
+    FakeResponse boomRes = new FakeResponse();
     assertThatThrownBy(
             () ->
                 filter.filter(
                     boomReq,
-                    mockResponse(200),
+                    boomRes,
                     () -> {
                       throw new IllegalStateException("boom");
                     }))
@@ -111,7 +113,8 @@ class AccessLogFilterTest {
         AccessLogFilter.builder().clearExcludedPrefixes().logger(logger).build();
     assertThat(filter.excludePrefixes()).isEmpty();
 
-    filter.filter(mockRequest("GET", "/observe/health", Map.of()), mockResponse(200), () -> {});
+    filter.filter(
+        new FakeRequest().method("GET").path("/observe/health"), new FakeResponse(), () -> {});
     assertThat(logger.entries).hasSize(1);
 
     assertThatThrownBy(() -> AccessLogFilter.builder().excludePrefix("   "))
@@ -148,21 +151,6 @@ class AccessLogFilterTest {
       server.stop();
       KestrelLogging.restoreDefault();
     }
-  }
-
-  private static KestrelRequest mockRequest(
-      String method, String path, Map<String, String> headers) {
-    KestrelRequest req = mock(KestrelRequest.class);
-    when(req.method()).thenReturn(method);
-    when(req.path()).thenReturn(path);
-    headers.forEach((k, v) -> when(req.header(k)).thenReturn(Optional.of(v)));
-    return req;
-  }
-
-  private static KestrelResponse mockResponse(int statusCode) {
-    KestrelResponse res = mock(KestrelResponse.class);
-    when(res.statusCode()).thenReturn(statusCode);
-    return res;
   }
 
   private record LogEntry(System.Logger.Level level, String message, @Nullable Throwable thrown) {}

@@ -7,8 +7,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.File;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Set;
 import java.util.stream.Collectors;
-import javax.annotation.processing.ProcessingEnvironment;
+import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.TypeElement;
 import javax.tools.JavaFileObject;
 
 import io.kestrel.aot.KestrelAotProcessor;
@@ -16,7 +20,6 @@ import io.kestrel.aot.KestrelAotProcessor;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 class JsonMediaGeneratorExtraTest {
 
@@ -29,13 +32,33 @@ class JsonMediaGeneratorExtraTest {
   @Test
   void testSupportsWithOtherAnnotation() {
     JsonMediaGenerator generator = new JsonMediaGenerator();
-    ProcessingEnvironment env = Mockito.mock(ProcessingEnvironment.class);
-    generator.init(env);
+    var runner =
+        new AbstractProcessor() {
+          @Override
+          public Set<String> getSupportedAnnotationTypes() {
+            return Set.of("*");
+          }
 
-    assertThat(
-            generator.supports(
-                Mockito.mock(javax.lang.model.type.TypeMirror.class), Collections.emptyList()))
-        .isFalse();
+          @Override
+          public SourceVersion getSupportedSourceVersion() {
+            return SourceVersion.latestSupported();
+          }
+
+          @Override
+          public boolean process(
+              Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+            if (roundEnv.processingOver()) {
+              return false;
+            }
+            generator.init(processingEnv);
+            TypeElement str = processingEnv.getElementUtils().getTypeElement("java.lang.String");
+            assertThat(generator.supports(str.asType(), Collections.emptyList())).isFalse();
+            return false;
+          }
+        };
+    JavaFileObject dummy =
+        JavaFileObjects.forSourceString("com.example.Dummy", "package com.example; class Dummy {}");
+    assertThat(javac().withProcessors(runner).compile(dummy)).succeeded();
   }
 
   @Test

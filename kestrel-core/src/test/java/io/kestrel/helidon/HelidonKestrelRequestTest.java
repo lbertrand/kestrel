@@ -2,130 +2,79 @@ package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
+import io.kestrel.TestKestrelFakes.TrackableInputStream;
 import io.kestrel.exception.MediaMappingException;
+import io.kestrel.helidon.FakeServerRequest.FakeReadableEntity;
+import io.kestrel.helidon.FakeServerRequest.FakeRoutedPath;
 import io.kestrel.media.MediaReader;
 
-import io.helidon.common.parameters.Parameters;
-import io.helidon.common.uri.UriInfo;
-import io.helidon.http.HeaderNames;
+import io.helidon.common.uri.UriQuery;
 import io.helidon.http.HttpPrologue;
 import io.helidon.http.Method;
-import io.helidon.http.RoutedPath;
-import io.helidon.http.ServerRequestHeaders;
-import io.helidon.webserver.http.ServerRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(MockitoExtension.class)
 @org.jspecify.annotations.NullUnmarked
 class HelidonKestrelRequestTest {
 
-  @Mock private ServerRequest helidonRequest;
-
+  private FakeServerRequest helidonRequest;
   private HelidonKestrelRequest kestrelRequest;
 
   @BeforeEach
   void setUp() {
+    helidonRequest = new FakeServerRequest();
     kestrelRequest = new HelidonKestrelRequest(helidonRequest);
   }
 
   @Test
   void testPathParam() {
-    var path = mock(RoutedPath.class);
-    when(helidonRequest.path()).thenReturn(path);
-    var pathParams = mock(Parameters.class);
-    when(path.pathParameters()).thenReturn(pathParams);
-    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
-    when(pathParams.first("name")).thenReturn(optionalValue);
-    when(optionalValue.asOptional()).thenReturn(Optional.of("value"));
-
+    helidonRequest.path(new FakeRoutedPath("/users/value").param("name", "value"));
     assertThat(kestrelRequest.pathParam("name")).hasValue("value");
   }
 
   @Test
   void testPathParamAsType() {
-    var path = mock(RoutedPath.class);
-    when(helidonRequest.path()).thenReturn(path);
-    var pathParams = mock(Parameters.class);
-    when(path.pathParameters()).thenReturn(pathParams);
-    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
-    io.helidon.common.mapper.OptionalValue<Long> longValue = mock();
-    when(pathParams.first("id")).thenReturn(optionalValue);
-    when(optionalValue.as(Long.class)).thenReturn(longValue);
-    when(longValue.asOptional()).thenReturn(Optional.of(123L));
-
+    helidonRequest.path(new FakeRoutedPath("/users/123").param("id", "123"));
     assertThat(kestrelRequest.pathParam("id", Long.class)).hasValue(123L);
   }
 
   @Test
   void testQueryParam() {
-    var query = mock(io.helidon.common.uri.UriQuery.class);
-    when(helidonRequest.query()).thenReturn(query);
-    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
-    when(query.first("q")).thenReturn(optionalValue);
-    when(optionalValue.asOptional()).thenReturn(Optional.of("kestrel"));
-
+    helidonRequest.query(UriQuery.create("q=kestrel"));
     assertThat(kestrelRequest.queryParam("q")).hasValue("kestrel");
   }
 
   @Test
   void testQueryParamAsType() {
-    var query = mock(io.helidon.common.uri.UriQuery.class);
-    when(helidonRequest.query()).thenReturn(query);
-    io.helidon.common.mapper.OptionalValue<String> optionalValue = mock();
-    io.helidon.common.mapper.OptionalValue<Integer> intValue = mock();
-    when(query.first("limit")).thenReturn(optionalValue);
-    when(optionalValue.as(Integer.class)).thenReturn(intValue);
-    when(intValue.asOptional()).thenReturn(Optional.of(10));
-
+    helidonRequest.query(UriQuery.create("limit=10"));
     assertThat(kestrelRequest.queryParam("limit", Integer.class)).hasValue(10);
   }
 
   @Test
   void testQueryParams() {
-    var query = mock(io.helidon.common.uri.UriQuery.class);
-    when(helidonRequest.query()).thenReturn(query);
-    when(query.all("tags")).thenReturn(List.of("tag1", "tag2"));
-
+    helidonRequest.query(UriQuery.create("tags=tag1&tags=tag2"));
     assertThat(kestrelRequest.queryParams("tags")).containsExactly("tag1", "tag2");
   }
 
   @Test
   void testBodyAsString() {
-    var content = mock(io.helidon.http.media.ReadableEntity.class);
-    when(helidonRequest.content()).thenReturn(content);
-    when(content.as(String.class)).thenReturn("raw body");
-
+    helidonRequest.content(new FakeReadableEntity("raw body"));
     assertThat(kestrelRequest.body()).isEqualTo("raw body");
   }
 
   @Test
-  void testBodyWithMediaReaderReadsAndClosesStream() throws IOException {
-    var content = mock(io.helidon.http.media.ReadableEntity.class);
-    when(helidonRequest.content()).thenReturn(content);
-    InputStream stream = spy(new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)));
-    when(content.inputStream()).thenReturn(stream);
+  void testBodyWithMediaReaderReadsAndClosesStream() {
+    TrackableInputStream stream =
+        new TrackableInputStream("hello".getBytes(StandardCharsets.UTF_8));
+    helidonRequest.content(new FakeReadableEntity(stream));
 
     MediaReader<String> reader =
         in -> {
@@ -137,7 +86,7 @@ class HelidonKestrelRequestTest {
         };
 
     assertThat(kestrelRequest.body(reader)).isEqualTo("hello");
-    verify(stream).close();
+    assertThat(stream.isClosed()).isTrue();
   }
 
   @Test
@@ -148,11 +97,9 @@ class HelidonKestrelRequestTest {
   }
 
   @Test
-  void testBodyWithMediaReaderPropagatesRuntimeExceptionAndClosesStream() throws IOException {
-    var content = mock(io.helidon.http.media.ReadableEntity.class);
-    when(helidonRequest.content()).thenReturn(content);
-    InputStream stream = spy(new ByteArrayInputStream(new byte[0]));
-    when(content.inputStream()).thenReturn(stream);
+  void testBodyWithMediaReaderPropagatesRuntimeExceptionAndClosesStream() {
+    TrackableInputStream stream = new TrackableInputStream(new byte[0]);
+    helidonRequest.content(new FakeReadableEntity(stream));
 
     MediaReader<String> failingReader =
         in -> {
@@ -162,16 +109,15 @@ class HelidonKestrelRequestTest {
     assertThatThrownBy(() -> kestrelRequest.body(failingReader))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("bad payload");
-    verify(stream).close();
+    assertThat(stream.isClosed()).isTrue();
   }
 
   @Test
-  void testBodyWithMediaReaderWrapsCloseIoException() throws IOException {
-    var content = mock(io.helidon.http.media.ReadableEntity.class);
-    when(helidonRequest.content()).thenReturn(content);
-    InputStream stream = spy(new ByteArrayInputStream("ok".getBytes(StandardCharsets.UTF_8)));
-    doThrow(new IOException("close error")).when(stream).close();
-    when(content.inputStream()).thenReturn(stream);
+  void testBodyWithMediaReaderWrapsCloseIoException() {
+    TrackableInputStream stream =
+        new TrackableInputStream("ok".getBytes(StandardCharsets.UTF_8))
+            .failOnClose(new IOException("close error"));
+    helidonRequest.content(new FakeReadableEntity(stream));
 
     assertThatThrownBy(() -> kestrelRequest.body(in -> "ok"))
         .isInstanceOf(MediaMappingException.class)
@@ -181,27 +127,23 @@ class HelidonKestrelRequestTest {
 
   @Test
   void testHeadersAndTypedHeaderConversion() {
-    var headers = mock(ServerRequestHeaders.class);
-    when(helidonRequest.headers()).thenReturn(headers);
     UUID expectedUuid = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
-
-    when(headers.first(HeaderNames.create("X-Str"))).thenReturn(Optional.of("abc"));
-    when(headers.first(HeaderNames.create("X-Int"))).thenReturn(Optional.of("42"));
-    when(headers.first(HeaderNames.create("X-Long"))).thenReturn(Optional.of("9000000000"));
-    when(headers.first(HeaderNames.create("X-Double"))).thenReturn(Optional.of("3.14"));
-    when(headers.first(HeaderNames.create("X-Float"))).thenReturn(Optional.of("2.5"));
-    when(headers.first(HeaderNames.create("X-Short"))).thenReturn(Optional.of("7"));
-    when(headers.first(HeaderNames.create("X-Bool"))).thenReturn(Optional.of("TRUE"));
-    when(headers.first(HeaderNames.create("X-Bool-False"))).thenReturn(Optional.of("false"));
-    when(headers.first(HeaderNames.create("X-Bool-Bad"))).thenReturn(Optional.of("maybe"));
-    when(headers.first(HeaderNames.create("X-Uuid")))
-        .thenReturn(Optional.of(expectedUuid.toString()));
-    when(headers.first(HeaderNames.create("X-Bad-Num"))).thenReturn(Optional.of("not-a-number"));
-    when(headers.first(HeaderNames.create("X-Bad-Uuid"))).thenReturn(Optional.of("not-a-uuid"));
-    when(headers.first(HeaderNames.create("X-Missing"))).thenReturn(Optional.empty());
-    when(headers.all(eq(HeaderNames.create("Accept")), any()))
-        .thenReturn(List.of("application/json", "text/plain"));
-    when(headers.toMap()).thenReturn(Map.of("X-Str", List.of("abc")));
+    helidonRequest.headers(
+        FakeServerRequest.headersFromMap(
+            Map.ofEntries(
+                Map.entry("X-Str", List.of("abc")),
+                Map.entry("X-Int", List.of("42")),
+                Map.entry("X-Long", List.of("9000000000")),
+                Map.entry("X-Double", List.of("3.14")),
+                Map.entry("X-Float", List.of("2.5")),
+                Map.entry("X-Short", List.of("7")),
+                Map.entry("X-Bool", List.of("TRUE")),
+                Map.entry("X-Bool-False", List.of("false")),
+                Map.entry("X-Bool-Bad", List.of("maybe")),
+                Map.entry("X-Uuid", List.of(expectedUuid.toString())),
+                Map.entry("X-Bad-Num", List.of("not-a-number")),
+                Map.entry("X-Bad-Uuid", List.of("not-a-uuid")),
+                Map.entry("Accept", List.of("application/json", "text/plain")))));
 
     assertThat(kestrelRequest.header("X-Str")).hasValue("abc");
     assertThat(kestrelRequest.header("X-Str", String.class)).hasValue("abc");
@@ -231,23 +173,11 @@ class HelidonKestrelRequestTest {
 
   @Test
   void testCookiesMethodPathAndUri() {
-    var headers = mock(ServerRequestHeaders.class);
-    var cookies = mock(Parameters.class);
-    io.helidon.common.mapper.OptionalValue<String> cookieVal = mock();
-    when(helidonRequest.headers()).thenReturn(headers);
-    when(headers.cookies()).thenReturn(cookies);
-    when(cookies.first("sid")).thenReturn(cookieVal);
-    when(cookieVal.asOptional()).thenReturn(Optional.of("99"));
-    when(cookies.toMap()).thenReturn(Map.of("sid", List.of("99")));
-
-    var prologue = HttpPrologue.create("HTTP/1.1", "HTTP", "1.1", Method.POST, "/orders", false);
-    when(helidonRequest.prologue()).thenReturn(prologue);
-    var routedPath = mock(RoutedPath.class);
-    when(helidonRequest.path()).thenReturn(routedPath);
-    when(routedPath.path()).thenReturn("/orders");
-    var uriInfo = mock(UriInfo.class);
-    when(helidonRequest.requestedUri()).thenReturn(uriInfo);
-    when(uriInfo.toUri()).thenReturn(URI.create("http://localhost:8080/orders?dryRun=true"));
+    helidonRequest
+        .headers(FakeServerRequest.headersFromMap(Map.of("Cookie", List.of("sid=99"))))
+        .prologue(HttpPrologue.create("HTTP/1.1", "HTTP", "1.1", Method.POST, "/orders", false))
+        .path(new FakeRoutedPath("/orders"))
+        .requestedUri(URI.create("http://localhost:8080/orders?dryRun=true"));
 
     assertThat(kestrelRequest.cookie("sid")).hasValue("99");
     assertThat(kestrelRequest.cookie("sid", Long.class)).hasValue(99L);
@@ -256,7 +186,7 @@ class HelidonKestrelRequestTest {
     assertThat(kestrelRequest.path()).isEqualTo("/orders");
     assertThat(kestrelRequest.uri()).isEqualTo("http://localhost:8080/orders?dryRun=true");
 
-    when(cookies.toMap()).thenReturn(Map.of());
+    helidonRequest.headers(FakeServerRequest.headersFromMap(Map.of()));
     assertThat(kestrelRequest.cookies()).isEmpty();
   }
 }

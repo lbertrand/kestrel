@@ -3,25 +3,22 @@ package io.kestrel.aot;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.ProcessingEnvironment;
+import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.VariableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.annotations.Body;
-import io.kestrel.aot.annotations.CookieParam;
-import io.kestrel.aot.annotations.HeaderParam;
-import io.kestrel.aot.annotations.PathParam;
-import io.kestrel.aot.annotations.QueryParam;
 import io.kestrel.aot.api.MediaGenerator;
 import io.kestrel.aot.api.ParameterValidatorGenerator;
 
@@ -29,7 +26,6 @@ import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeSpec;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class HeaderCookieFilterAotTest {
@@ -232,90 +228,103 @@ class HeaderCookieFilterAotTest {
 
   @Test
   void routeParameterCodegenInvokesValidatorsAndBindsAllParamKinds() {
-    ProcessingEnvironment env = mock(ProcessingEnvironment.class);
+    JavaFileObject sample =
+        JavaFileObjects.forSourceLines(
+            "com.example.SampleEndpoint",
+            "package com.example;",
+            "import io.kestrel.KestrelRequest;",
+            "import io.kestrel.KestrelResponse;",
+            "import io.kestrel.aot.annotations.*;",
+            "public class SampleEndpoint {",
+            "  public static class Payload {}",
+            "  public void handle(",
+            "      @PathParam(\"id\") String id,",
+            "      @QueryParam(\"q\") String q,",
+            "      @HeaderParam(\"X-Tenant\") String tenant,",
+            "      @CookieParam(\"sid\") String sid,",
+            "      @Body Payload payload,",
+            "      KestrelRequest request,",
+            "      KestrelResponse response) {}",
+            "}");
+
     ParameterValidatorGenerator validator =
         (param, argName, typeBuilder) -> Optional.of(CodeBlock.of("validate($L);\n", argName));
-    RouteParameterCodegen codegen = new RouteParameterCodegen(env, List.of(validator), List.of());
+    MediaGenerator mediaGen =
+        new MediaGenerator() {
+          @Override
+          public void init(ProcessingEnvironment processingEnv) {}
 
-    VariableElement pathParam = mockParam("id", "java.lang.String", PathParam.class, "id");
-    VariableElement queryParam = mockParam("q", "java.lang.String", QueryParam.class, "q");
-    VariableElement headerParam =
-        mockParam("tenant", "java.lang.String", HeaderParam.class, "X-Tenant");
-    VariableElement cookieParam = mockParam("sid", "java.lang.String", CookieParam.class, "sid");
-    VariableElement bodyParam = mockParam("payload", "com.example.Payload", Body.class, null);
-    VariableElement reqParam = mockParam("request", "io.kestrel.KestrelRequest", null, null);
-    VariableElement resParam = mockParam("response", "io.kestrel.KestrelResponse", null, null);
+          @Override
+          public boolean supports(
+              TypeMirror type, List<? extends javax.lang.model.element.AnnotationMirror> annos) {
+            return true;
+          }
 
-    ExecutableElement method = mock(ExecutableElement.class);
-    when(method.getParameters())
-        .thenAnswer(
-            inv ->
-                List.of(
-                    pathParam,
-                    queryParam,
-                    headerParam,
-                    cookieParam,
-                    bodyParam,
-                    reqParam,
-                    resParam));
+          @Override
+          public Optional<com.palantir.javapoet.FieldSpec> generateStaticField(
+              String suggestedFieldName, TypeMirror type) {
+            return Optional.empty();
+          }
 
-    MediaGenerator mediaGen = mock(MediaGenerator.class);
-    when(mediaGen.generateRead(any(), any(), any()))
-        .thenReturn(CodeBlock.of("req.body(PAYLOAD_ADAPTER)"));
-    MediaContext mediaCtx = new MediaContext();
-    mediaCtx.typeToField.put("com.example.Payload", "PAYLOAD_ADAPTER");
-    mediaCtx.typeToGenerator.put("com.example.Payload", mediaGen);
+          @Override
+          public CodeBlock generateRead(
+              String fieldName, String requestVarName, TypeMirror targetType) {
+            return CodeBlock.of("req.body(PAYLOAD_ADAPTER)");
+          }
 
-    CodeBlock.Builder body = CodeBlock.builder();
-    List<String> args = new ArrayList<>();
-    boolean needsConfig =
-        codegen.processParameters(
-            body, args, method, mediaCtx, Map.of(), TypeSpec.classBuilder("Dummy"));
+          @Override
+          public CodeBlock generateWrite(
+              String fieldName, String responseVarName, CodeBlock valueExpression) {
+            return CodeBlock.of("");
+          }
+        };
 
-    assertThat(needsConfig).isFalse();
-    assertThat(args).containsExactly("id", "q", "tenant", "sid", "payload", "req", "res");
-    assertThat(body.build().toString())
-        .contains("validate(id);")
-        .contains("validate(q);")
-        .contains("validate(tenant);")
-        .contains("validate(sid);")
-        .contains("validate(payload);");
-  }
+    var processor =
+        new AbstractProcessor() {
+          @Override
+          public Set<String> getSupportedAnnotationTypes() {
+            return Set.of("*");
+          }
 
-  @SuppressWarnings("unchecked")
-  private static <A extends java.lang.annotation.Annotation> VariableElement mockParam(
-      String name, String typeName, @Nullable Class<A> annoClass, @Nullable String annoValue) {
-    VariableElement param = mock(VariableElement.class);
-    javax.lang.model.element.Name simpleName = mock(javax.lang.model.element.Name.class);
-    when(simpleName.toString()).thenReturn(name);
-    when(param.getSimpleName()).thenReturn(simpleName);
+          @Override
+          public SourceVersion getSupportedSourceVersion() {
+            return SourceVersion.latestSupported();
+          }
 
-    TypeMirror typeMirror = mock(TypeMirror.class);
-    when(typeMirror.toString()).thenReturn(typeName);
-    when(typeMirror.getKind()).thenReturn(javax.lang.model.type.TypeKind.DECLARED);
-    when(typeMirror.accept(any(), any()))
-        .thenReturn(com.palantir.javapoet.ClassName.bestGuess(typeName));
-    when(param.asType()).thenReturn(typeMirror);
+          @Override
+          public boolean process(
+              Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+            if (roundEnv.processingOver()) {
+              return false;
+            }
+            TypeElement endpoint =
+                processingEnv.getElementUtils().getTypeElement("com.example.SampleEndpoint");
+            ExecutableElement method =
+                ElementFilter.methodsIn(endpoint.getEnclosedElements()).getFirst();
+            RouteParameterCodegen codegen =
+                new RouteParameterCodegen(processingEnv, List.of(validator), List.of());
+            MediaContext mediaCtx = new MediaContext();
+            mediaCtx.typeToField.put("com.example.SampleEndpoint.Payload", "PAYLOAD_ADAPTER");
+            mediaCtx.typeToGenerator.put("com.example.SampleEndpoint.Payload", mediaGen);
 
-    if (annoClass == PathParam.class) {
-      PathParam ann = mock(PathParam.class);
-      when(ann.value()).thenReturn(annoValue);
-      when(param.getAnnotation(PathParam.class)).thenReturn(ann);
-    } else if (annoClass == QueryParam.class) {
-      QueryParam ann = mock(QueryParam.class);
-      when(ann.value()).thenReturn(annoValue);
-      when(param.getAnnotation(QueryParam.class)).thenReturn(ann);
-    } else if (annoClass == HeaderParam.class) {
-      HeaderParam ann = mock(HeaderParam.class);
-      when(ann.value()).thenReturn(annoValue);
-      when(param.getAnnotation(HeaderParam.class)).thenReturn(ann);
-    } else if (annoClass == CookieParam.class) {
-      CookieParam ann = mock(CookieParam.class);
-      when(ann.value()).thenReturn(annoValue);
-      when(param.getAnnotation(CookieParam.class)).thenReturn(ann);
-    } else if (annoClass == Body.class) {
-      when(param.getAnnotation(Body.class)).thenReturn(mock(Body.class));
-    }
-    return param;
+            CodeBlock.Builder body = CodeBlock.builder();
+            List<String> args = new ArrayList<>();
+            boolean needsConfig =
+                codegen.processParameters(
+                    body, args, method, mediaCtx, Map.of(), TypeSpec.classBuilder("Dummy"));
+
+            assertThat(needsConfig).isFalse();
+            assertThat(args).containsExactly("id", "q", "tenant", "sid", "payload", "req", "res");
+            assertThat(body.build().toString())
+                .contains("validate(id);")
+                .contains("validate(q);")
+                .contains("validate(tenant);")
+                .contains("validate(sid);")
+                .contains("validate(payload);");
+            return false;
+          }
+        };
+
+    assertThat(javac().withProcessors(processor).compile(sample)).succeeded();
   }
 }

@@ -1,6 +1,12 @@
 package io.kestrel.testing;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.net.URI;
+
+import io.kestrel.testing.TestingFakes.FakeHttpClient;
+import io.kestrel.testing.TestingFakes.FakeHttpResponse;
 
 import org.junit.jupiter.api.Test;
 
@@ -14,20 +20,16 @@ class KestrelTestingMiscTest {
 
   @Test
   void testKestrelClientException() {
-    var mockRes = org.mockito.Mockito.mock(KestrelClientResponse.class);
-    KestrelClientException ex = new KestrelClientException("msg", mockRes);
-    org.assertj.core.api.Assertions.assertThat(ex.getMessage()).isEqualTo("msg");
-    org.assertj.core.api.Assertions.assertThat(ex.getResponse()).isEqualTo(mockRes);
+    var fakeRes = new KestrelClientResponse(new FakeHttpResponse<>(500, "err"));
+    KestrelClientException ex = new KestrelClientException("msg", fakeRes);
+    assertThat(ex.getMessage()).isEqualTo("msg");
+    assertThat(ex.getResponse()).isSameAs(fakeRes);
   }
 
   @Test
   void testBearerTokenRejectsNullOrBlank() {
-    var req =
-        new KestrelClientRequest(
-            java.net.http.HttpClient.newHttpClient(),
-            "GET",
-            java.net.URI.create("http://localhost"));
+    var req = new KestrelClientRequest(new FakeHttpClient(), "GET", URI.create("http://localhost"));
     assertThatThrownBy(() -> req.bearerToken(" ")).isInstanceOf(IllegalArgumentException.class);
-    org.assertj.core.api.Assertions.assertThat(req.bearerToken("tok-123")).isSameAs(req);
+    assertThat(req.bearerToken("tok-123")).isSameAs(req);
   }
 }

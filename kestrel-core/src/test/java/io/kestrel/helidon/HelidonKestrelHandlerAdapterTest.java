@@ -2,18 +2,15 @@ package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.any;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.kestrel.Config;
 import io.kestrel.ConfigRequestHandler;
@@ -27,56 +24,56 @@ import io.kestrel.TraceContext;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaWriter;
 
-import io.helidon.http.HeaderNames;
-import io.helidon.http.ServerRequestHeaders;
-import io.helidon.webserver.http.ServerRequest;
-import io.helidon.webserver.http.ServerResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(MockitoExtension.class)
 @org.jspecify.annotations.NullUnmarked
 class HelidonKestrelHandlerAdapterTest {
 
-  @Mock private Config config;
-
+  private Config config;
   private HelidonKestrelHandlerAdapter adapter;
 
   @BeforeEach
   void setUp() {
+    config = Config.fromMap(Map.of());
     adapter = new HelidonKestrelHandlerAdapter(config);
   }
 
   @Test
   void testAdaptRequestHandler() throws Exception {
-    var helidonReq = mock(ServerRequest.class);
-    var helidonRes = mock(ServerResponse.class);
-    var kestrelHandler = mock(RequestHandler.class);
+    var helidonReq = new FakeServerRequest();
+    var helidonRes = new FakeServerResponse();
+    AtomicInteger calls = new AtomicInteger();
+    RequestHandler kestrelHandler =
+        (req, res) -> {
+          assertThat(req).isInstanceOf(HelidonKestrelRequest.class);
+          assertThat(res).isInstanceOf(HelidonKestrelResponse.class);
+          calls.incrementAndGet();
+        };
 
     var route = new Router.Route(HttpMethod.GET, "/", kestrelHandler, List.of());
-    var handler = adapter.adapt(route);
-    handler.handle(helidonReq, helidonRes);
+    adapter.adapt(route).handle(helidonReq, helidonRes);
 
-    verify(kestrelHandler, times(1))
-        .handle(any(HelidonKestrelRequest.class), any(HelidonKestrelResponse.class));
+    assertThat(calls.get()).isEqualTo(1);
   }
 
   @Test
   void testAdaptConfigRequestHandler() throws Exception {
-    var helidonReq = mock(ServerRequest.class);
-    var helidonRes = mock(ServerResponse.class);
-    var kestrelHandler = mock(ConfigRequestHandler.class);
+    var helidonReq = new FakeServerRequest();
+    var helidonRes = new FakeServerResponse();
+    AtomicInteger calls = new AtomicInteger();
+    ConfigRequestHandler kestrelHandler =
+        (req, res, cfg) -> {
+          assertThat(req).isInstanceOf(HelidonKestrelRequest.class);
+          assertThat(res).isInstanceOf(HelidonKestrelResponse.class);
+          assertThat(cfg).isSameAs(config);
+          calls.incrementAndGet();
+        };
 
     var route = new Router.Route(HttpMethod.GET, "/", kestrelHandler, List.of());
-    var handler = adapter.adapt(route);
-    handler.handle(helidonReq, helidonRes);
+    adapter.adapt(route).handle(helidonReq, helidonRes);
 
-    verify(kestrelHandler, times(1))
-        .handle(
-            any(HelidonKestrelRequest.class), any(HelidonKestrelResponse.class), any(Config.class));
+    assertThat(calls.get()).isEqualTo(1);
   }
 
   @Test
@@ -88,10 +85,12 @@ class HelidonKestrelHandlerAdapterTest {
           return true;
         };
     var adapterWithMapper = new HelidonKestrelHandlerAdapter(config, mapper);
-    var helidonReq = mock(ServerRequest.class);
-    var helidonRes = mock(ServerResponse.class);
-    var kestrelHandler = mock(RequestHandler.class);
-    doThrow(new IllegalStateException("boom")).when(kestrelHandler).handle(any(), any());
+    var helidonReq = new FakeServerRequest();
+    var helidonRes = new FakeServerResponse();
+    RequestHandler kestrelHandler =
+        (req, res) -> {
+          throw new IllegalStateException("boom");
+        };
 
     var route = new Router.Route(HttpMethod.GET, "/", kestrelHandler, List.of());
     adapterWithMapper.adapt(route).handle(helidonReq, helidonRes);
@@ -118,8 +117,8 @@ class HelidonKestrelHandlerAdapterTest {
         };
 
     var adapterWithMappers = new HelidonKestrelHandlerAdapter(config, globalMapper);
-    var helidonReq = mock(ServerRequest.class);
-    var helidonRes = mock(ServerResponse.class);
+    var helidonReq = new FakeServerRequest();
+    var helidonRes = new FakeServerResponse();
 
     RequestHandler argThrower =
         (req, res) -> {
@@ -146,9 +145,9 @@ class HelidonKestrelHandlerAdapterTest {
   }
 
   @Test
-  void testUnhandledExceptionRethrowsCleanly() throws Exception {
-    var helidonReq = mock(ServerRequest.class);
-    var helidonRes = mock(ServerResponse.class);
+  void testUnhandledExceptionRethrowsCleanly() {
+    var helidonReq = new FakeServerRequest();
+    var helidonRes = new FakeServerResponse();
 
     RequestHandler checkedHandler = (req, res) -> sneakyThrow(new IOException("checked"));
     assertThatThrownBy(
@@ -188,43 +187,56 @@ class HelidonKestrelHandlerAdapterTest {
 
   @Test
   void testAdaptResponseHandlerModes() throws Exception {
-    var helidonReq = mock(ServerRequest.class);
-    var helidonRes = mock(ServerResponse.class);
-    MediaWriter<String> writer = mock();
+    var helidonReq = new FakeServerRequest();
     var out = new ByteArrayOutputStream();
-    when(writer.contentType()).thenReturn("application/json");
-    when(helidonRes.outputStream()).thenReturn(out);
+    var helidonRes = new FakeServerResponse().outputStream(out);
+    MediaWriter<String> writer =
+        new MediaWriter<>() {
+          @Override
+          public String contentType() {
+            return "application/json";
+          }
+
+          @Override
+          public void write(String value, OutputStream target) {
+            try {
+              target.write(value.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+              throw new IllegalStateException(e);
+            }
+          }
+        };
 
     ResponseHandler writerHandler =
         req -> Response.status(202).header("X-Id", "1").body("v", writer);
     adapter
         .adapt(new Router.Route(HttpMethod.POST, "/", writerHandler, List.of()))
         .handle(helidonReq, helidonRes);
-    verify(helidonRes).status(202);
-    verify(helidonRes).header("X-Id", "1");
-    verify(writer).write("v", out);
+    assertThat(helidonRes.statusCode()).isEqualTo(202);
+    assertThat(helidonRes.headerValues("X-Id")).containsExactly("1");
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("v");
 
-    var emptyRes = mock(ServerResponse.class);
+    var emptyRes = new FakeServerResponse();
     ResponseHandler emptyHandler = req -> Response.noContent();
     adapter
         .adapt(new Router.Route(HttpMethod.DELETE, "/", emptyHandler, List.of()))
         .handle(helidonReq, emptyRes);
-    verify(emptyRes).status(204);
-    verify(emptyRes).send();
+    assertThat(emptyRes.statusCode()).isEqualTo(204);
+    assertThat(emptyRes.emptySendCount()).isEqualTo(1);
 
-    var textRes = mock(ServerResponse.class);
+    var textRes = new FakeServerResponse();
     ResponseHandler textHandler = req -> Response.ok("hi");
     adapter
         .adapt(new Router.Route(HttpMethod.GET, "/", textHandler, List.of()))
         .handle(helidonReq, textRes);
-    verify(textRes).status(200);
-    verify(textRes).send("hi");
+    assertThat(textRes.statusCode()).isEqualTo(200);
+    assertThat(textRes.sentStrings()).containsExactly("hi");
   }
 
   @Test
   void testAdaptResponseHandlerRejectsNullAndUnmappedObjectBody() {
-    var helidonReq = mock(ServerRequest.class);
-    var helidonRes = mock(ServerResponse.class);
+    var helidonReq = new FakeServerRequest();
+    var helidonRes = new FakeServerResponse();
 
     ResponseHandler nullHandler = req -> null;
     assertThatThrownBy(
@@ -248,13 +260,12 @@ class HelidonKestrelHandlerAdapterTest {
   @Test
   void testTraceContextBoundFromTraceparentAndXTraceIdAndGenerated() throws Exception {
     String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-    var tpHeaders = mock(ServerRequestHeaders.class);
-    when(tpHeaders.first(HeaderNames.create(HttpHeaderNames.TRACEPARENT)))
-        .thenReturn(Optional.of(traceparent));
-
-    var helidonReq = mock(ServerRequest.class);
-    when(helidonReq.headers()).thenReturn(tpHeaders);
-    var helidonRes = mock(ServerResponse.class);
+    var helidonReq =
+        new FakeServerRequest()
+            .headers(
+                FakeServerRequest.headersFromMap(
+                    Map.of(HttpHeaderNames.TRACEPARENT, List.of(traceparent))));
+    var helidonRes = new FakeServerResponse();
 
     StringBuilder captured = new StringBuilder();
     adapter
@@ -272,12 +283,9 @@ class HelidonKestrelHandlerAdapterTest {
         .handle(helidonReq, helidonRes);
     assertThat(captured.toString()).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736|00f067aa0ba902b7");
 
-    var xHeaders = mock(ServerRequestHeaders.class);
-    when(xHeaders.first(HeaderNames.create(HttpHeaderNames.TRACEPARENT)))
-        .thenReturn(Optional.empty());
-    when(xHeaders.first(HeaderNames.create(HttpHeaderNames.X_TRACE_ID)))
-        .thenReturn(Optional.of("custom-trace-42"));
-    when(helidonReq.headers()).thenReturn(xHeaders);
+    helidonReq.headers(
+        FakeServerRequest.headersFromMap(
+            Map.of(HttpHeaderNames.X_TRACE_ID, List.of("custom-trace-42"))));
 
     StringBuilder customCaptured = new StringBuilder();
     adapter

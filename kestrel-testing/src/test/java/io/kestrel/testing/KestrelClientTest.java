@@ -2,24 +2,17 @@ package io.kestrel.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 
 import io.kestrel.media.MediaWriter;
+import io.kestrel.testing.TestingFakes.FakeHttpClient;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 
 @org.jspecify.annotations.NullUnmarked
 class KestrelClientTest {
@@ -47,7 +40,7 @@ class KestrelClientTest {
   @Test
   void testQueryParamsWithExistingQuery() {
     var request =
-        new KestrelClientRequest(mock(HttpClient.class), "GET", URI.create("http://host/path?a=b"))
+        new KestrelClientRequest(new FakeHttpClient(), "GET", URI.create("http://host/path?a=b"))
             .queryParam("c", "d");
 
     assertThat(request.uri().toString()).isEqualTo("http://host/path?a=b&c=d");
@@ -74,43 +67,34 @@ class KestrelClientTest {
   }
 
   @Test
-  void testBodyWithMediaWriterSetsContentTypeWhenNonBlank() throws Exception {
-    HttpClient mockClient = mock(HttpClient.class);
-    HttpResponse<String> mockRes = mock();
-    when(mockClient.send(
-            any(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
-        .thenReturn(mockRes);
+  void testBodyWithMediaWriterSetsContentTypeWhenNonBlank() {
+    FakeHttpClient fakeClient = new FakeHttpClient();
 
     var request =
-        new KestrelClientRequest(mockClient, "POST", URI.create("http://host/data"))
+        new KestrelClientRequest(fakeClient, "POST", URI.create("http://host/data"))
             .body(new MyDto("test"), new MyDtoWriter("application/json"));
 
     request.exchange();
 
-    ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
-    verify(mockClient).send(captor.capture(), any());
-    assertThat(captor.getValue().headers().firstValue("Content-Type")).hasValue("application/json");
+    assertThat(fakeClient.sentRequests()).hasSize(1);
+    assertThat(fakeClient.sentRequests().getFirst().headers().firstValue("Content-Type"))
+        .hasValue("application/json");
   }
 
   @Test
-  void testBodyWithMediaWriterSkipsBlankOrNullContentType() throws Exception {
-    HttpClient mockClient = mock(HttpClient.class);
-    HttpResponse<String> mockRes = mock();
-    when(mockClient.send(
-            any(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
-        .thenReturn(mockRes);
+  void testBodyWithMediaWriterSkipsBlankOrNullContentType() {
+    FakeHttpClient fakeClient = new FakeHttpClient();
 
-    new KestrelClientRequest(mockClient, "POST", URI.create("http://host/null"))
+    new KestrelClientRequest(fakeClient, "POST", URI.create("http://host/null"))
         .body(new MyDto("a"), new MyDtoWriter(null))
         .exchange();
 
-    new KestrelClientRequest(mockClient, "POST", URI.create("http://host/blank"))
+    new KestrelClientRequest(fakeClient, "POST", URI.create("http://host/blank"))
         .body(new MyDto("b"), new MyDtoWriter("  "))
         .exchange();
 
-    ArgumentCaptor<HttpRequest> captor = ArgumentCaptor.forClass(HttpRequest.class);
-    verify(mockClient, org.mockito.Mockito.times(2)).send(captor.capture(), any());
-    for (HttpRequest sent : captor.getAllValues()) {
+    assertThat(fakeClient.sentRequests()).hasSize(2);
+    for (var sent : fakeClient.sentRequests()) {
       assertThat(sent.headers().firstValue("Content-Type")).isEmpty();
     }
   }
@@ -123,27 +107,21 @@ class KestrelClientTest {
   }
 
   @Test
-  void testExchange() throws Exception {
-    HttpClient mockClient = mock(HttpClient.class);
-    HttpResponse<String> mockRes = mock();
-    when(mockClient.send(
-            any(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
-        .thenReturn(mockRes);
+  void testExchange() {
+    FakeHttpClient fakeClient = new FakeHttpClient();
 
-    var request = new KestrelClientRequest(mockClient, "GET", URI.create("http://host"));
-
+    var request = new KestrelClientRequest(fakeClient, "GET", URI.create("http://host"));
     var response = request.exchange();
 
     assertThat(response).isNotNull();
-    verify(mockClient).send(any(), any());
+    assertThat(fakeClient.sentRequests()).hasSize(1);
   }
 
   @Test
-  void testExchangeFailure() throws Exception {
-    HttpClient mockClient = mock(HttpClient.class);
-    when(mockClient.send(any(), any())).thenThrow(new IOException("boom"));
+  void testExchangeFailure() {
+    FakeHttpClient fakeClient = new FakeHttpClient().failing(new IOException("boom"));
 
-    var request = new KestrelClientRequest(mockClient, "GET", URI.create("http://host"));
+    var request = new KestrelClientRequest(fakeClient, "GET", URI.create("http://host"));
 
     assertThatThrownBy(request::exchange)
         .isInstanceOf(KestrelClientConnectionException.class)

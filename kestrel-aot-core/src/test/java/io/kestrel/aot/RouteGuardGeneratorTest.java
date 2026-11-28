@@ -27,7 +27,6 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeSpec;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 
 public class RouteGuardGeneratorTest {
 
@@ -151,18 +150,44 @@ public class RouteGuardGeneratorTest {
   @Test
   void defaultSpiMethodsReturnEmpty() {
     RouteGuardGenerator noop = new RouteGuardGenerator() {};
-    noop.init(Mockito.mock(ProcessingEnvironment.class));
-    assertThat(noop.requiredBeans(Mockito.mock(TypeElement.class), List.of())).isEmpty();
-    assertThat(
-            noop.generateRouteGuard(
-                Mockito.mock(TypeElement.class),
-                Mockito.mock(ExecutableElement.class),
-                TypeSpec.classBuilder("Dummy"),
-                Map.of()))
-        .isEmpty();
-    assertThat(
-            noop.generateParameterBinding(
-                Mockito.mock(VariableElement.class), "x", TypeSpec.classBuilder("Dummy")))
-        .isEmpty();
+    var runner =
+        new javax.annotation.processing.AbstractProcessor() {
+          @Override
+          public Set<String> getSupportedAnnotationTypes() {
+            return Set.of("*");
+          }
+
+          @Override
+          public javax.lang.model.SourceVersion getSupportedSourceVersion() {
+            return javax.lang.model.SourceVersion.latestSupported();
+          }
+
+          @Override
+          public boolean process(
+              Set<? extends TypeElement> annotations,
+              javax.annotation.processing.RoundEnvironment roundEnv) {
+            if (roundEnv.processingOver()) {
+              return false;
+            }
+            TypeElement type = processingEnv.getElementUtils().getTypeElement("com.example.Sample");
+            ExecutableElement method =
+                javax.lang.model.util.ElementFilter.methodsIn(type.getEnclosedElements())
+                    .getFirst();
+            VariableElement param = method.getParameters().getFirst();
+            noop.init(processingEnv);
+            assertThat(noop.requiredBeans(type, List.of(method))).isEmpty();
+            assertThat(
+                    noop.generateRouteGuard(type, method, TypeSpec.classBuilder("Dummy"), Map.of()))
+                .isEmpty();
+            assertThat(noop.generateParameterBinding(param, "x", TypeSpec.classBuilder("Dummy")))
+                .isEmpty();
+            return false;
+          }
+        };
+    JavaFileObject sample =
+        JavaFileObjects.forSourceString(
+            "com.example.Sample",
+            "package com.example; public class Sample { public void run(String arg) {} }");
+    assertThat(Compiler.javac().withProcessors(runner).compile(sample)).succeeded();
   }
 }

@@ -2,15 +2,10 @@ package io.kestrel.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpHeaders;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -18,14 +13,11 @@ import java.util.Map;
 import io.kestrel.MimeTypes;
 import io.kestrel.ProblemDetail;
 import io.kestrel.media.MediaReader;
+import io.kestrel.testing.TestingFakes.FakeHttpResponse;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(MockitoExtension.class)
 @org.jspecify.annotations.NullUnmarked
 class KestrelClientResponseTest {
 
@@ -42,54 +34,48 @@ class KestrelClientResponseTest {
         return List.of(new TestPojo("test", 1));
       };
 
-  @Mock private HttpResponse<String> httpResponse;
-
+  private FakeHttpResponse<String> httpResponse;
   private KestrelClientResponse kestrelResponse;
 
   @BeforeEach
   void setUp() {
+    httpResponse = new FakeHttpResponse<>(200, "");
     kestrelResponse = new KestrelClientResponse(httpResponse);
   }
 
   @Test
   void testExpectStatus() {
-    when(httpResponse.statusCode()).thenReturn(200);
+    httpResponse.statusCode(200);
     kestrelResponse.expectStatus(200);
-    verify(httpResponse, times(1)).statusCode();
   }
 
   @Test
   void testExpectHeader() {
-    HttpHeaders headers =
-        HttpHeaders.of(Map.of("Content-Type", List.of("application/json")), (n, v) -> true);
-    when(httpResponse.headers()).thenReturn(headers);
+    httpResponse.headers(
+        HttpHeaders.of(Map.of("Content-Type", List.of("application/json")), (n, v) -> true));
     kestrelResponse.expectHeader("Content-Type", "application/json");
-    verify(httpResponse, times(1)).headers();
   }
 
   @Test
   void testExpectStatusFailure() {
-    when(httpResponse.statusCode()).thenReturn(500);
+    httpResponse.statusCode(500);
     assertThatThrownBy(() -> kestrelResponse.expectStatus(200)).isInstanceOf(AssertionError.class);
   }
 
   @Test
   void testExpectHeaderFailure() {
-    HttpHeaders headers = HttpHeaders.of(Map.of(), (n, v) -> true);
-    when(httpResponse.headers()).thenReturn(headers);
+    httpResponse.headers(HttpHeaders.of(Map.of(), (n, v) -> true));
     assertThatThrownBy(() -> kestrelResponse.expectHeader("X-Missing", "value"))
         .isInstanceOf(AssertionError.class);
   }
 
   @Test
   void testExpectNoHeader() {
-    HttpHeaders empty = HttpHeaders.of(Map.of(), (n, v) -> true);
-    when(httpResponse.headers()).thenReturn(empty);
+    httpResponse.headers(HttpHeaders.of(Map.of(), (n, v) -> true));
     kestrelResponse.expectNoHeader("Access-Control-Allow-Origin");
 
-    HttpHeaders present =
-        HttpHeaders.of(Map.of("Access-Control-Allow-Origin", List.of("*")), (n, v) -> true);
-    when(httpResponse.headers()).thenReturn(present);
+    httpResponse.headers(
+        HttpHeaders.of(Map.of("Access-Control-Allow-Origin", List.of("*")), (n, v) -> true));
     assertThatThrownBy(() -> kestrelResponse.expectNoHeader("Access-Control-Allow-Origin"))
         .isInstanceOf(AssertionError.class);
   }
@@ -102,9 +88,7 @@ class KestrelClientResponseTest {
     HttpHeaders headers =
         HttpHeaders.of(
             Map.of("Content-Type", List.of(MimeTypes.APPLICATION_PROBLEM_JSON)), (n, v) -> true);
-    when(httpResponse.statusCode()).thenReturn(404);
-    when(httpResponse.headers()).thenReturn(headers);
-    when(httpResponse.body()).thenReturn(json);
+    httpResponse.statusCode(404).headers(headers).body(json);
 
     ProblemDetail problem =
         kestrelResponse
@@ -120,23 +104,22 @@ class KestrelClientResponseTest {
             .get();
     assertThat(problem.title()).isEqualTo("Not Found");
 
-    when(httpResponse.statusCode()).thenReturn(400);
+    httpResponse.statusCode(400);
     assertThatThrownBy(() -> kestrelResponse.expectProblemDetail())
         .isInstanceOf(AssertionError.class);
   }
 
   @Test
   void testExpectBodyString() {
-    when(httpResponse.body()).thenReturn("Hello");
+    httpResponse.body("Hello");
     kestrelResponse.expectBody().isEqualTo("Hello");
     kestrelResponse.expectBody().contains("ell");
     assertThat(kestrelResponse.expectBody().get()).isEqualTo("Hello");
-    verify(httpResponse, atLeastOnce()).body();
   }
 
   @Test
   void testExpectBodyWithMediaReader() {
-    when(httpResponse.body()).thenReturn("{\"name\":\"test\",\"value\":1}");
+    httpResponse.body("{\"name\":\"test\",\"value\":1}");
     kestrelResponse.expectBody(POJO_READER).isEqualTo(new TestPojo("test", 1));
     kestrelResponse.expectBody(POJO_READER).contains("name=test");
     assertThat(kestrelResponse.expectBody(POJO_READER).get()).isEqualTo(new TestPojo("test", 1));
@@ -147,12 +130,11 @@ class KestrelClientResponseTest {
               assertThat(pojo.name()).isEqualTo("test");
               assertThat(pojo.value()).isEqualTo(1);
             });
-    verify(httpResponse, atLeastOnce()).body();
   }
 
   @Test
   void testExpectBodyListWithMediaReader() {
-    when(httpResponse.body()).thenReturn("[{\"name\":\"test\",\"value\":1}]");
+    httpResponse.body("[{\"name\":\"test\",\"value\":1}]");
     var listAssertion = kestrelResponse.expectBodyList(POJO_LIST_READER);
     listAssertion.hasSize(1);
     listAssertion.containsExactly(new TestPojo("test", 1));

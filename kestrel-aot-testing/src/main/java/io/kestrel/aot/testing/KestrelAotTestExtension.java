@@ -1,7 +1,6 @@
 package io.kestrel.aot.testing;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -134,29 +133,13 @@ public class KestrelAotTestExtension
       Object target = isStatic ? null : testInstance;
       Object value = field.get(target);
       if (value == null) {
-        value = createMockitoMock(field);
-        field.set(target, value);
+        throw new IllegalStateException(
+            "@MockBean field '"
+                + field.getName()
+                + "' must be initialized with a fake or stub instance");
       }
       overrides.put(field.getType(), value);
     }
     return overrides;
-  }
-
-  private static Object createMockitoMock(Field field) {
-    try {
-      Class<?> mockito = Class.forName("org.mockito.Mockito");
-      Method mockMethod = mockito.getMethod("mock", Class.class);
-      return mockMethod.invoke(null, field.getType());
-    } catch (ClassNotFoundException e) {
-      throw new IllegalStateException(
-          "@MockBean field '"
-              + field.getName()
-              + "' is null and Mockito is not on the test classpath. "
-              + "Initialize the field with a fake/stub or add mockito-core to test dependencies.",
-          e);
-    } catch (ReflectiveOperationException e) {
-      throw new IllegalStateException(
-          "Failed to create Mockito mock for @MockBean field '" + field.getName() + "'", e);
-    }
   }
 }

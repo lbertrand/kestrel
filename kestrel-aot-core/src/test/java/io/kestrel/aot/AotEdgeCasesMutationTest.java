@@ -151,7 +151,7 @@ class AotEdgeCasesMutationTest {
   }
 
   @Test
-  void beanWiringPlanIsEmptyReflectsConfigAndBeansState() {
+  void beanWiringPlanIsEmptyAndContextResolvesVarsUsingJavacElements() {
     var appClass = com.palantir.javapoet.CodeBlock.of("test.App");
     var emptyPlan =
         new BeanWiringPlan(false, appClass, false, java.util.List.of(), java.util.Map.of());
@@ -161,24 +161,6 @@ class AotEdgeCasesMutationTest {
         new BeanWiringPlan(false, appClass, true, java.util.List.of(), java.util.Map.of());
     assertThat(configOnlyPlan.isEmpty()).isFalse();
     assertThat(configOnlyPlan.needsConfig()).isTrue();
-    var beanOnlyPlan =
-        new BeanWiringPlan(
-            false,
-            appClass,
-            false,
-            java.util.List.of(
-                new BeanWiringPlan.WiredBean(
-                    "b0",
-                    com.palantir.javapoet.ClassName.OBJECT,
-                    org.mockito.Mockito.mock(javax.lang.model.type.TypeMirror.class),
-                    java.util.List.of(),
-                    BeanWiringPlan.LifecycleKind.NONE,
-                    java.util.List.of(),
-                    appClass)),
-            java.util.Map.of());
-    assertThat(beanOnlyPlan.isEmpty()).isFalse();
-    assertThat(beanOnlyPlan.needsConfig()).isFalse();
-    assertThat(beanOnlyPlan.hasErrors()).isFalse();
     assertThat(BeanWiringPlan.empty().hasErrors()).isFalse();
     assertThat(
             new BeanWiringPlan(true, null, false, java.util.List.of(), java.util.Map.of())
@@ -187,41 +169,78 @@ class AotEdgeCasesMutationTest {
     assertThat(new CoreAotExtension().getKestrelAppElement()).isNull();
     assertThat(new RouteAnnotationExtension().contributeToApplication("b")).isEmpty();
     assertThat(new ExceptionHandlerAotExtension().contributeToApplication("b")).isEmpty();
+
     var proc = new KestrelAotProcessor();
     assertThat(proc.getSupportedAnnotationTypes()).contains("*");
-    var roundEnv = org.mockito.Mockito.mock(javax.annotation.processing.RoundEnvironment.class);
-    assertThat(proc.process(java.util.Set.of(), roundEnv)).isFalse();
-  }
 
-  @Test
-  void beanWiringPlanContextResolvesVarsAndFallbackConstructor() {
-    var appClass = com.palantir.javapoet.CodeBlock.of("test.App");
-    var planWithConfig =
-        new BeanWiringPlan(
-            false,
-            appClass,
-            true,
-            java.util.List.of(),
-            java.util.Map.of("test.MappedBean", "mappedBean"));
-    var testCtx = planWithConfig.context(true);
-    assertThat(testCtx.configVar()).isEqualTo(BeanWiringPlan.STARTUP_CONFIG_VAR);
-    assertThat(testCtx.isTestMode()).isTrue();
-    assertThat(testCtx.controllersFilterVar()).isEqualTo(BeanWiringPlan.CONTROLLERS_VAR);
+    var inspector =
+        new javax.annotation.processing.AbstractProcessor() {
+          @Override
+          public java.util.Set<String> getSupportedAnnotationTypes() {
+            return java.util.Set.of("*");
+          }
 
-    var prodCtx =
-        new BeanWiringPlan(false, appClass, false, java.util.List.of(), java.util.Map.of())
-            .context(false);
-    assertThat(prodCtx.configVar()).isNull();
-    assertThat(prodCtx.isTestMode()).isFalse();
-    assertThat(prodCtx.controllersFilterVar()).isNull();
+          @Override
+          public javax.lang.model.SourceVersion getSupportedSourceVersion() {
+            return javax.lang.model.SourceVersion.latestSupported();
+          }
 
-    javax.lang.model.element.TypeElement mapped =
-        org.mockito.Mockito.mock(javax.lang.model.element.TypeElement.class);
-    javax.lang.model.element.Name mappedName =
-        org.mockito.Mockito.mock(javax.lang.model.element.Name.class);
-    org.mockito.Mockito.when(mappedName.toString()).thenReturn("test.MappedBean");
-    org.mockito.Mockito.when(mapped.getQualifiedName()).thenReturn(mappedName);
-    assertThat(testCtx.resolve(mapped).toString()).isEqualTo("mappedBean");
+          @Override
+          public boolean process(
+              java.util.Set<? extends javax.lang.model.element.TypeElement> annotations,
+              javax.annotation.processing.RoundEnvironment roundEnv) {
+            if (roundEnv.processingOver()) {
+              return false;
+            }
+            var mapped = processingEnv.getElementUtils().getTypeElement("test.MappedBean");
+            var beanOnlyPlan =
+                new BeanWiringPlan(
+                    false,
+                    appClass,
+                    false,
+                    java.util.List.of(
+                        new BeanWiringPlan.WiredBean(
+                            "b0",
+                            com.palantir.javapoet.ClassName.OBJECT,
+                            mapped.asType(),
+                            java.util.List.of(),
+                            BeanWiringPlan.LifecycleKind.NONE,
+                            java.util.List.of(),
+                            appClass)),
+                    java.util.Map.of());
+            assertThat(beanOnlyPlan.isEmpty()).isFalse();
+            assertThat(beanOnlyPlan.needsConfig()).isFalse();
+            assertThat(beanOnlyPlan.hasErrors()).isFalse();
+
+            var planWithConfig =
+                new BeanWiringPlan(
+                    false,
+                    appClass,
+                    true,
+                    java.util.List.of(),
+                    java.util.Map.of("test.MappedBean", "mappedBean"));
+            var testCtx = planWithConfig.context(true);
+            assertThat(testCtx.configVar()).isEqualTo(BeanWiringPlan.STARTUP_CONFIG_VAR);
+            assertThat(testCtx.isTestMode()).isTrue();
+            assertThat(testCtx.controllersFilterVar()).isEqualTo(BeanWiringPlan.CONTROLLERS_VAR);
+
+            var prodCtx =
+                new BeanWiringPlan(false, appClass, false, java.util.List.of(), java.util.Map.of())
+                    .context(false);
+            assertThat(prodCtx.configVar()).isNull();
+            assertThat(prodCtx.isTestMode()).isFalse();
+            assertThat(prodCtx.controllersFilterVar()).isNull();
+            assertThat(testCtx.resolve(mapped).toString()).isEqualTo("mappedBean");
+
+            proc.init(processingEnv);
+            assertThat(proc.process(java.util.Set.of(), roundEnv)).isFalse();
+            return false;
+          }
+        };
+    var mappedSrc =
+        JavaFileObjects.forSourceString(
+            "test.MappedBean", "package test; public class MappedBean {}");
+    assertThat(javac().withProcessors(inspector).compile(mappedSrc)).succeeded();
   }
 
   @Test

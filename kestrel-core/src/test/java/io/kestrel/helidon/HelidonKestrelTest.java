@@ -2,11 +2,6 @@ package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -16,56 +11,49 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelApplication;
-import io.kestrel.KestrelFilter;
 import io.kestrel.LifecycleComponent;
 import io.kestrel.RouteProvider;
 import io.kestrel.ServerFeature;
 
+import io.helidon.webserver.spi.ServerFeature.ServerFeatureContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(MockitoExtension.class)
 @org.jspecify.annotations.NullUnmarked
 class HelidonKestrelTest {
 
-  @Mock private LifecycleComponent component;
-
+  private RecordingLifecycle component;
   private HelidonKestrel kestrel;
 
   @BeforeEach
   void setUp() {
-    var port = Optional.of(0); // Use port 0 to avoid conflicts
-    var host = Optional.of("localhost");
-    var shutdownTimeout = Optional.<Duration>empty();
-    var routeProviders = Collections.<RouteProvider>emptyList();
-    var filters = Collections.<KestrelFilter>emptyList();
-    var components = List.of(component);
-    var serverFeatures = Collections.<ServerFeature>emptyList();
-
+    component = new RecordingLifecycle();
     kestrel =
         new HelidonKestrel(
-            port, host, shutdownTimeout, routeProviders, filters, components, serverFeatures);
+            Optional.of(0),
+            Optional.of("localhost"),
+            Optional.empty(),
+            Collections.emptyList(),
+            Collections.emptyList(),
+            List.of(component),
+            Collections.emptyList());
   }
 
   @Test
   void testStartAndStop() {
     kestrel.start();
-    verify(component, times(1)).start();
+    assertThat(component.starts.get()).isEqualTo(1);
 
     kestrel.stop();
-    verify(component, times(1)).stop(any());
+    assertThat(component.stops.get()).isEqualTo(1);
   }
 
   @Test
   void testWithRoutes() {
-    var port = Optional.of(0);
-    var host = Optional.of("localhost");
     var routeProvider =
         (RouteProvider)
             r -> {
@@ -78,7 +66,13 @@ class HelidonKestrelTest {
 
     HelidonKestrel k =
         new HelidonKestrel(
-            port, host, Optional.empty(), List.of(routeProvider), List.of(), List.of(), List.of());
+            Optional.of(0),
+            Optional.of("localhost"),
+            Optional.empty(),
+            List.of(routeProvider),
+            List.of(),
+            List.of(),
+            List.of());
 
     k.start();
     assertThat(k.actualPort()).isGreaterThan(0);
@@ -87,38 +81,59 @@ class HelidonKestrelTest {
 
   @Test
   void testWithValidServerFeature() {
-    var port = Optional.of(0);
-    var host = Optional.of("localhost");
+    AtomicInteger calls = new AtomicInteger();
+    AtomicInteger setupCalls = new AtomicInteger();
+    io.helidon.webserver.spi.ServerFeature helidonSp =
+        new io.helidon.webserver.spi.ServerFeature() {
+          @Override
+          public void setup(ServerFeatureContext featureContext) {
+            setupCalls.incrementAndGet();
+          }
 
-    HelidonServerFeature mockFeature = mock(HelidonServerFeature.class);
-    when(mockFeature.helidonFeature())
-        .thenReturn(mock(io.helidon.webserver.spi.ServerFeature.class));
+          @Override
+          public String name() {
+            return "test-feature";
+          }
+
+          @Override
+          public String type() {
+            return "test";
+          }
+        };
+    HelidonServerFeature feature =
+        () -> {
+          calls.incrementAndGet();
+          return helidonSp;
+        };
 
     HelidonKestrel k =
         new HelidonKestrel(
-            port, host, Optional.empty(), List.of(), List.of(), List.of(), List.of(mockFeature));
+            Optional.of(0),
+            Optional.of("localhost"),
+            Optional.empty(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(feature));
 
     k.start();
     k.stop();
-    verify(mockFeature).helidonFeature();
+    assertThat(calls.get()).isEqualTo(1);
+    assertThat(setupCalls.get()).isEqualTo(1);
   }
 
   @Test
   void shouldThrowOnUnknownServerFeature() {
-    var port = Optional.of(0);
-    var host = Optional.of("localhost");
-    var shutdownTimeout = Optional.<Duration>empty();
-    var routeProviders = List.<RouteProvider>of();
-    var filters = List.<KestrelFilter>of();
-    var components = List.<LifecycleComponent>of();
-
-    // Use a non-Helidon ServerFeature
     ServerFeature unknownFeature = new ServerFeature() {};
-    var serverFeatures = List.of(unknownFeature);
-
     HelidonKestrel k =
         new HelidonKestrel(
-            port, host, shutdownTimeout, routeProviders, filters, components, serverFeatures);
+            Optional.of(0),
+            Optional.of("localhost"),
+            Optional.empty(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(unknownFeature));
 
     assertThatThrownBy(k::start)
         .isInstanceOf(IllegalArgumentException.class)
@@ -176,8 +191,39 @@ class HelidonKestrelTest {
 
   @Test
   void kestrelApplicationDefaultTestMethodDelegatesToCreateApp() {
-    Kestrel expected = mock(Kestrel.class);
+    Kestrel expected = new StubKestrel();
     KestrelApplication app = () -> expected;
     assertThat(app.createApp(Set.of(String.class), Map.of())).isSameAs(expected);
+  }
+
+  private static final class RecordingLifecycle implements LifecycleComponent {
+    final AtomicInteger starts = new AtomicInteger();
+    final AtomicInteger stops = new AtomicInteger();
+
+    @Override
+    public void start() {
+      starts.incrementAndGet();
+    }
+
+    @Override
+    public void stop(Duration timeout) {
+      stops.incrementAndGet();
+    }
+  }
+
+  private static final class StubKestrel implements Kestrel {
+    @Override
+    public void start() {}
+
+    @Override
+    public void start(int port) {}
+
+    @Override
+    public void stop() {}
+
+    @Override
+    public int actualPort() {
+      return 0;
+    }
   }
 }

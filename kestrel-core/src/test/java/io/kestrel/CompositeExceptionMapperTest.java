@@ -1,7 +1,6 @@
 package io.kestrel;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,8 +12,8 @@ import org.junit.jupiter.api.Test;
 @org.jspecify.annotations.NullUnmarked
 class CompositeExceptionMapperTest {
 
-  private final KestrelRequest req = mock(KestrelRequest.class);
-  private final KestrelResponse res = mock(KestrelResponse.class);
+  private final KestrelRequest req = new TestKestrelFakes.FakeRequest();
+  private final KestrelResponse res = new TestKestrelFakes.FakeResponse();
 
   @Test
   void shouldPrioritizeSubclassOverSuperclassRegardlessOfRegistrationOrder() {

@@ -1,8 +1,10 @@
 package io.kestrel.testing;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.function.Supplier;
 
 import io.kestrel.Kestrel;
 
@@ -22,6 +24,17 @@ public class KestrelTestExtension
       ExtensionContext.Namespace.create(KestrelTestExtension.class);
   private static final String KESTREL_SERVER_KEY = "KESTREL_SERVER";
   private static final String KESTREL_CLIENT_KEY = "KESTREL_CLIENT";
+
+  private final Supplier<Optional<KestrelAppProvider>> providerLoader;
+
+  /** Creates a {@link KestrelTestExtension} using {@link ServiceLoader} discovery. */
+  public KestrelTestExtension() {
+    this(() -> ServiceLoader.load(KestrelAppProvider.class).findFirst());
+  }
+
+  KestrelTestExtension(Supplier<Optional<KestrelAppProvider>> providerLoader) {
+    this.providerLoader = Objects.requireNonNull(providerLoader, "providerLoader must not be null");
+  }
 
   @Override
   public void beforeAll(ExtensionContext context) throws Exception {
@@ -72,8 +85,8 @@ public class KestrelTestExtension
       }
     } else {
       // Fall back to ServiceLoader for implicit providers
-      return ServiceLoader.load(KestrelAppProvider.class)
-          .findFirst()
+      return providerLoader
+          .get()
           .orElseThrow(
               () ->
                   new IllegalStateException(

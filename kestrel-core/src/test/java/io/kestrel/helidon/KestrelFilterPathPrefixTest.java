@@ -2,8 +2,6 @@ package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -11,11 +9,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import io.kestrel.FilterChain;
 import io.kestrel.Kestrel;
 import io.kestrel.KestrelFilter;
-import io.kestrel.KestrelRequest;
-import io.kestrel.KestrelResponse;
+import io.kestrel.TestKestrelFakes.FakeRequest;
+import io.kestrel.TestKestrelFakes.FakeResponse;
 
 import org.junit.jupiter.api.Test;
 
@@ -120,11 +117,7 @@ class KestrelFilterPathPrefixTest {
   private static void assertPathMatches(
       KestrelFilter filter, String path, boolean expectedHit, AtomicInteger hits) {
     int before = hits.get();
-    KestrelRequest req = mock(KestrelRequest.class);
-    when(req.path()).thenReturn(path);
-    KestrelResponse res = mock(KestrelResponse.class);
-    FilterChain chain = mock(FilterChain.class);
-    filter.filter(req, res, chain);
+    filter.filter(new FakeRequest().path(path), new FakeResponse(), () -> {});
     assertThat(hits.get() - before).isEqualTo(expectedHit ? 1 : 0);
   }
 }

@@ -8,9 +8,8 @@ import java.lang.annotation.Target;
 /**
  * Declares a bean override in a {@link KestrelAotTest} class.
  *
- * <p>If the field is already initialized (e.g., to a fake or stub), that instance is wired into the
- * AOT application. If the field is {@code null} and Mockito is available on the test classpath, a
- * Mockito mock is created automatically and assigned to the field.
+ * <p>The field must be initialized with a fake or stub instance, which is wired directly into the
+ * AOT application without runtime mocking or reflection.
  */
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.RUNTIME)
