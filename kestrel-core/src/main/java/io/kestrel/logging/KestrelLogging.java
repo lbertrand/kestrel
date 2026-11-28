@@ -53,9 +53,11 @@ public final class KestrelLogging {
     try {
       for (Handler handler : Logger.getLogger("").getHandlers()) {
         Formatter current = handler.getFormatter();
+        if (current == null) {
+          continue;
+        }
         if (!(current instanceof JsonLogFormatter)) {
-          PREVIOUS_FORMATTERS.putIfAbsent(
-              handler, current != null ? current : new SimpleFormatter());
+          PREVIOUS_FORMATTERS.putIfAbsent(handler, current);
         }
         handler.setFormatter(formatter);
       }
@@ -92,15 +94,18 @@ public final class KestrelLogging {
     LOCK.lock();
     try {
       Handler[] handlers = Logger.getLogger("").getHandlers();
-      if (handlers.length == 0) {
-        return false;
-      }
+      boolean foundFormattingHandler = false;
       for (Handler handler : handlers) {
-        if (!(handler.getFormatter() instanceof JsonLogFormatter)) {
+        Formatter current = handler.getFormatter();
+        if (current == null) {
+          continue;
+        }
+        foundFormattingHandler = true;
+        if (!(current instanceof JsonLogFormatter)) {
           return false;
         }
       }
-      return true;
+      return foundFormattingHandler;
     } finally {
       LOCK.unlock();
     }

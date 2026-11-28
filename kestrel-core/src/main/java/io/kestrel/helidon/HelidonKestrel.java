@@ -200,6 +200,7 @@ public final class HelidonKestrel implements Kestrel {
     WebServer built = serverConfigBuilder.build();
     this.server.set(built);
     built.start();
+    KestrelLogging.configure(this.config);
     this.port = built.port(); // Update port after starting
   }
 

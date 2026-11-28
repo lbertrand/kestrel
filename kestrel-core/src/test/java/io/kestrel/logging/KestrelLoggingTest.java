@@ -26,8 +26,15 @@ class KestrelLoggingTest {
   @Test
   void enablesJsonIdempotentlyAndRestoresPreviousFormatters() {
     Logger root = Logger.getLogger("");
-    Formatter original =
-        root.getHandlers().length > 0 ? root.getHandlers()[0].getFormatter() : null;
+    Handler targetHandler = null;
+    Formatter original = null;
+    for (Handler handler : root.getHandlers()) {
+      if (handler.getFormatter() != null) {
+        targetHandler = handler;
+        original = handler.getFormatter();
+        break;
+      }
+    }
 
     KestrelLogging.enableJson();
     assertThat(KestrelLogging.isJsonEnabled()).isTrue();
@@ -36,14 +43,16 @@ class KestrelLoggingTest {
     KestrelLogging.enableJson(new JsonLogFormatter(true));
     assertThat(KestrelLogging.isJsonEnabled()).isTrue();
     for (Handler handler : root.getHandlers()) {
-      assertThat(handler.getFormatter()).isInstanceOf(JsonLogFormatter.class);
-      assertThat(((JsonLogFormatter) handler.getFormatter()).includeEmptyTraceId()).isTrue();
+      if (handler.getFormatter() != null) {
+        assertThat(handler.getFormatter()).isInstanceOf(JsonLogFormatter.class);
+        assertThat(((JsonLogFormatter) handler.getFormatter()).includeEmptyTraceId()).isTrue();
+      }
     }
 
     KestrelLogging.restoreDefault();
     assertThat(KestrelLogging.isJsonEnabled()).isFalse();
-    if (original != null && root.getHandlers().length > 0) {
-      assertThat(root.getHandlers()[0].getFormatter()).isSameAs(original);
+    if (targetHandler != null && original != null) {
+      assertThat(targetHandler.getFormatter()).isSameAs(original);
     }
   }
 
@@ -91,5 +100,37 @@ class KestrelLoggingTest {
             KestrelLogging.isAccessLogEnabled(
                 Config.fromMap(Map.of(KestrelLogging.ACCESS_LOG_KEY, "true"))))
         .isTrue();
+  }
+
+  @Test
+  void ignoresNullFormatterSentinelHandlersLikeHelidonKeepLoggingActiveHandler() {
+    Handler sentinel =
+        new Handler() {
+          @Override
+          public void publish(LogRecord record) {}
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    Logger root = Logger.getLogger("");
+    KestrelLogging.enableJson();
+    root.addHandler(sentinel);
+    try {
+      assertThat(sentinel.getFormatter()).isNull();
+      assertThat(KestrelLogging.isJsonEnabled()).isTrue();
+
+      KestrelLogging.enableJson();
+      assertThat(sentinel.getFormatter()).isNull();
+      assertThat(KestrelLogging.isJsonEnabled()).isTrue();
+
+      KestrelLogging.restoreDefault();
+      assertThat(sentinel.getFormatter()).isNull();
+      assertThat(KestrelLogging.isJsonEnabled()).isFalse();
+    } finally {
+      root.removeHandler(sentinel);
+    }
   }
 }
