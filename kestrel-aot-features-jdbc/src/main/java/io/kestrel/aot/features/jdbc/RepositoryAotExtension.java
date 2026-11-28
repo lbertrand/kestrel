@@ -143,6 +143,10 @@ public class RepositoryAotExtension implements KestrelAotExtension {
       error(iface, "@Repository can only be applied to interfaces: " + fqcn);
       return;
     }
+    String databaseQualifier = extractDatabaseQualifier(iface);
+    if (databaseQualifier != null && databaseQualifier.isEmpty()) {
+      return;
+    }
     CrudSpec crudSpec = requireAnalyzer().resolveCrudSpec(iface);
     if (crudSpec != null && !crudSpec.valid()) {
       return;
@@ -163,8 +167,23 @@ public class RepositoryAotExtension implements KestrelAotExtension {
       methods.add(methodSpec);
     }
     if (!hasMethodErrors) {
-      pendingRepos.put(fqcn, new RepoSpec(iface, crudSpec, overridesWith, methods));
+      pendingRepos.put(
+          fqcn, new RepoSpec(iface, crudSpec, overridesWith, databaseQualifier, methods));
     }
+  }
+
+  private @Nullable String extractDatabaseQualifier(TypeElement iface) {
+    Repository repoAnn = iface.getAnnotation(Repository.class);
+    String rawDb = repoAnn != null ? repoAnn.database() : "";
+    if (rawDb.isEmpty()) {
+      return null;
+    }
+    String trimmed = rawDb.trim();
+    if (trimmed.isEmpty()) {
+      error(iface, "@Repository database qualifier must not be blank");
+      return "";
+    }
+    return trimmed;
   }
 
   private static List<ExecutableElement> abstractMethods(TypeElement iface) {
@@ -223,5 +242,6 @@ public class RepositoryAotExtension implements KestrelAotExtension {
       TypeElement interfaceType,
       @Nullable CrudSpec crudSpec,
       boolean overridesWith,
+      @Nullable String databaseQualifier,
       List<RepoMethodSpec> methods) {}
 }

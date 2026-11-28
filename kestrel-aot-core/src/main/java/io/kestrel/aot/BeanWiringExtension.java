@@ -20,6 +20,7 @@ import javax.tools.Diagnostic;
 import io.kestrel.aot.annotations.Bean;
 import io.kestrel.aot.annotations.Factory;
 import io.kestrel.aot.annotations.Inject;
+import io.kestrel.aot.annotations.Named;
 import io.kestrel.aot.annotations.Singleton;
 
 import com.google.auto.service.AutoService;
@@ -54,7 +55,8 @@ public class BeanWiringExtension implements KestrelAotExtension {
         Singleton.class.getName(),
         Factory.class.getName(),
         Bean.class.getName(),
-        Inject.class.getName());
+        Inject.class.getName(),
+        Named.class.getName());
   }
 
   @Override
@@ -107,6 +109,7 @@ public class BeanWiringExtension implements KestrelAotExtension {
       hasErrors = true;
       return;
     }
+    QualifierSupport.readQualifier(type, requireEnv(), () -> hasErrors = true);
     singletons.put(type.getQualifiedName().toString(), new SingletonDef(type, ctor.get()));
   }
 
@@ -162,6 +165,7 @@ public class BeanWiringExtension implements KestrelAotExtension {
       hasErrors = true;
       return;
     }
+    QualifierSupport.readQualifier(method, requireEnv(), () -> hasErrors = true);
     FactoryDef factory = factories.get(owner.getQualifiedName().toString());
     if (factory != null) {
       factory.beanMethods().add(method);

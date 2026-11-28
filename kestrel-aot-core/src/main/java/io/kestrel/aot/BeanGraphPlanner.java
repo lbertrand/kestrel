@@ -94,7 +94,9 @@ final class BeanGraphPlanner {
     if (wiringExt != null) {
       for (SingletonDef def : wiringExt.singletons().values()) {
         String key = def.type().getQualifiedName().toString();
-        producersByKey.put(key, Producer.forSingleton(key, def.type(), def.constructor()));
+        String qualifier = QualifierSupport.readQualifier(def.type(), env, () -> hasErrors = true);
+        producersByKey.put(
+            key, Producer.forSingleton(key, def.type(), def.constructor(), qualifier));
       }
       for (FactoryDef factory : wiringExt.factories().values()) {
         String factoryKey = factory.type().getQualifiedName().toString();
@@ -102,7 +104,10 @@ final class BeanGraphPlanner {
             factoryKey, Producer.forFactory(factoryKey, factory.type(), factory.constructor()));
         for (ExecutableElement beanMethod : factory.beanMethods()) {
           String methodKey = factoryKey + "#" + beanMethod.getSimpleName();
-          producersByKey.put(methodKey, Producer.forBeanMethod(methodKey, factoryKey, beanMethod));
+          String qualifier =
+              QualifierSupport.readQualifier(beanMethod, env, () -> hasErrors = true);
+          producersByKey.put(
+              methodKey, Producer.forBeanMethod(methodKey, factoryKey, beanMethod, qualifier));
         }
       }
     }
@@ -187,11 +192,39 @@ final class BeanGraphPlanner {
   }
 
   private Optional<Producer> findMatchingProducer(VariableElement param, Element owner) {
+    boolean[] badQualifier = new boolean[1];
+    String requiredQualifier =
+        QualifierSupport.readQualifier(param, env, () -> badQualifier[0] = true);
+    if (badQualifier[0]) {
+      hasErrors = true;
+      return Optional.empty();
+    }
     TypeMirror targetType = param.asType();
+    List<Producer> matches = collectTypeMatches(targetType, requiredQualifier);
+    if (matches.size() == 1) {
+      return Optional.of(matches.getFirst());
+    }
+    if (requiredQualifier == null && matches.size() > 1) {
+      List<Producer> unqualified =
+          matches.stream().filter(candidate -> candidate.qualifier() == null).toList();
+      if (unqualified.size() == 1) {
+        return Optional.of(unqualified.getFirst());
+      }
+    }
+    reportMatchError(param, owner, targetType, requiredQualifier, matches);
+    hasErrors = true;
+    return Optional.empty();
+  }
+
+  private List<Producer> collectTypeMatches(
+      TypeMirror targetType, @org.jspecify.annotations.Nullable String requiredQualifier) {
     List<Producer> exact = new ArrayList<>();
     List<Producer> assignable = new ArrayList<>();
     for (Producer candidate : producersByKey.values()) {
       if (!candidate.exposedToInjection()) {
+        continue;
+      }
+      if (requiredQualifier != null && !requiredQualifier.equals(candidate.qualifier())) {
         continue;
       }
       if (types.isSameType(candidate.producedType(), targetType)) {
@@ -200,10 +233,17 @@ final class BeanGraphPlanner {
         assignable.add(candidate);
       }
     }
-    List<Producer> matches = !exact.isEmpty() ? exact : assignable;
-    if (matches.size() == 1) {
-      return Optional.of(matches.getFirst());
-    }
+    return !exact.isEmpty() ? exact : assignable;
+  }
+
+  private void reportMatchError(
+      VariableElement param,
+      Element owner,
+      TypeMirror targetType,
+      @org.jspecify.annotations.Nullable String requiredQualifier,
+      List<Producer> matches) {
+    String qualifierNote =
+        requiredQualifier != null ? " with @Named(\"" + requiredQualifier + "\")" : "";
     if (matches.isEmpty()) {
       env.getMessager()
           .printMessage(
@@ -212,6 +252,7 @@ final class BeanGraphPlanner {
                   + param.getSimpleName()
                   + "' of type "
                   + targetType
+                  + qualifierNote
                   + " in "
                   + owner.getSimpleName()
                   + " (no matching @Singleton or @Bean found)",
@@ -225,12 +266,11 @@ final class BeanGraphPlanner {
                   + param.getSimpleName()
                   + "' of type "
                   + targetType
+                  + qualifierNote
                   + ": "
                   + names,
               param);
     }
-    hasErrors = true;
-    return Optional.empty();
   }
 
   private void emitNode(Producer producer, List<ResolvedArg> args) {
@@ -414,22 +454,31 @@ final class BeanGraphPlanner {
       @org.jspecify.annotations.Nullable String factoryKey,
       ExecutableElement executable,
       TypeMirror producedType,
-      boolean exposedToInjection) {
+      boolean exposedToInjection,
+      @org.jspecify.annotations.Nullable String qualifier) {
 
-    static Producer forSingleton(String key, TypeElement type, ExecutableElement ctor) {
-      return new Producer(key, type, null, ctor, type.asType(), true);
+    static Producer forSingleton(
+        String key,
+        TypeElement type,
+        ExecutableElement ctor,
+        @org.jspecify.annotations.Nullable String qualifier) {
+      return new Producer(key, type, null, ctor, type.asType(), true, qualifier);
     }
 
     static Producer forFactory(String key, TypeElement type, ExecutableElement ctor) {
-      return new Producer(key, type, null, ctor, type.asType(), false);
+      return new Producer(key, type, null, ctor, type.asType(), false, null);
     }
 
-    static Producer forBeanMethod(String key, String factoryKey, ExecutableElement method) {
-      return new Producer(key, null, factoryKey, method, method.getReturnType(), true);
+    static Producer forBeanMethod(
+        String key,
+        String factoryKey,
+        ExecutableElement method,
+        @org.jspecify.annotations.Nullable String qualifier) {
+      return new Producer(key, null, factoryKey, method, method.getReturnType(), true, qualifier);
     }
 
     static Producer forComponent(String key, TypeElement type, ExecutableElement ctor) {
-      return new Producer(key, type, null, ctor, type.asType(), false);
+      return new Producer(key, type, null, ctor, type.asType(), false, null);
     }
 
     Element sourceElement() {

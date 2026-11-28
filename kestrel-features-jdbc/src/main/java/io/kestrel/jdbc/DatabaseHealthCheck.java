@@ -1,7 +1,9 @@
 package io.kestrel.jdbc;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import io.kestrel.observability.HealthCheck;
 import io.kestrel.observability.HealthResult;
@@ -35,12 +37,27 @@ public final class DatabaseHealthCheck implements HealthCheck {
           Map.of("pool", database.poolName(), "reason", "connection validation failed"));
     }
     DatabaseStats stats = database.stats();
-    return HealthResult.up(
-        Map.of(
-            "pool", database.poolName(),
-            "activeConnections", stats.activeConnections(),
-            "idleConnections", stats.idleConnections(),
-            "totalConnections", stats.totalConnections(),
-            "threadsAwaitingConnection", stats.threadsAwaitingConnection()));
+    Optional<DatabaseStats> readerStats = database.readerStats();
+    if (readerStats.isEmpty()) {
+      return HealthResult.up(
+          Map.of(
+              "pool", database.poolName(),
+              "activeConnections", stats.activeConnections(),
+              "idleConnections", stats.idleConnections(),
+              "totalConnections", stats.totalConnections(),
+              "threadsAwaitingConnection", stats.threadsAwaitingConnection()));
+    }
+    DatabaseStats reader = readerStats.get();
+    Map<String, Object> details = new LinkedHashMap<>();
+    details.put("pool", database.poolName());
+    details.put("activeConnections", stats.activeConnections());
+    details.put("idleConnections", stats.idleConnections());
+    details.put("totalConnections", stats.totalConnections());
+    details.put("threadsAwaitingConnection", stats.threadsAwaitingConnection());
+    details.put("readerActiveConnections", reader.activeConnections());
+    details.put("readerIdleConnections", reader.idleConnections());
+    details.put("readerTotalConnections", reader.totalConnections());
+    details.put("readerThreadsAwaitingConnection", reader.threadsAwaitingConnection());
+    return HealthResult.up(Map.copyOf(details));
   }
 }

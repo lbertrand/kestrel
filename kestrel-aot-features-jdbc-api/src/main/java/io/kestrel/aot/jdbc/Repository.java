@@ -11,4 +11,13 @@ import java.lang.annotation.Target;
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.SOURCE)
-public @interface Repository {}
+public @interface Repository {
+
+  /**
+   * Optional {@code @Named} qualifier selecting which {@code Database} bean backs this repository
+   * in multi-database applications.
+   *
+   * @return Qualifier name, or empty for the default unqualified {@code Database} bean.
+   */
+  String database() default "";
+}

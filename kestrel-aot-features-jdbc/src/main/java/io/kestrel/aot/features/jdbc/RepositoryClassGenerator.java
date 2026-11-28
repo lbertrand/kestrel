@@ -17,6 +17,7 @@ import io.kestrel.aot.features.jdbc.RepositoryAotExtension.RepoSpec;
 import io.kestrel.aot.features.jdbc.RepositoryAotExtension.ReturnSpec;
 import io.kestrel.aot.features.jdbc.RepositoryAotExtension.SqlKind;
 
+import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.FieldSpec;
@@ -38,6 +39,7 @@ final class RepositoryClassGenerator {
   private static final ClassName SINGLETON_ANN =
       ClassName.get("io.kestrel.aot.annotations", "Singleton");
   private static final ClassName INJECT_ANN = ClassName.get("io.kestrel.aot.annotations", "Inject");
+  private static final ClassName NAMED_ANN = ClassName.get("io.kestrel.aot.annotations", "Named");
 
   private final ProcessingEnvironment processingEnv;
 
@@ -57,7 +59,7 @@ final class RepositoryClassGenerator {
             .addSuperinterface(TypeName.get(iface.asType()))
             .addField(QUERY_OPS_CLASS, "operations", Modifier.PRIVATE, Modifier.FINAL);
 
-    addConstructorsAndWith(typeBuilder, implClass, spec.overridesWith());
+    addConstructorsAndWith(typeBuilder, implClass, spec.overridesWith(), spec.databaseQualifier());
     if (spec.crudSpec() != null) {
       CrudMethodGenerator.emitCrudMethods(typeBuilder, spec.crudSpec(), processingEnv);
     }
@@ -69,12 +71,20 @@ final class RepositoryClassGenerator {
   }
 
   private void addConstructorsAndWith(
-      TypeSpec.Builder typeBuilder, ClassName implClass, boolean overridesWith) {
+      TypeSpec.Builder typeBuilder,
+      ClassName implClass,
+      boolean overridesWith,
+      @org.jspecify.annotations.Nullable String databaseQualifier) {
+    ParameterSpec.Builder dbParam = ParameterSpec.builder(DATABASE_CLASS, "database");
+    if (databaseQualifier != null) {
+      dbParam.addAnnotation(
+          AnnotationSpec.builder(NAMED_ANN).addMember("value", "$S", databaseQualifier).build());
+    }
     typeBuilder.addMethod(
         MethodSpec.constructorBuilder()
             .addAnnotation(INJECT_ANN)
             .addModifiers(Modifier.PUBLIC)
-            .addParameter(DATABASE_CLASS, "database")
+            .addParameter(dbParam.build())
             .addStatement("this(($T) database)", QUERY_OPS_CLASS)
             .build());
     typeBuilder.addMethod(
