@@ -27,4 +27,10 @@ public @interface Observe {
 
   /** Whether tracing observer integration is enabled. */
   boolean tracing() default true;
+
+  /** Whether structured JSON log formatting ({@code KestrelLogging.enableJson()}) is enabled. */
+  boolean jsonLogging() default false;
+
+  /** Whether structured HTTP access logging ({@code AccessLogFilter.defaults()}) is enabled. */
+  boolean accessLog() default false;
 }

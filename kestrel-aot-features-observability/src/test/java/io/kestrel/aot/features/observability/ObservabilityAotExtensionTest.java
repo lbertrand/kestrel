@@ -33,7 +33,74 @@ class ObservabilityAotExtensionTest {
     JavaFileObject generated =
         compilation.generatedSourceFile("com.example.App_AotApplication").orElseThrow();
     String content = generated.getCharContent(false).toString();
-    assertThat(content).contains("builder.feature(Observability.defaults());");
+    assertThat(content)
+        .contains("builder.feature(Observability.defaults());")
+        .doesNotContain("KestrelLogging")
+        .doesNotContain("AccessLogFilter");
+  }
+
+  @Test
+  void shouldEmitJsonLoggingAndAccessLogWhenEnabledOnObserve() throws Exception {
+    JavaFileObject bothApp =
+        JavaFileObjects.forSourceLines(
+            "com.example.LoggingApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel",
+            "@Observe(jsonLogging = true, accessLog = true)",
+            "public class LoggingApp {}");
+    Compilation c1 = javac().withProcessors(new KestrelAotProcessor()).compile(bothApp);
+    assertThat(c1).succeeded();
+    String bothContent =
+        c1.generatedSourceFile("com.example.LoggingApp_AotApplication")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(bothContent)
+        .contains("KestrelLogging.enableJson();")
+        .contains("builder.filter(AccessLogFilter.defaults());")
+        .contains("builder.feature(Observability.defaults());");
+
+    JavaFileObject jsonOnlyApp =
+        JavaFileObjects.forSourceLines(
+            "com.example.JsonOnlyApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel",
+            "@Observe(jsonLogging = true)",
+            "public class JsonOnlyApp {}");
+    Compilation c2 = javac().withProcessors(new KestrelAotProcessor()).compile(jsonOnlyApp);
+    assertThat(c2).succeeded();
+    String jsonOnlyContent =
+        c2.generatedSourceFile("com.example.JsonOnlyApp_AotApplication")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(jsonOnlyContent)
+        .contains("KestrelLogging.enableJson();")
+        .doesNotContain("AccessLogFilter");
+
+    JavaFileObject accessOnlyApp =
+        JavaFileObjects.forSourceLines(
+            "com.example.AccessOnlyApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "import io.kestrel.aot.observability.Observe;",
+            "@Kestrel",
+            "@Observe(accessLog = true)",
+            "public class AccessOnlyApp {}");
+    Compilation c3 = javac().withProcessors(new KestrelAotProcessor()).compile(accessOnlyApp);
+    assertThat(c3).succeeded();
+    String accessOnlyContent =
+        c3.generatedSourceFile("com.example.AccessOnlyApp_AotApplication")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(accessOnlyContent)
+        .doesNotContain("KestrelLogging")
+        .contains("builder.filter(AccessLogFilter.defaults());");
   }
 
   @Test

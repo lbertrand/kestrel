@@ -51,6 +51,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel",
             "io.kestrel.concurrency..",
             "io.kestrel.http..",
+            "io.kestrel.logging..",
             "io.kestrel.media",
             "io.kestrel.exception..",
             "io.kestrel.routing..",

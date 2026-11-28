@@ -13,6 +13,15 @@ import io.kestrel.media.MediaWriter;
 public interface KestrelResponse {
 
   /**
+   * Returns the HTTP status code currently set on this response (defaults to {@code 200}).
+   *
+   * @return The current HTTP status code.
+   */
+  default int statusCode() {
+    return 200;
+  }
+
+  /**
    * Sets the HTTP status code for the response.
    *
    * @param code The status code.

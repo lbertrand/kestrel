@@ -41,6 +41,10 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
       ClassName.get("io.kestrel.observability", "Observability");
   private static final ClassName HEALTH_CHECK_TYPE_CLASS =
       ClassName.get("io.kestrel.observability", "HealthCheckType");
+  private static final ClassName KESTREL_LOGGING_CLASS =
+      ClassName.get("io.kestrel.logging", "KestrelLogging");
+  private static final ClassName ACCESS_LOG_FILTER_CLASS =
+      ClassName.get("io.kestrel.logging", "AccessLogFilter");
   private static final String RUNTIME_HEALTH_CHECK = "io.kestrel.observability.HealthCheck";
 
   private @Nullable ProcessingEnvironment processingEnv;
@@ -112,6 +116,14 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
       return List.of();
     }
     ObserveSpec effective = observeSpec != null ? observeSpec : ObserveSpec.DEFAULTS;
+    List<CodeBlock> statements = new ArrayList<>();
+    if (effective.jsonLogging()) {
+      statements.add(CodeBlock.of("$T.enableJson();\n", KESTREL_LOGGING_CLASS));
+    }
+    if (effective.accessLog()) {
+      statements.add(
+          CodeBlock.of("$L.filter($T.defaults());\n", builderVar, ACCESS_LOG_FILTER_CLASS));
+    }
     CodeBlock.Builder call =
         CodeBlock.builder().add("$L.feature($T.defaults()", builderVar, OBSERVABILITY_CLASS);
     appendObserveOptions(call, effective);
@@ -131,7 +143,8 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
           .add(")");
     }
     call.add(");\n");
-    return List.of(call.build());
+    statements.add(call.build());
+    return List.copyOf(statements);
   }
 
   private static void appendObserveOptions(CodeBlock.Builder call, ObserveSpec spec) {
@@ -186,7 +199,9 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
             ann.healthDetails(),
             ann.systemHealthChecks(),
             ann.metrics(),
-            ann.tracing());
+            ann.tracing(),
+            ann.jsonLogging(),
+            ann.accessLog());
   }
 
   private void analyzeHealthCheck(TypeElement typeElement) {
@@ -276,8 +291,11 @@ public class ObservabilityAotExtension implements KestrelAotExtension {
       boolean healthDetails,
       boolean systemHealthChecks,
       boolean metrics,
-      boolean tracing) {
-    static final ObserveSpec DEFAULTS = new ObserveSpec("/observe", true, true, false, true, true);
+      boolean tracing,
+      boolean jsonLogging,
+      boolean accessLog) {
+    static final ObserveSpec DEFAULTS =
+        new ObserveSpec("/observe", true, true, false, true, true, false, false);
   }
 
   private record HealthCheckSpec(String name, HealthCheck.Type type, TypeElement typeElement) {}

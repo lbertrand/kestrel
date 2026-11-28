@@ -103,6 +103,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.concurrency..",
             "io.kestrel.helidon..",
             "io.kestrel.http..",
+            "io.kestrel.logging..",
             "io.kestrel.media..",
             "io.kestrel.exception..",
             "io.kestrel.routing..",
@@ -189,6 +190,10 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.ProblemDetail")
         .or()
         .haveFullyQualifiedName("io.kestrel.TraceContext")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.logging.JsonLogFormatter")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.logging.AccessLogFilter")
         .or()
         .haveFullyQualifiedName("io.kestrel.security.Principal")
         .or()

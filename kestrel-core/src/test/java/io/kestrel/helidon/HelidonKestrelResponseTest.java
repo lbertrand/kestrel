@@ -2,6 +2,7 @@ package io.kestrel.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -42,8 +43,44 @@ class HelidonKestrelResponseTest {
 
   @Test
   void testStatus() {
+    assertThat(kestrelResponse.statusCode()).isEqualTo(200);
+    kestrelResponse.status(202);
+    assertThat(kestrelResponse.statusCode()).isEqualTo(202);
+    verify(helidonResponse, times(1)).status(202);
+  }
+
+  @Test
+  void testStatusCodeTracksConvenienceMethods() {
+    when(helidonResponse.status(anyInt())).thenReturn(helidonResponse);
+    when(helidonResponse.status(Status.OK_200)).thenReturn(helidonResponse);
+    when(helidonResponse.status(Status.CREATED_201)).thenReturn(helidonResponse);
+    when(helidonResponse.status(Status.NO_CONTENT_204)).thenReturn(helidonResponse);
+    when(helidonResponse.status(Status.NOT_FOUND_404)).thenReturn(helidonResponse);
+    when(helidonResponse.status(Status.BAD_REQUEST_400)).thenReturn(helidonResponse);
+    when(helidonResponse.header(anyString(), anyString())).thenReturn(helidonResponse);
+
+    kestrelResponse.created("/loc");
+    assertThat(kestrelResponse.statusCode()).isEqualTo(201);
+
+    kestrelResponse.noContent();
+    assertThat(kestrelResponse.statusCode()).isEqualTo(204);
+
+    kestrelResponse.notFound();
+    assertThat(kestrelResponse.statusCode()).isEqualTo(404);
+
     kestrelResponse.status(200);
-    verify(helidonResponse, times(1)).status(200);
+    kestrelResponse.notFound("none");
+    assertThat(kestrelResponse.statusCode()).isEqualTo(404);
+
+    kestrelResponse.badRequest("bad");
+    assertThat(kestrelResponse.statusCode()).isEqualTo(400);
+
+    kestrelResponse.ok();
+    assertThat(kestrelResponse.statusCode()).isEqualTo(200);
+
+    kestrelResponse.status(418);
+    kestrelResponse.ok("tea");
+    assertThat(kestrelResponse.statusCode()).isEqualTo(200);
   }
 
   @Test

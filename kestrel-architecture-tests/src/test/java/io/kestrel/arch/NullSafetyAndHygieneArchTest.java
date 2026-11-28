@@ -28,6 +28,7 @@ class NullSafetyAndHygieneArchTest {
           "io.kestrel.exception",
           "io.kestrel.helidon",
           "io.kestrel.http",
+          "io.kestrel.logging",
           "io.kestrel.media",
           "io.kestrel.routing",
           "io.kestrel.media.json",

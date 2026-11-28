@@ -19,6 +19,8 @@ import io.kestrel.LifecycleComponent;
 import io.kestrel.RouteProvider;
 import io.kestrel.Router;
 import io.kestrel.ServerFeature;
+import io.kestrel.logging.AccessLogFilter;
+import io.kestrel.logging.KestrelLogging;
 
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.WebServerConfig;
@@ -161,11 +163,17 @@ public final class HelidonKestrel implements Kestrel {
   }
 
   private void buildAndStartServer() {
+    KestrelLogging.configure(this.config);
+
     // 1. Start lifecycle components
     components.forEach(LifecycleComponent::start);
 
     // 2. Create and configure the router from all providers
     final var router = new Router();
+    boolean hasAccessLog = filters.stream().anyMatch(AccessLogFilter.class::isInstance);
+    if (!hasAccessLog && KestrelLogging.isAccessLogEnabled(this.config)) {
+      router.filter(AccessLogFilter.defaults());
+    }
     filters.forEach(router::filter);
     routeProviders.forEach(provider -> provider.configure(router, this.config));
 
