@@ -28,6 +28,7 @@ import io.kestrel.aot.features.httpclient.HttpClientAotExtension.ClientSpec;
 import io.kestrel.aot.features.httpclient.HttpClientAotExtension.MethodSpec;
 
 import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.FieldSpec;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.TypeName;
@@ -45,6 +46,10 @@ final class HttpClientClassGenerator {
   private static final ClassName SINGLETON_ANN =
       ClassName.get("io.kestrel.aot.annotations", "Singleton");
   private static final ClassName INJECT_ANN = ClassName.get("io.kestrel.aot.annotations", "Inject");
+  private static final ClassName RETRY_POLICY_CLASS =
+      ClassName.get("io.kestrel.httpclient", "RetryPolicy");
+  private static final ClassName RUNTIME_BULKHEAD =
+      ClassName.get("io.kestrel.concurrency", "Bulkhead");
   private static final String HTTP_CLIENT_RESPONSE = "io.kestrel.httpclient.HttpClientResponse";
 
   private final List<MediaGenerator> mediaGenerators;
@@ -73,8 +78,8 @@ final class HttpClientClassGenerator {
     addLifecycleMethods(typeBuilder);
 
     GenContext ctx = new GenContext(typeBuilder, iface, new LinkedHashMap<>());
-    for (MethodSpec methodSpec : spec.methods()) {
-      emitMethod(ctx, methodSpec);
+    for (int i = 0; i < spec.methods().size(); i++) {
+      emitMethod(ctx, spec.methods().get(i), i);
     }
 
     String pkg = processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
@@ -86,17 +91,28 @@ final class HttpClientClassGenerator {
         com.palantir.javapoet.MethodSpec.constructorBuilder()
             .addAnnotation(INJECT_ANN)
             .addModifiers(Modifier.PUBLIC);
+    boolean hasResilience =
+        spec.retry() != null
+            || spec.circuitBreaker() != null
+            || spec.bulkhead() != null
+            || spec.timeout() != null;
     if (!spec.configPrefix().isEmpty()) {
-      primary
-          .addParameter(CONFIG_CLASS, "config")
-          .addStatement(
-              "this.client = $T.fromConfig(config, $S)", CLIENT_CLASS, spec.configPrefix());
+      primary.addParameter(CONFIG_CLASS, "config");
+      if (!hasResilience) {
+        primary.addStatement(
+            "this.client = $T.fromConfig(config, $S)", CLIENT_CLASS, spec.configPrefix());
+      } else {
+        CodeBlock.Builder cfg = CodeBlock.builder().add("$T.builder()", CLIENT_CLASS);
+        appendInterfaceResilience(cfg, spec);
+        cfg.add(".applyConfig(config, $S).build()", spec.configPrefix());
+        primary.addStatement("this.client = $T.create($L)", CLIENT_CLASS, cfg.build());
+      }
     } else {
-      primary.addStatement(
-          "this.client = $T.create($T.builder().baseUrl($S).build())",
-          CLIENT_CLASS,
-          CLIENT_CLASS,
-          spec.baseUrl());
+      CodeBlock.Builder cfg =
+          CodeBlock.builder().add("$T.builder().baseUrl($S)", CLIENT_CLASS, spec.baseUrl());
+      appendInterfaceResilience(cfg, spec);
+      cfg.add(".build()");
+      primary.addStatement("this.client = $T.create($L)", CLIENT_CLASS, cfg.build());
     }
     typeBuilder.addMethod(primary.build());
 
@@ -109,6 +125,23 @@ final class HttpClientClassGenerator {
                 java.util.Objects.class,
                 "client must not be null")
             .build());
+  }
+
+  private static void appendInterfaceResilience(CodeBlock.Builder cfg, ClientSpec spec) {
+    if (spec.timeout() != null) {
+      cfg.add(".requestTimeout($L)", HttpClientResilienceValidator.durationExpr(spec.timeout()));
+    }
+    if (spec.retry() != null) {
+      cfg.add(".retryPolicy($L)", HttpClientResilienceValidator.buildRetryExpr(spec.retry()));
+    }
+    if (spec.circuitBreaker() != null) {
+      cfg.add(
+          ".circuitBreaker($L)",
+          HttpClientResilienceValidator.buildBreakerExpr(spec.circuitBreaker()));
+    }
+    if (spec.bulkhead() != null) {
+      cfg.add(".bulkhead($L)", HttpClientResilienceValidator.buildBulkheadExpr(spec.bulkhead()));
+    }
   }
 
   private void addLifecycleMethods(TypeSpec.Builder typeBuilder) {
@@ -133,11 +166,40 @@ final class HttpClientClassGenerator {
             .build());
   }
 
-  private void emitMethod(GenContext ctx, MethodSpec methodSpec) {
+  private void emitMethod(GenContext ctx, MethodSpec methodSpec, int methodIndex) {
     ExecutableElement exec = methodSpec.element();
     com.palantir.javapoet.MethodSpec.Builder methodBuilder =
         com.palantir.javapoet.MethodSpec.overriding(exec)
             .addStatement("var req = this.client.$L($S)", methodSpec.verb(), methodSpec.path());
+
+    if (methodSpec.timeout() != null) {
+      methodBuilder.addStatement(
+          "req.timeout($L)", HttpClientResilienceValidator.durationExpr(methodSpec.timeout()));
+    }
+    if (methodSpec.retry() != null) {
+      String retryField = "RETRY_" + methodIndex;
+      ctx.typeBuilder()
+          .addField(
+              FieldSpec.builder(
+                      RETRY_POLICY_CLASS,
+                      retryField,
+                      Modifier.PRIVATE,
+                      Modifier.STATIC,
+                      Modifier.FINAL)
+                  .initializer(HttpClientResilienceValidator.buildRetryExpr(methodSpec.retry()))
+                  .build());
+      methodBuilder.addStatement("req.retryPolicy($L)", retryField);
+    }
+    if (methodSpec.bulkhead() != null) {
+      String bhField = "bulkhead_" + methodIndex;
+      ctx.typeBuilder()
+          .addField(
+              FieldSpec.builder(RUNTIME_BULKHEAD, bhField, Modifier.PRIVATE, Modifier.FINAL)
+                  .initializer(
+                      HttpClientResilienceValidator.buildBulkheadExpr(methodSpec.bulkhead()))
+                  .build());
+      methodBuilder.addStatement("req.bulkhead(this.$L)", bhField);
+    }
 
     for (VariableElement param : exec.getParameters()) {
       emitParamBinding(ctx, exec, param, methodBuilder);

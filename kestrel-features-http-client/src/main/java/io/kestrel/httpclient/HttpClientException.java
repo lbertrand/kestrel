@@ -24,6 +24,14 @@ public class HttpClientException extends RuntimeException {
     this.problemDetail = null;
   }
 
+  /** Constructs a client-side resilience {@link HttpClientException} without a cause. */
+  protected HttpClientException(String message) {
+    super(message);
+    this.status = 0;
+    this.responseBody = null;
+    this.problemDetail = null;
+  }
+
   /** Constructs an HTTP status error {@link HttpClientException}. */
   public HttpClientException(
       int status, @Nullable String responseBody, @Nullable ProblemDetail problemDetail) {

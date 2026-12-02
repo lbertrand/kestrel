@@ -2,6 +2,7 @@ package io.kestrel;
 
 import java.util.NoSuchElementException;
 
+import io.kestrel.concurrency.BulkheadFullException;
 import io.kestrel.exception.EntityNotFoundException;
 import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.exception.MediaMappingException;
@@ -59,6 +60,8 @@ public final class ProblemDetailMapper implements ExceptionMapper {
     return switch (throwable) {
       case KestrelConstraintException ex -> mapConstraint(ex);
       case EntityNotFoundException ex -> ProblemDetail.notFound(ex.getMessage());
+      case BulkheadFullException ex ->
+          ProblemDetail.of(503, "Service Unavailable", ex.getMessage());
       case MediaMappingException ex ->
           ProblemDetail.of(400, "Invalid Request Body", ex.getMessage());
       case IllegalArgumentException ex -> ProblemDetail.badRequest(ex.getMessage());

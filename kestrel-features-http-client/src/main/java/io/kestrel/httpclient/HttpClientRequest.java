@@ -2,7 +2,6 @@ package io.kestrel.httpclient;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -22,6 +21,7 @@ import io.kestrel.HttpMethod;
 import io.kestrel.MimeTypes;
 import io.kestrel.ProblemDetail;
 import io.kestrel.TraceContext;
+import io.kestrel.concurrency.Bulkhead;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaReader;
 import io.kestrel.media.MediaWriter;
@@ -41,6 +41,8 @@ public final class HttpClientRequest {
   private HttpRequest.BodyPublisher bodyPublisher = HttpRequest.BodyPublishers.noBody();
   private @Nullable String contentType;
   private Duration timeout;
+  private @Nullable RetryPolicy retryPolicy;
+  private @Nullable Bulkhead bulkhead;
 
   HttpClientRequest(
       HttpClient jdkClient, HttpClientConfig config, HttpMethod method, String pathOrUrl) {
@@ -49,6 +51,8 @@ public final class HttpClientRequest {
     this.method = method;
     this.pathOrUrl = Objects.requireNonNull(pathOrUrl, "pathOrUrl must not be null");
     this.timeout = config.requestTimeout();
+    this.retryPolicy = config.retryPolicy();
+    this.bulkhead = config.bulkhead();
     this.headers.putAll(config.defaultHeaders());
   }
 
@@ -91,6 +95,18 @@ public final class HttpClientRequest {
       throw new IllegalArgumentException("timeout must be positive");
     }
     this.timeout = timeout;
+    return this;
+  }
+
+  /** Overrides the per-request {@link RetryPolicy}. */
+  public HttpClientRequest retryPolicy(RetryPolicy retryPolicy) {
+    this.retryPolicy = Objects.requireNonNull(retryPolicy, "retryPolicy must not be null");
+    return this;
+  }
+
+  /** Overrides the per-request {@link Bulkhead}. */
+  public HttpClientRequest bulkhead(Bulkhead bulkhead) {
+    this.bulkhead = Objects.requireNonNull(bulkhead, "bulkhead must not be null");
     return this;
   }
 
@@ -207,14 +223,8 @@ public final class HttpClientRequest {
             .timeout(timeout)
             .method(method.name(), bodyPublisher);
     applyHeaders(builder);
-    try {
-      return jdkClient.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new HttpClientException("HTTP request interrupted: " + e.getMessage(), e);
-    } catch (IOException | IllegalArgumentException e) {
-      throw new HttpClientException("HTTP request failed: " + e.getMessage(), e);
-    }
+    return ResilientHttpExecutor.execute(
+        jdkClient, builder.build(), method, retryPolicy, config.circuitBreaker(), bulkhead);
   }
 
   private void applyHeaders(HttpRequest.Builder builder) {

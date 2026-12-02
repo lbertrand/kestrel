@@ -23,6 +23,7 @@ import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
+import io.kestrel.aot.annotations.Bulkhead;
 import io.kestrel.aot.annotations.Delete;
 import io.kestrel.aot.annotations.Get;
 import io.kestrel.aot.annotations.Patch;
@@ -30,7 +31,13 @@ import io.kestrel.aot.annotations.PathParam;
 import io.kestrel.aot.annotations.Post;
 import io.kestrel.aot.annotations.Put;
 import io.kestrel.aot.api.MediaGenerator;
+import io.kestrel.aot.features.httpclient.HttpClientResilienceValidator.BreakerSpec;
+import io.kestrel.aot.features.httpclient.HttpClientResilienceValidator.BulkheadSpec;
+import io.kestrel.aot.features.httpclient.HttpClientResilienceValidator.RetrySpec;
+import io.kestrel.aot.httpclient.CircuitBreaker;
 import io.kestrel.aot.httpclient.HttpClient;
+import io.kestrel.aot.httpclient.Retry;
+import io.kestrel.aot.httpclient.Timeout;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.JavaFile;
@@ -71,7 +78,12 @@ public class HttpClientAotExtension implements KestrelAotExtension {
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
-    return Set.of(HttpClient.class.getName());
+    return Set.of(
+        HttpClient.class.getName(),
+        Retry.class.getName(),
+        CircuitBreaker.class.getName(),
+        Timeout.class.getName(),
+        Bulkhead.class.getName());
   }
 
   @Override
@@ -124,14 +136,50 @@ public class HttpClientAotExtension implements KestrelAotExtension {
       return;
     }
 
-    List<MethodSpec> methods = collectMethods(typeElement);
-    if (methods == null) {
+    boolean[] hadResilienceError = new boolean[1];
+    RetrySpec classRetry =
+        HttpClientResilienceValidator.parseRetry(
+            typeElement.getAnnotation(Retry.class), typeElement, requireEnv(), hadResilienceError);
+    BreakerSpec breaker =
+        HttpClientResilienceValidator.parseCircuitBreaker(
+            typeElement.getAnnotation(CircuitBreaker.class),
+            typeElement.getSimpleName().toString(),
+            typeElement,
+            requireEnv(),
+            hadResilienceError);
+    BulkheadSpec classBulkhead =
+        HttpClientResilienceValidator.parseBulkhead(
+            typeElement.getAnnotation(Bulkhead.class),
+            typeElement.getSimpleName().toString(),
+            typeElement,
+            requireEnv(),
+            hadResilienceError);
+    java.time.Duration classTimeout =
+        HttpClientResilienceValidator.parseTimeout(
+            typeElement.getAnnotation(Timeout.class),
+            typeElement,
+            requireEnv(),
+            hadResilienceError);
+
+    List<MethodSpec> methods = collectMethods(typeElement, hadResilienceError);
+    if (methods == null || hadResilienceError[0]) {
       return;
     }
-    pendingClients.put(fqcn, new ClientSpec(typeElement, baseUrl, configPrefix, methods));
+    pendingClients.put(
+        fqcn,
+        new ClientSpec(
+            typeElement,
+            baseUrl,
+            configPrefix,
+            classRetry,
+            breaker,
+            classBulkhead,
+            classTimeout,
+            methods));
   }
 
-  private @Nullable List<MethodSpec> collectMethods(TypeElement typeElement) {
+  private @Nullable List<MethodSpec> collectMethods(
+      TypeElement typeElement, boolean[] hadResilienceError) {
     List<MethodSpec> methods = new ArrayList<>();
     for (Element enclosed : typeElement.getEnclosedElements()) {
       if (!(enclosed instanceof ExecutableElement exec)) {
@@ -147,7 +195,22 @@ public class HttpClientAotExtension implements KestrelAotExtension {
       if (!validatePathParams(verb.path(), exec)) {
         return null;
       }
-      methods.add(new MethodSpec(exec, verb.verb(), verb.path()));
+      RetrySpec methodRetry =
+          HttpClientResilienceValidator.parseRetry(
+              exec.getAnnotation(Retry.class), exec, requireEnv(), hadResilienceError);
+      BulkheadSpec methodBulkhead =
+          HttpClientResilienceValidator.parseBulkhead(
+              exec.getAnnotation(Bulkhead.class),
+              typeElement.getSimpleName() + "." + exec.getSimpleName(),
+              exec,
+              requireEnv(),
+              hadResilienceError);
+      java.time.Duration methodTimeout =
+          HttpClientResilienceValidator.parseTimeout(
+              exec.getAnnotation(Timeout.class), exec, requireEnv(), hadResilienceError);
+      methods.add(
+          new MethodSpec(
+              exec, verb.verb(), verb.path(), methodRetry, methodBulkhead, methodTimeout));
     }
     return methods;
   }
@@ -215,8 +278,21 @@ public class HttpClientAotExtension implements KestrelAotExtension {
 
   private record VerbInfo(String verb, String path) {}
 
-  record MethodSpec(ExecutableElement element, String verb, String path) {}
+  record MethodSpec(
+      ExecutableElement element,
+      String verb,
+      String path,
+      @Nullable RetrySpec retry,
+      @Nullable BulkheadSpec bulkhead,
+      java.time.@Nullable Duration timeout) {}
 
   record ClientSpec(
-      TypeElement interfaceType, String baseUrl, String configPrefix, List<MethodSpec> methods) {}
+      TypeElement interfaceType,
+      String baseUrl,
+      String configPrefix,
+      @Nullable RetrySpec retry,
+      @Nullable BreakerSpec circuitBreaker,
+      @Nullable BulkheadSpec bulkhead,
+      java.time.@Nullable Duration timeout,
+      List<MethodSpec> methods) {}
 }

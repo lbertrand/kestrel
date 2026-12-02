@@ -23,6 +23,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 
 import io.kestrel.aot.annotations.Body;
+import io.kestrel.aot.annotations.Bulkhead;
 import io.kestrel.aot.annotations.ConfigPrefix;
 import io.kestrel.aot.annotations.CookieParam;
 import io.kestrel.aot.annotations.Delete;
@@ -115,6 +116,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         HeaderParam.class.getName(),
         CookieParam.class.getName(),
         Body.class.getName(),
+        Bulkhead.class.getName(),
         Value.class.getName(),
         ConfigPrefix.class.getName(),
         ExceptionHandler.class.getName(),
@@ -299,6 +301,8 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     if (hasScopedOpt.isEmpty()) {
       return null;
     }
+    Map<ExecutableElement, String> bulkheadFields =
+        BulkheadCodegen.prepareBulkheads(typeBuilder, controller, methods, requireEnv());
 
     String basePath =
         Optional.ofNullable(controller.getAnnotation(Path.class)).map(Path::value).orElse("");
@@ -311,6 +315,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
             mediaContext,
             startupRouteVars,
             collaboratorFields,
+            bulkheadFields,
             hasScopedOpt.get());
     for (var method : methods) {
       generateRoute(providerCtx, method);
@@ -346,13 +351,17 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     if (ctx.hasScopedExceptions()) {
       lambdaBody.beginControlFlow("try");
     }
+    String bulkheadField = ctx.bulkheadFields().get(method);
+    if (bulkheadField != null) {
+      lambdaBody.beginControlFlow("this.$L.executeVoid(() ->", bulkheadField);
+    }
     for (RouteGuardGenerator guard : routeGuardGenerators) {
       guard
           .generateRouteGuard(ctx.controller(), method, ctx.typeBuilder(), ctx.collaboratorFields())
           .ifPresent(lambdaBody::add);
     }
     List<String> args = new ArrayList<>();
-    boolean methodNeedsConfig =
+    final boolean methodNeedsConfig =
         requireParameterCodegen()
             .processParameters(
                 lambdaBody,
@@ -365,6 +374,9 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     CodeBlock methodCall =
         CodeBlock.of("controller.$L($L)", method.getSimpleName(), String.join(", ", args));
     processReturn(lambdaBody, method, methodCall, ctx.mediaContext());
+    if (bulkheadField != null) {
+      lambdaBody.unindent().add("});\n");
+    }
     if (ctx.hasScopedExceptions()) {
       lambdaBody.nextControlFlow("catch (Throwable kestrelThrown)");
       lambdaBody.beginControlFlow(
@@ -394,6 +406,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
       MediaContext mediaContext,
       Map<VariableElement, String> startupRouteVars,
       Map<String, String> collaboratorFields,
+      Map<ExecutableElement, String> bulkheadFields,
       boolean hasScopedExceptions) {}
 
   private void processReturn(

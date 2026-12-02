@@ -10,12 +10,14 @@ import io.kestrel.FilterChain;
 import io.kestrel.KestrelFilter;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
+import io.kestrel.ProblemDetail;
 import io.kestrel.RequestHandler;
 import io.kestrel.Response;
 import io.kestrel.ResponseHandler;
 import io.kestrel.RouteHandler;
 import io.kestrel.Router;
 import io.kestrel.TraceContext;
+import io.kestrel.concurrency.BulkheadFullException;
 import io.kestrel.http.HttpHeaderNames;
 
 import io.helidon.http.HeaderName;
@@ -72,6 +74,11 @@ class HelidonKestrelHandlerAdapter {
               }
             } catch (Throwable ex) {
               if (!handleException(scopedMappers, ex, kestrelReq, kestrelRes)) {
+                if (ex instanceof BulkheadFullException bfe) {
+                  kestrelRes.problem(
+                      ProblemDetail.of(503, "Service Unavailable", bfe.getMessage()));
+                  return null;
+                }
                 rethrowUnhandled(ex);
               }
             }

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import io.kestrel.Config;
+import io.kestrel.concurrency.Bulkhead;
 
 import org.jspecify.annotations.Nullable;
 
@@ -22,6 +23,9 @@ public final class HttpClientConfig {
   private final Map<String, String> defaultHeaders;
   private final boolean propagateTraceContext;
   private final boolean followRedirects;
+  private final @Nullable RetryPolicy retryPolicy;
+  private final @Nullable CircuitBreaker circuitBreaker;
+  private final @Nullable Bulkhead bulkhead;
 
   private HttpClientConfig(Builder builder) {
     this.baseUrl = normalizeBaseUrl(builder.baseUrl);
@@ -30,6 +34,9 @@ public final class HttpClientConfig {
     this.defaultHeaders = Collections.unmodifiableMap(new LinkedHashMap<>(builder.defaultHeaders));
     this.propagateTraceContext = builder.propagateTraceContext;
     this.followRedirects = builder.followRedirects;
+    this.retryPolicy = builder.retryPolicy;
+    this.circuitBreaker = builder.circuitBreaker;
+    this.bulkhead = builder.bulkhead;
   }
 
   /** Creates a new {@link Builder} with production defaults. */
@@ -46,14 +53,7 @@ public final class HttpClientConfig {
   public static HttpClientConfig fromConfig(Config config, String prefix) {
     Objects.requireNonNull(config, "config must not be null");
     Objects.requireNonNull(prefix, "prefix must not be null");
-    Config scoped = config.prefixed(prefix);
-    Builder builder = builder();
-    scoped.getString("base-url").ifPresent(builder::baseUrl);
-    scoped.getDuration("connect-timeout").ifPresent(builder::connectTimeout);
-    scoped.getDuration("request-timeout").ifPresent(builder::requestTimeout);
-    scoped.getBoolean("propagate-trace-context").ifPresent(builder::propagateTraceContext);
-    scoped.getBoolean("follow-redirects").ifPresent(builder::followRedirects);
-    return builder.build();
+    return builder().applyConfig(config, prefix).build();
   }
 
   public @Nullable String baseUrl() {
@@ -80,6 +80,21 @@ public final class HttpClientConfig {
     return followRedirects;
   }
 
+  /** Returns the optional client-wide {@link RetryPolicy}, or {@code null} if none. */
+  public @Nullable RetryPolicy retryPolicy() {
+    return retryPolicy;
+  }
+
+  /** Returns the optional {@link CircuitBreaker}, or {@code null} if none. */
+  public @Nullable CircuitBreaker circuitBreaker() {
+    return circuitBreaker;
+  }
+
+  /** Returns the optional {@link Bulkhead}, or {@code null} if none. */
+  public @Nullable Bulkhead bulkhead() {
+    return bulkhead;
+  }
+
   private static @Nullable String normalizeBaseUrl(@Nullable String raw) {
     if (raw == null) {
       return null;
@@ -103,6 +118,9 @@ public final class HttpClientConfig {
     private final Map<String, String> defaultHeaders = new LinkedHashMap<>();
     private boolean propagateTraceContext = true;
     private boolean followRedirects = true;
+    private @Nullable RetryPolicy retryPolicy;
+    private @Nullable CircuitBreaker circuitBreaker;
+    private @Nullable Bulkhead bulkhead;
 
     private Builder() {}
 
@@ -135,6 +153,32 @@ public final class HttpClientConfig {
 
     public Builder followRedirects(boolean followRedirects) {
       this.followRedirects = followRedirects;
+      return this;
+    }
+
+    /** Configures a client-wide {@link RetryPolicy}. */
+    public Builder retryPolicy(@Nullable RetryPolicy retryPolicy) {
+      this.retryPolicy = retryPolicy;
+      return this;
+    }
+
+    /** Configures a client-wide {@link CircuitBreaker}. */
+    public Builder circuitBreaker(@Nullable CircuitBreaker circuitBreaker) {
+      this.circuitBreaker = circuitBreaker;
+      return this;
+    }
+
+    /** Configures a client-wide {@link Bulkhead}. */
+    public Builder bulkhead(@Nullable Bulkhead bulkhead) {
+      this.bulkhead = bulkhead;
+      return this;
+    }
+
+    /** Applies configuration keys under {@code prefix} onto this builder. */
+    public Builder applyConfig(Config config, String prefix) {
+      Objects.requireNonNull(config, "config must not be null");
+      Objects.requireNonNull(prefix, "prefix must not be null");
+      HttpClientConfigLoader.applyConfig(this, config, prefix);
       return this;
     }
 
