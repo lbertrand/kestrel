@@ -98,4 +98,13 @@ public interface KestrelAotExtension {
   default @Nullable CodeBlock configExpression() {
     return null;
   }
+
+  /**
+   * Returns compiler processor options recognized by this extension (for {@code -Akey=value}).
+   *
+   * @return Set of supported option keys.
+   */
+  default Set<String> getSupportedOptions() {
+    return Set.of();
+  }
 }

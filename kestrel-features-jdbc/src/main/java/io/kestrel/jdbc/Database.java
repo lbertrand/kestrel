@@ -366,6 +366,10 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
       throw new IllegalStateException(
           "Database pool '" + config.poolName() + "' is already closed");
     }
+    DatabaseMigrations migrations = config.migrations();
+    if (migrations != null) {
+      migrations.migrate(this);
+    }
   }
 
   @Override

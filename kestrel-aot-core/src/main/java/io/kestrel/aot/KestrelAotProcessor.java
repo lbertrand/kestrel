@@ -33,11 +33,13 @@ public class KestrelAotProcessor extends AbstractProcessor {
 
   private final List<KestrelAotExtension> extensions = new ArrayList<>();
   private final Set<String> supportedAnnotations = new HashSet<>();
+  private final Set<String> supportedOptions = new HashSet<>();
 
   /** Initializes the processor and discovers all available extensions on the classpath. */
   @Override
   public synchronized void init(ProcessingEnvironment processingEnv) {
     super.init(processingEnv);
+    supportedOptions.add(AppHygieneAotExtension.GUARDRAILS_OPTION);
 
     // Load extensions using the Service Provider Interface (SPI)
     ServiceLoader.load(KestrelAotExtension.class, getClass().getClassLoader())
@@ -46,6 +48,7 @@ public class KestrelAotProcessor extends AbstractProcessor {
               ext.init(processingEnv);
               extensions.add(ext);
               supportedAnnotations.addAll(ext.getSupportedAnnotationTypes());
+              supportedOptions.addAll(ext.getSupportedOptions());
               processingEnv
                   .getMessager()
                   .printMessage(
@@ -57,7 +60,7 @@ public class KestrelAotProcessor extends AbstractProcessor {
 
   @Override
   public Set<String> getSupportedOptions() {
-    return Set.of(AppHygieneAotExtension.GUARDRAILS_OPTION);
+    return Set.copyOf(supportedOptions);
   }
 
   /**

@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import io.kestrel.Config;
-import io.kestrel.exception.ConfigException;
 
 import com.zaxxer.hikari.HikariConfig;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +30,7 @@ public final class DatabaseConfig {
   private final boolean readOnly;
   private final boolean forbidSelectStar;
   private final Map<String, String> dataSourceProperties;
+  private final @Nullable DatabaseMigrations migrations;
 
   private DatabaseConfig(Builder builder) {
     this.jdbcUrl = builder.jdbcUrl;
@@ -50,6 +50,7 @@ public final class DatabaseConfig {
     this.readOnly = builder.readOnly;
     this.forbidSelectStar = builder.forbidSelectStar;
     this.dataSourceProperties = Map.copyOf(builder.dataSourceProperties);
+    this.migrations = builder.migrations;
   }
 
   /**
@@ -71,72 +72,12 @@ public final class DatabaseConfig {
    * @return Configured {@link DatabaseConfig}.
    */
   public static DatabaseConfig fromConfig(Config config, String prefix) {
-    Objects.requireNonNull(config, "config must not be null");
-    Objects.requireNonNull(prefix, "prefix must not be null");
-    Config scoped = config.prefixed(prefix);
-    String url =
-        scoped
-            .getString("url")
-            .filter(s -> !s.isBlank())
-            .orElseThrow(
-                () ->
-                    new ConfigException(
-                        "Missing required database configuration key: "
-                            + (prefix.isBlank() ? "url" : prefix + ".url")));
-    Builder builder = builder(url);
-    scoped.getString("username").ifPresent(builder::username);
-    scoped.getString("password").ifPresent(builder::password);
-    scoped.getString("driver-class-name").ifPresent(builder::driverClassName);
-    scoped.getString("pool-name").ifPresent(builder::poolName);
-    scoped.getInt("max-pool-size").ifPresent(builder::maximumPoolSize);
-    scoped.getInt("min-idle").ifPresent(builder::minimumIdle);
-    scoped.getDuration("connection-timeout").ifPresent(builder::connectionTimeout);
-    scoped.getDuration("idle-timeout").ifPresent(builder::idleTimeout);
-    scoped.getDuration("max-lifetime").ifPresent(builder::maxLifetime);
-    scoped.getDuration("leak-detection-threshold").ifPresent(builder::leakDetectionThreshold);
-    scoped.getDuration("validation-timeout").ifPresent(builder::validationTimeout);
-    scoped.getString("connection-test-query").ifPresent(builder::connectionTestQuery);
-    scoped.getBoolean("auto-commit").ifPresent(builder::autoCommit);
-    scoped.getBoolean("read-only").ifPresent(builder::readOnly);
-    scoped.getBoolean("forbid-select-star").ifPresent(builder::forbidSelectStar);
-    return builder.build();
+    return DatabaseConfigLoader.fromConfig(config, prefix);
   }
 
   static @Nullable DatabaseConfig fromReaderConfig(
       Config config, String prefix, DatabaseConfig writerConfig) {
-    Config scoped = config.prefixed(prefix).prefixed("reader");
-    String readerUrl = scoped.getString("url").filter(s -> !s.isBlank()).orElse(null);
-    if (readerUrl == null) {
-      return null;
-    }
-    Builder builder = builder(readerUrl);
-    String effectiveUser = scoped.getString("username").orElse(writerConfig.username);
-    if (effectiveUser != null) {
-      builder.username(effectiveUser);
-    }
-    String effectivePass = scoped.getString("password").orElse(writerConfig.password);
-    if (effectivePass != null) {
-      builder.password(effectivePass);
-    }
-    String effectiveDriver =
-        scoped.getString("driver-class-name").orElse(writerConfig.driverClassName);
-    if (effectiveDriver != null) {
-      builder.driverClassName(effectiveDriver);
-    }
-    builder.poolName(scoped.getString("pool-name").orElse(writerConfig.poolName + "-reader"));
-    scoped.getInt("max-pool-size").ifPresent(builder::maximumPoolSize);
-    scoped.getInt("min-idle").ifPresent(builder::minimumIdle);
-    scoped.getDuration("connection-timeout").ifPresent(builder::connectionTimeout);
-    scoped.getDuration("idle-timeout").ifPresent(builder::idleTimeout);
-    scoped.getDuration("max-lifetime").ifPresent(builder::maxLifetime);
-    scoped.getDuration("leak-detection-threshold").ifPresent(builder::leakDetectionThreshold);
-    scoped.getDuration("validation-timeout").ifPresent(builder::validationTimeout);
-    scoped.getString("connection-test-query").ifPresent(builder::connectionTestQuery);
-    scoped.getBoolean("auto-commit").ifPresent(builder::autoCommit);
-    builder.forbidSelectStar(
-        scoped.getBoolean("forbid-select-star").orElse(writerConfig.forbidSelectStar));
-    builder.readOnly(true);
-    return builder.build();
+    return DatabaseConfigLoader.fromReaderConfig(config, prefix, writerConfig);
   }
 
   /**
@@ -202,6 +143,27 @@ public final class DatabaseConfig {
     return dataSourceProperties;
   }
 
+  /**
+   * Returns the optional schema migrations executed automatically on {@link Database#start()}.
+   *
+   * @return Configured {@link DatabaseMigrations}, or {@code null} if none.
+   */
+  public @Nullable DatabaseMigrations migrations() {
+    return migrations;
+  }
+
+  @Nullable String username() {
+    return username;
+  }
+
+  @Nullable String password() {
+    return password;
+  }
+
+  @Nullable String driverClassName() {
+    return driverClassName;
+  }
+
   HikariConfig toHikariConfig() {
     return toHikariConfig(readOnly);
   }
@@ -257,6 +219,7 @@ public final class DatabaseConfig {
     private boolean readOnly;
     private boolean forbidSelectStar = true;
     private final Map<String, String> dataSourceProperties = new LinkedHashMap<>();
+    private @Nullable DatabaseMigrations migrations;
 
     private Builder(String jdbcUrl) {
       Objects.requireNonNull(jdbcUrl, "jdbcUrl must not be null");
@@ -463,6 +426,18 @@ public final class DatabaseConfig {
       Objects.requireNonNull(key, "property key must not be null");
       Objects.requireNonNull(value, "property value must not be null");
       this.dataSourceProperties.put(key, value);
+      return this;
+    }
+
+    /**
+     * Attaches zero-reflection {@link DatabaseMigrations} to execute automatically when {@link
+     * Database#start()} runs.
+     *
+     * @param migrations Schema migrations to attach.
+     * @return This builder.
+     */
+    public Builder migrations(DatabaseMigrations migrations) {
+      this.migrations = Objects.requireNonNull(migrations, "migrations must not be null");
       return this;
     }
 
