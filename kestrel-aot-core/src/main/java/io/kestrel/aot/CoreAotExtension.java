@@ -21,6 +21,7 @@ import io.kestrel.aot.BeanWiringPlan.WiredBean;
 import io.kestrel.aot.annotations.Kestrel;
 
 import com.google.auto.service.AutoService;
+import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.JavaFile;
@@ -259,7 +260,7 @@ public class CoreAotExtension implements KestrelAotExtension {
         bean.declaredTestType(),
         bean.varName(),
         BeanWiringPlan.OVERRIDES_VAR,
-        bean.declaredTestType());
+        rawTypeName(bean.declaredTestType()));
     for (CodeBlock prep : bean.paramPrepStatements()) {
       body.add("  ").add(prep);
     }
@@ -289,8 +290,12 @@ public class CoreAotExtension implements KestrelAotExtension {
 
   private static void appendOverrideKeys(CodeBlock.Builder body, List<TypeName> keys) {
     for (TypeName key : keys) {
-      body.add(", $T.class", key);
+      body.add(", $T.class", rawTypeName(key));
     }
+  }
+
+  private static TypeName rawTypeName(TypeName type) {
+    return type instanceof ParameterizedTypeName ptn ? ptn.rawType() : type;
   }
 
   private static MethodSpec buildResolveOverrideHelper() {
@@ -301,18 +306,24 @@ public class CoreAotExtension implements KestrelAotExtension {
             ParameterizedTypeName.get(
                 ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class)),
             ClassName.get(Object.class));
-    TypeName classOfT = ParameterizedTypeName.get(ClassName.get(Class.class), typeVar);
+    TypeName expectedClass =
+        ParameterizedTypeName.get(
+            ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class));
     TypeName supplierOfT = ParameterizedTypeName.get(ClassName.get(Supplier.class), typeVar);
     TypeName keyArray =
         ParameterizedTypeName.get(
             ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class));
 
     return MethodSpec.methodBuilder("resolveOverride")
+        .addAnnotation(
+            AnnotationSpec.builder(SuppressWarnings.class)
+                .addMember("value", "$S", "unchecked")
+                .build())
         .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
         .addTypeVariable(typeVar)
         .returns(typeVar)
         .addParameter(overridesType, "overrides")
-        .addParameter(classOfT, "expectedType")
+        .addParameter(expectedClass, "expectedType")
         .addParameter(supplierOfT, "fallback")
         .addParameter(com.palantir.javapoet.ArrayTypeName.of(keyArray), "keys")
         .varargs(true)
@@ -320,7 +331,7 @@ public class CoreAotExtension implements KestrelAotExtension {
         .beginControlFlow("for ($T key : keys)", keyArray)
         .addStatement("Object value = overrides.get(key)")
         .beginControlFlow("if (value != null)")
-        .addStatement("return expectedType.cast(value)")
+        .addStatement("return (T) expectedType.cast(value)")
         .endControlFlow()
         .endControlFlow()
         .endControlFlow()

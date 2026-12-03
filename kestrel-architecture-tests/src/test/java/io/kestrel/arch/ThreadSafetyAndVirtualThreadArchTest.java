@@ -108,6 +108,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.exception..",
             "io.kestrel.routing..",
             "io.kestrel.config..",
+            "io.kestrel.cache..",
             "io.kestrel.cors..",
             "io.kestrel.httpclient..",
             "io.kestrel.jdbc..",
@@ -204,6 +205,10 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.http.MultipartForm")
         .or()
         .haveFullyQualifiedName("io.kestrel.concurrency.Bulkhead")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.cache.Cache")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.cache.CacheStats")
         .or()
         .haveFullyQualifiedName("io.kestrel.logging.JsonLogFormatter")
         .or()

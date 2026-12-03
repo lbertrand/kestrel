@@ -31,6 +31,7 @@ import io.kestrel.aot.annotations.Value;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 
 /**
@@ -313,11 +314,18 @@ final class BeanGraphPlanner {
             ? detectLifecycle(producer.producedType())
             : LifecycleKind.NONE;
     TypeName rawType = TypeName.get(types.erasure(producer.producedType())).withoutAnnotations();
+    TypeName declaredType = TypeName.get(producer.producedType()).withoutAnnotations();
     List<TypeName> overrideKeys = collectOverrideKeys(producer.producedType(), rawType);
     plannedByKey.put(
         producer.key(),
         new WiredBean(
-            varName, rawType, producer.producedType(), overrideKeys, lifecycle, prep, creation));
+            varName,
+            declaredType,
+            producer.producedType(),
+            overrideKeys,
+            lifecycle,
+            prep,
+            creation));
     if (producer.typeElement() != null) {
       varByQualifiedType.put(producer.typeElement().getQualifiedName().toString(), varName);
     }
@@ -355,8 +363,9 @@ final class BeanGraphPlanner {
       TypeName testType = node.declaredTestType();
       List<TypeName> keys = new ArrayList<>(node.overrideKeys());
       for (TypeName t : expected) {
-        if (!keys.contains(t)) {
-          keys.add(t);
+        TypeName rawKey = t instanceof ParameterizedTypeName ptn ? ptn.rawType() : t;
+        if (!keys.contains(rawKey)) {
+          keys.add(rawKey);
         }
       }
       if (expected.size() == 1) {

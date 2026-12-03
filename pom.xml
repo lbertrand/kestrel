@@ -14,6 +14,7 @@
         <!-- Programmatic Stack -->
         <module>kestrel-core</module>
         <module>kestrel-media-json</module>
+        <module>kestrel-features-cache</module>
         <module>kestrel-features-config</module>
         <module>kestrel-features-cors</module>
         <module>kestrel-features-http-client</module>
@@ -32,6 +33,8 @@
         <module>kestrel-aot-core</module>
         <module>kestrel-aot-media-json-api</module>
         <module>kestrel-aot-media-json</module>
+        <module>kestrel-aot-features-cache-api</module>
+        <module>kestrel-aot-features-cache</module>
         <module>kestrel-aot-features-config-api</module>
         <module>kestrel-aot-features-config</module>
         <module>kestrel-aot-features-cors-api</module>
@@ -233,6 +236,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-cache</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-cache-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-config</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -375,6 +388,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-example</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-cache</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
