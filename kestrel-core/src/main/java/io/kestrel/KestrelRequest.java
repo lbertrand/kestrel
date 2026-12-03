@@ -170,6 +170,15 @@ public interface KestrelRequest {
   String uri();
 
   /**
+   * Returns the remote client host/IP address if available from the transport layer.
+   *
+   * @return An {@link Optional} containing the remote client address, or empty if unavailable.
+   */
+  default Optional<String> remoteAddress() {
+    return Optional.empty();
+  }
+
+  /**
    * Returns the active trace identifier bound to the current request scope, or {@code "none"} if
    * unbound.
    *

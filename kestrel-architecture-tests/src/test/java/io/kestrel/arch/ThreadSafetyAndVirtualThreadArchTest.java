@@ -115,6 +115,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.mapping..",
             "io.kestrel.observability..",
             "io.kestrel.openapi..",
+            "io.kestrel.ratelimit..",
             "io.kestrel.scheduling..",
             "io.kestrel.security..",
             "io.kestrel.staticfiles..",
@@ -237,6 +238,10 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.openapi.OpenApi")
         .or()
         .haveFullyQualifiedName("io.kestrel.openapi.OpenApiDocument")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.ratelimit.RateLimiter")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.ratelimit.RateLimitDecision")
         .or()
         .haveFullyQualifiedName("io.kestrel.scheduling.CronExpression")
         .or()

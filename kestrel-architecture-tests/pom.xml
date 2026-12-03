@@ -113,6 +113,16 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-rate-limit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-rate-limit-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-scheduling</artifactId>
             <scope>test</scope>
         </dependency>
@@ -209,6 +219,11 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-openapi</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-rate-limit</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

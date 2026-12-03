@@ -141,6 +141,11 @@ public class HelidonKestrelRequest implements KestrelRequest {
     return this.helidonRequest.requestedUri().toUri().toString();
   }
 
+  @Override
+  public Optional<String> remoteAddress() {
+    return Optional.ofNullable(this.helidonRequest.remotePeer().host()).filter(h -> !h.isBlank());
+  }
+
   private static Map<String, List<String>> copyMultiMap(Map<String, List<String>> source) {
     if (source.isEmpty()) {
       return Map.of();

@@ -22,6 +22,7 @@
         <module>kestrel-features-mapping</module>
         <module>kestrel-features-observability</module>
         <module>kestrel-features-openapi</module>
+        <module>kestrel-features-rate-limit</module>
         <module>kestrel-features-scheduling</module>
         <module>kestrel-features-security</module>
         <module>kestrel-features-static-files</module>
@@ -49,6 +50,8 @@
         <module>kestrel-aot-features-observability</module>
         <module>kestrel-aot-features-openapi-api</module>
         <module>kestrel-aot-features-openapi</module>
+        <module>kestrel-aot-features-rate-limit-api</module>
+        <module>kestrel-aot-features-rate-limit</module>
         <module>kestrel-aot-features-scheduling-api</module>
         <module>kestrel-aot-features-scheduling</module>
         <module>kestrel-aot-features-security-api</module>
@@ -316,6 +319,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-rate-limit</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-rate-limit-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-scheduling</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -428,6 +441,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-openapi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-rate-limit</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
