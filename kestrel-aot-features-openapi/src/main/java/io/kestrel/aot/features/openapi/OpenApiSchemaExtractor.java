@@ -128,7 +128,28 @@ final class OpenApiSchemaExtractor {
           declared.getTypeArguments().size() < 2 ? null : declared.getTypeArguments().get(1);
       return OpenApiSchema.map(valType == null ? OpenApiSchema.string() : extract(valType, null));
     }
+    if ("io.kestrel.Page".equals(fqn) || "io.kestrel.CursorPage".equals(fqn)) {
+      return extractPaginationEnvelope(fqn, declared);
+    }
     return null;
+  }
+
+  private OpenApiSchema extractPaginationEnvelope(String fqn, DeclaredType declared) {
+    TypeMirror itemType =
+        declared.getTypeArguments().isEmpty() ? null : declared.getTypeArguments().getFirst();
+    OpenApiSchema itemSchema = itemType == null ? OpenApiSchema.string() : extract(itemType, null);
+    Map<String, OpenApiSchema> props = new LinkedHashMap<>();
+    props.put("items", OpenApiSchema.array(itemSchema));
+    if ("io.kestrel.Page".equals(fqn)) {
+      props.put("offset", OpenApiSchema.integer());
+      props.put("limit", OpenApiSchema.integer());
+      props.put("total", OpenApiSchema.int64());
+      props.put("hasMore", OpenApiSchema.bool());
+      return OpenApiSchema.object(props, List.of("items", "offset", "limit", "total", "hasMore"));
+    }
+    props.put("nextCursor", OpenApiSchema.string().nullable());
+    props.put("hasMore", OpenApiSchema.bool());
+    return OpenApiSchema.object(props, List.of("items", "hasMore"));
   }
 
   private static @Nullable OpenApiSchema extractScalarWellKnown(String fqn) {

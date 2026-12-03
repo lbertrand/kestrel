@@ -122,6 +122,10 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         ExceptionHandler.class.getName(),
         Inject.class.getName(),
         Text.class.getName(),
+        "io.kestrel.aot.annotations.Pagination",
+        "io.kestrel.aot.annotations.Sse",
+        "io.kestrel.aot.annotations.Multipart",
+        "io.kestrel.aot.annotations.Part",
         "io.kestrel.json.Json");
   }
 
@@ -355,6 +359,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     if (bulkheadField != null) {
       lambdaBody.beginControlFlow("this.$L.executeVoid(() ->", bulkheadField);
     }
+    boolean hasMultipart = HttpPrimitivesCodegen.beginMultipartIfPresent(lambdaBody, method);
     for (RouteGuardGenerator guard : routeGuardGenerators) {
       guard
           .generateRouteGuard(ctx.controller(), method, ctx.typeBuilder(), ctx.collaboratorFields())
@@ -373,17 +378,24 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
 
     CodeBlock methodCall =
         CodeBlock.of("controller.$L($L)", method.getSimpleName(), String.join(", ", args));
-    processReturn(lambdaBody, method, methodCall, ctx.mediaContext());
+    if (method.getAnnotation(io.kestrel.aot.annotations.Sse.class) != null) {
+      HttpPrimitivesCodegen.emitSseCall(lambdaBody, methodCall);
+    } else {
+      processReturn(lambdaBody, method, methodCall, ctx.mediaContext());
+    }
+    if (hasMultipart) {
+      lambdaBody.endControlFlow();
+    }
     if (bulkheadField != null) {
       lambdaBody.unindent().add("});\n");
     }
     if (ctx.hasScopedExceptions()) {
-      lambdaBody.nextControlFlow("catch (Throwable kestrelThrown)");
-      lambdaBody.beginControlFlow(
-          "if (!handleControllerException(controller, kestrelThrown, req, res))");
-      lambdaBody.addStatement("rethrowUnhandled(kestrelThrown)");
-      lambdaBody.endControlFlow();
-      lambdaBody.endControlFlow();
+      lambdaBody
+          .nextControlFlow("catch (Throwable kestrelThrown)")
+          .beginControlFlow("if (!handleControllerException(controller, kestrelThrown, req, res))")
+          .addStatement("rethrowUnhandled(kestrelThrown)")
+          .endControlFlow()
+          .endControlFlow();
     }
 
     CodeBlock lambda =

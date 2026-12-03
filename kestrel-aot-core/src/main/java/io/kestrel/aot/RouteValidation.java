@@ -79,6 +79,7 @@ final class RouteValidation {
           env, method, "Duplicate route '" + routeKey + "' (already declared by " + existing + ")");
     }
     validateBodyParameters(meta.verb(), method, env);
+    HttpPrimitivesCodegen.validateMethod(meta.verb(), method, env);
   }
 
   private static int countHttpVerbs(ExecutableElement method) {

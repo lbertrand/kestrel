@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import io.kestrel.http.HttpHeaderNames;
+import io.kestrel.http.MultipartForm;
 import io.kestrel.media.MediaReader;
 
 /**
@@ -184,5 +186,17 @@ public interface KestrelRequest {
    */
   default Optional<TraceContext> traceContext() {
     return TraceContext.current();
+  }
+
+  /**
+   * Parses a {@code multipart/form-data} request body with strict byte and part count bounds.
+   *
+   * @param maxTotalBytes Maximum total request body bytes permitted ({@code >= 1}).
+   * @param maxParts Maximum number of parts permitted ({@code >= 1}).
+   * @return Parsed {@link MultipartForm}.
+   */
+  default MultipartForm multipart(long maxTotalBytes, int maxParts) {
+    return MultipartForm.parse(
+        header(HttpHeaderNames.CONTENT_TYPE).orElse(null), inputStream(), maxTotalBytes, maxParts);
   }
 }

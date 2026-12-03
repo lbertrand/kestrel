@@ -9,6 +9,8 @@ import javax.lang.model.element.VariableElement;
 import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.CookieParam;
 import io.kestrel.aot.annotations.HeaderParam;
+import io.kestrel.aot.annotations.Pagination;
+import io.kestrel.aot.annotations.Part;
 import io.kestrel.aot.annotations.PathParam;
 import io.kestrel.aot.annotations.QueryParam;
 import io.kestrel.aot.annotations.Value;
@@ -58,6 +60,10 @@ final class RouteParameterCodegen {
         argName = "res";
       } else if (type.toString().contains("KestrelRequest")) {
         argName = "req";
+      } else if (HttpPrimitivesCodegen.SSE_EMITTER_FQN.equals(type.toString())) {
+        argName = "kestrelSse";
+      } else if (HttpPrimitivesCodegen.MULTIPART_FORM_FQN.equals(type.toString())) {
+        argName = "kestrelMultipart";
       } else {
         bindRequestParam(body, param, argName, type, context, typeBuilder);
       }
@@ -99,6 +105,16 @@ final class RouteParameterCodegen {
     }
     if (param.getAnnotation(Body.class) != null) {
       emitBodyRead(body, param, argName, context, typeBuilder);
+      return;
+    }
+    Pagination pagination = param.getAnnotation(Pagination.class);
+    if (pagination != null) {
+      HttpPrimitivesCodegen.emitPaginationBinding(body, pagination, argName);
+      return;
+    }
+    Part part = param.getAnnotation(Part.class);
+    if (part != null) {
+      HttpPrimitivesCodegen.emitPartBinding(body, param, part, argName);
       return;
     }
     for (RouteGuardGenerator guard : routeGuards) {

@@ -128,6 +128,11 @@ final class OpenApiRouteAnalyzer {
       if (OpenApiSchemaExtractor.hasAnnotationFqn(param, VALID_ANN)) {
         hasValidatedInput = true;
       }
+      for (OpenApiParameter paginationParam :
+          OpenApiHttpPrimitivesSupport.paginationParameters(
+              param, schemaExtractor.rawQualifiedName(param.asType()))) {
+        op = op.addParameter(paginationParam);
+      }
       if (param.getAnnotation(Body.class) != null) {
         op = op.requestBody(extractRequestBody(param));
       } else {
@@ -136,6 +141,11 @@ final class OpenApiRouteAnalyzer {
           op = op.addParameter(parameter);
         }
       }
+    }
+    OpenApiRequestBody multipartBody =
+        OpenApiHttpPrimitivesSupport.extractMultipartRequestBody(method, schemaExtractor);
+    if (multipartBody != null) {
+      op = op.requestBody(multipartBody);
     }
 
     boolean needsAuth = hasSecurity(controller, method);
@@ -247,6 +257,9 @@ final class OpenApiRouteAnalyzer {
       return true;
     }
     String raw = schemaExtractor.rawQualifiedName(param.asType());
+    if (OpenApiHttpPrimitivesSupport.isFrameworkInjected(param, raw)) {
+      return true;
+    }
     if (REQUEST_TYPE.equals(raw)
         || KESTREL_RESPONSE_TYPE.equals(raw)
         || PRINCIPAL_TYPE.equals(raw)
@@ -279,9 +292,12 @@ final class OpenApiRouteAnalyzer {
       boolean needsForbidden) {
     Map<Integer, OpenApiResponse> byStatus = new LinkedHashMap<>();
     TypeMirror unwrapped = unwrapResponseType(method.getReturnType());
-    boolean isVoid = unwrapped.getKind() == TypeKind.VOID;
-    String contentType = resolveResponseContentType(method, unwrapped);
-    OpenApiSchema primarySchema = isVoid ? null : schemaExtractor.extract(unwrapped, null);
+    boolean isSse = OpenApiHttpPrimitivesSupport.isSseMethod(method);
+    boolean isVoid = !isSse && unwrapped.getKind() == TypeKind.VOID;
+    String contentType =
+        isSse ? "text/event-stream" : resolveResponseContentType(method, unwrapped);
+    OpenApiSchema primarySchema =
+        isSse ? OpenApiSchema.string() : (isVoid ? null : schemaExtractor.extract(unwrapped, null));
 
     int primaryStatus =
         applyExplicitResponses(
@@ -294,11 +310,14 @@ final class OpenApiRouteAnalyzer {
         primaryStatus,
         new OpenApiResponse(
             primaryStatus,
-            isVoid ? "No Content" : "OK",
+            isVoid ? "No Content" : (isSse ? "Server-Sent Events stream" : "OK"),
             isVoid ? null : contentType,
             primarySchema));
 
     addStandardErrorResponses(byStatus, hasValidatedInput, needsAuth, needsForbidden);
+    if (OpenApiHttpPrimitivesSupport.isMultipartMethod(method, schemaExtractor)) {
+      OpenApiHttpPrimitivesSupport.addMultipartErrorResponse(byStatus, schemaExtractor);
+    }
     return List.copyOf(byStatus.values());
   }
 

@@ -2,7 +2,10 @@ package io.kestrel;
 
 import java.io.OutputStream;
 import java.util.Objects;
+import java.util.function.Consumer;
 
+import io.kestrel.http.HttpHeaderNames;
+import io.kestrel.http.SseEmitter;
 import io.kestrel.media.MediaWriter;
 
 /**
@@ -168,5 +171,21 @@ public interface KestrelResponse {
     Objects.requireNonNull(problem, "problem must not be null");
     status(problem.status());
     send(problem, ProblemDetail.codec());
+  }
+
+  /**
+   * Streams Server-Sent Events ({@code text/event-stream; charset=utf-8}) using an {@link
+   * SseEmitter} and closes the stream when {@code handler} completes.
+   *
+   * @param handler SSE stream callback.
+   */
+  default void sse(Consumer<SseEmitter> handler) {
+    Objects.requireNonNull(handler, "handler must not be null");
+    status(200);
+    header(HttpHeaderNames.CONTENT_TYPE, MimeTypes.TEXT_EVENT_STREAM + "; charset=utf-8");
+    header(HttpHeaderNames.CACHE_CONTROL, "no-cache");
+    try (SseEmitter emitter = SseEmitter.of(outputStream())) {
+      handler.accept(emitter);
+    }
   }
 }

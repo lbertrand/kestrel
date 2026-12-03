@@ -6,6 +6,7 @@ import io.kestrel.concurrency.BulkheadFullException;
 import io.kestrel.exception.EntityNotFoundException;
 import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.exception.MediaMappingException;
+import io.kestrel.exception.PayloadTooLargeException;
 
 import org.jspecify.annotations.Nullable;
 
@@ -62,6 +63,8 @@ public final class ProblemDetailMapper implements ExceptionMapper {
       case EntityNotFoundException ex -> ProblemDetail.notFound(ex.getMessage());
       case BulkheadFullException ex ->
           ProblemDetail.of(503, "Service Unavailable", ex.getMessage());
+      case PayloadTooLargeException ex ->
+          ProblemDetail.of(413, "Payload Too Large", ex.getMessage());
       case MediaMappingException ex ->
           ProblemDetail.of(400, "Invalid Request Body", ex.getMessage());
       case IllegalArgumentException ex -> ProblemDetail.badRequest(ex.getMessage());

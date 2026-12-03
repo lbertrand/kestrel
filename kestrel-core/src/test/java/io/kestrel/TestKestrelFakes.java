@@ -59,6 +59,11 @@ public final class TestKestrelFakes {
       return this;
     }
 
+    public FakeRequest withQueryParam(String name, String value) {
+      queryParams.put(name, List.of(value));
+      return this;
+    }
+
     @Override
     public Optional<String> pathParam(String name) {
       return Optional.ofNullable(pathParams.get(name));

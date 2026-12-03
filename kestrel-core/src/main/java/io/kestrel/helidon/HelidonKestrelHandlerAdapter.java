@@ -18,6 +18,7 @@ import io.kestrel.RouteHandler;
 import io.kestrel.Router;
 import io.kestrel.TraceContext;
 import io.kestrel.concurrency.BulkheadFullException;
+import io.kestrel.exception.PayloadTooLargeException;
 import io.kestrel.http.HttpHeaderNames;
 
 import io.helidon.http.HeaderName;
@@ -77,6 +78,10 @@ class HelidonKestrelHandlerAdapter {
                 if (ex instanceof BulkheadFullException bfe) {
                   kestrelRes.problem(
                       ProblemDetail.of(503, "Service Unavailable", bfe.getMessage()));
+                  return null;
+                }
+                if (ex instanceof PayloadTooLargeException ptle) {
+                  kestrelRes.problem(ProblemDetail.of(413, "Payload Too Large", ptle.getMessage()));
                   return null;
                 }
                 rethrowUnhandled(ex);
