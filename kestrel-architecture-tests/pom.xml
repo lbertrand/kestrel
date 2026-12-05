@@ -93,6 +93,16 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-locks</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-locks-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-mapping</artifactId>
             <scope>test</scope>
         </dependency>
@@ -229,6 +239,11 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-jdbc</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-locks</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

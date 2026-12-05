@@ -20,6 +20,7 @@
         <module>kestrel-features-http-client</module>
         <module>kestrel-features-idempotency</module>
         <module>kestrel-features-jdbc</module>
+        <module>kestrel-features-locks</module>
         <module>kestrel-features-mapping</module>
         <module>kestrel-features-observability</module>
         <module>kestrel-features-outbox</module>
@@ -48,6 +49,8 @@
         <module>kestrel-aot-features-idempotency</module>
         <module>kestrel-aot-features-jdbc-api</module>
         <module>kestrel-aot-features-jdbc</module>
+        <module>kestrel-aot-features-locks-api</module>
+        <module>kestrel-aot-features-locks</module>
         <module>kestrel-aot-features-mapping-api</module>
         <module>kestrel-aot-features-mapping</module>
         <module>kestrel-aot-features-observability-api</module>
@@ -305,6 +308,16 @@
             </dependency>
             <dependency>
                 <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-locks</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-aot-features-locks-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-aot-features-mapping</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -457,6 +470,11 @@
             <dependency>
                 <groupId>io.kestrel</groupId>
                 <artifactId>kestrel-features-jdbc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.kestrel</groupId>
+                <artifactId>kestrel-features-locks</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

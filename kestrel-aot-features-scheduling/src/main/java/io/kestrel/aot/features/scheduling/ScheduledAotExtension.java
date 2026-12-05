@@ -50,6 +50,8 @@ public class ScheduledAotExtension implements KestrelAotExtension {
   private final Set<String> analyzedMethods = new HashSet<>();
   private final Set<String> taskNames = new HashSet<>();
   private final List<ScheduledSpec> specs = new ArrayList<>();
+  private final java.util.Map<String, ScheduledLockSupport.LockSpec> lockSpecs =
+      new java.util.HashMap<>();
   private boolean hasErrors;
 
   @Override
@@ -99,8 +101,16 @@ public class ScheduledAotExtension implements KestrelAotExtension {
     }
     List<ScheduledSpec> sorted =
         specs.stream().sorted(Comparator.comparing(ScheduledSpec::name)).toList();
+    CodeBlock.Builder preamble = CodeBlock.builder();
+    CodeBlock lockManagerExpr =
+        lockSpecs.isEmpty()
+            ? null
+            : ScheduledLockSupport.resolveOrHoistLockManager(
+                Objects.requireNonNull(processingEnv), wiring, preamble);
     CodeBlock.Builder block =
-        CodeBlock.builder().add("$L.addComponent($T.builder()\n", builderVar, SCHEDULER_CLASS);
+        CodeBlock.builder()
+            .add(preamble.build())
+            .add("$L.addComponent($T.builder()\n", builderVar, SCHEDULER_CLASS);
     for (ScheduledSpec spec : sorted) {
       block.add("    .task($S, task -> task\n", spec.name());
       appendTrigger(block, spec);
@@ -112,7 +122,13 @@ public class ScheduledAotExtension implements KestrelAotExtension {
           wiring != null
               ? wiring.resolve(spec.owner())
               : CodeBlock.of("new $T()", ClassName.get(spec.owner()));
-      block.add("        .run(").add(ownerExpr).add("::$L))\n", spec.methodName());
+      ScheduledLockSupport.LockSpec lock = lockSpecs.get(spec.name());
+      if (lock != null && lockManagerExpr != null) {
+        ScheduledLockSupport.appendLockedRun(
+            block, lockManagerExpr, lock, ownerExpr, spec.methodName());
+      } else {
+        block.add("        .run(").add(ownerExpr).add("::$L))\n", spec.methodName());
+      }
     }
     block.add("    .build());\n");
     return List.of(block.build());
@@ -150,6 +166,10 @@ public class ScheduledAotExtension implements KestrelAotExtension {
       reportError("Duplicate @Scheduled task name '" + spec.name() + "'", method);
       hasErrors = true;
       return;
+    }
+    ScheduledLockSupport.LockSpec lock = ScheduledLockSupport.extractLockSpec(method);
+    if (lock != null) {
+      lockSpecs.put(spec.name(), lock);
     }
     specs.add(spec);
   }

@@ -113,6 +113,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.httpclient..",
             "io.kestrel.idempotency..",
             "io.kestrel.jdbc..",
+            "io.kestrel.locks..",
             "io.kestrel.mapping..",
             "io.kestrel.observability..",
             "io.kestrel.openapi..",

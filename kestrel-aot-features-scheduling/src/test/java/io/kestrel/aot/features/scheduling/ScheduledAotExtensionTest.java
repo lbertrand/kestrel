@@ -348,6 +348,130 @@ class ScheduledAotExtensionTest {
         "Duplicate @Scheduled task name");
   }
 
+  @Test
+  void wrapsScheduledTasksWithDistributedLockWhenPresent() throws IOException {
+    JavaFileObject busyPolicy =
+        JavaFileObjects.forSourceString(
+            "io.kestrel.aot.locks.BusyPolicy",
+            """
+            package io.kestrel.aot.locks;
+            public enum BusyPolicy { SKIP, THROW }
+            """);
+    JavaFileObject lockAnn =
+        JavaFileObjects.forSourceString(
+            "io.kestrel.aot.locks.DistributedLock",
+            """
+            package io.kestrel.aot.locks;
+            public @interface DistributedLock {
+              String name();
+              String lease() default "PT30S";
+              String waitTimeout() default "PT0S";
+              BusyPolicy onBusy() default BusyPolicy.SKIP;
+            }
+            """);
+    JavaFileObject lockMgr =
+        JavaFileObjects.forSourceString(
+            "io.kestrel.locks.LockManager",
+            """
+            package io.kestrel.locks;
+            import java.time.Duration;
+            public interface LockManager {
+              void withLockVoid(String name, Duration lease, Duration wait, Runnable r);
+              boolean tryWithLockVoid(String name, Duration lease, Runnable r);
+            }
+            """);
+    JavaFileObject inMemMgr =
+        JavaFileObjects.forSourceString(
+            "io.kestrel.locks.InMemoryLockManager",
+            """
+            package io.kestrel.locks;
+            import java.time.Duration;
+            public final class InMemoryLockManager implements LockManager {
+              public static InMemoryLockManager create() { return new InMemoryLockManager(); }
+              public void withLockVoid(String n, Duration l, Duration w, Runnable r) { r.run(); }
+              public boolean tryWithLockVoid(String n, Duration l, Runnable r) { r.run(); return true; }
+            }
+            """);
+    JavaFileObject app =
+        JavaFileObjects.forSourceString(
+            "com.example.App",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Kestrel;
+            import io.kestrel.aot.locks.BusyPolicy;
+            import io.kestrel.aot.locks.DistributedLock;
+            import io.kestrel.aot.scheduling.Scheduled;
+
+            @Kestrel
+            public class App {
+              @Deprecated
+              @Scheduled(every = "PT5S", name = "skip-job")
+              @DistributedLock(name = "skip-lock", lease = "PT4S")
+              public void skipJob() {}
+
+              @Scheduled(every = "PT10S", name = "throw-job")
+              @DistributedLock(
+                  name = "throw-lock",
+                  lease = "PT8S",
+                  waitTimeout = "PT1S",
+                  onBusy = BusyPolicy.THROW)
+              public void throwJob() {}
+
+              @Scheduled(every = "PT15S", name = "blank-lock-job")
+              @DistributedLock(name = " ")
+              public void blankLockJob() {}
+            }
+            """);
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .compile(busyPolicy, lockAnn, lockMgr, inMemMgr, app);
+    assertThat(compilation).succeeded();
+    String generated =
+        compilation
+            .generatedFile(StandardLocation.SOURCE_OUTPUT, "com.example", "App_AotApplication.java")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(generated).contains("var kestrelLockManager = InMemoryLockManager.create();");
+    assertThat(generated).contains("tryWithLockVoid(\"skip-lock\"");
+    assertThat(generated).contains("withLockVoid(\"throw-lock\"");
+    assertThat(generated).contains(".run(bean0::blankLockJob)");
+
+    JavaFileObject customApp =
+        JavaFileObjects.forSourceString(
+            "com.example.CustomApp",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Bean;
+            import io.kestrel.aot.annotations.Factory;
+            import io.kestrel.aot.annotations.Kestrel;
+            import io.kestrel.aot.locks.DistributedLock;
+            import io.kestrel.aot.scheduling.Scheduled;
+            import io.kestrel.locks.InMemoryLockManager;
+            import io.kestrel.locks.LockManager;
+
+            @Kestrel
+            @Factory
+            public class CustomApp {
+              @Bean
+              public LockManager lockManager() {
+                return InMemoryLockManager.create();
+              }
+
+              @Scheduled(every = "PT5S", name = "custom-job")
+              @DistributedLock(name = "custom-lock")
+              public void customJob() {}
+            }
+            """);
+    assertThat(
+            javac()
+                .withProcessors(new KestrelAotProcessor())
+                .compile(busyPolicy, lockAnn, lockMgr, inMemMgr, customApp))
+        .succeeded();
+  }
+
   private static void assertFailsWith(String source, String expectedError) {
     String className =
         source.contains("class PlainClass") ? "com.example.PlainClass" : "com.example.BadApp";
