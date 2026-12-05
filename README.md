@@ -27,30 +27,37 @@ The core philosophy is **"Write Blocking, Run Async."**
 Kestrel follows a strict symmetrical **Triple-Module** pattern (`-api` metadata, AOT processor, and programmatic runtime):
 
 *   **Core Stack**:
-    *   **`kestrel-core`**: Programmatic engine with zero-reflection `MediaCodec<T>` SPI, RFC 9457 `ProblemDetail` / `ProblemDetailMapper`, global & group-scoped `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, `LifecycleComponent` reverse-order shutdown, Java 25 `ScopedValue` `TraceContext`, zero-preview virtual-thread structured concurrency (`TaskScope`, `Subtask`, `ScopeException`, `ScopeTimeoutException`), and typesafe `Config` / `ConfigReader<T>` / `ConfigRef<T>`.
-    *   **`kestrel-aot-core-api`**: Core AOT annotations (`@Kestrel`, `@Path`, `@Get`, `@Post`, `@ExceptionHandler`, `@Singleton`, `@Factory`, `@Bean`, `@Inject`, `@ConfigPrefix`, `@DefaultValue`, `@Value`, etc.) and extension SPI.
+    *   **`kestrel-core`**: Programmatic engine with zero-reflection `MediaCodec<T>` SPI, RFC 9457 `ProblemDetail` / `ProblemDetailMapper`, global & group-scoped `ExceptionMapper` / `ExceptionHandler`, return-style `Response<T>` / `ResultHandler<T>`, `Kestrel.run()` bootstrap SPI, `LifecycleComponent` reverse-order shutdown, Java 25 `ScopedValue` `TraceContext`, zero-preview virtual-thread structured concurrency (`TaskScope`, `Subtask`, `ScopeException`, `ScopeTimeoutException`) & `Bulkhead`, structured JSON logging & `AccessLogFilter`, pagination primitives (`PageRequest`, `Page<T>`, `CursorPage<T>`), virtual-thread SSE (`SseEvent`, `SseEmitter`), bounded RFC 7578 multipart uploads, HTTP compression & ETag caching (`CompressionFilter`, `ConditionalGetFilter`, `CacheControl`, `Etag`), and typesafe `Config` / `ConfigReader<T>` / `ConfigRef<T>`.
+    *   **`kestrel-aot-core-api`**: Core AOT annotations (`@Kestrel`, `@Path`, `@Get`, `@Post`, `@ExceptionHandler`, `@Singleton`, `@Factory`, `@Bean`, `@Inject`, `@Named`, `@ConfigPrefix`, `@DefaultValue`, `@Value`, `@Bulkhead`, `@Pagination`, `@Sse`, `@Multipart`, `@Part`, `@Compress`, `@CacheControl`, etc.) and extension SPI (`RouteGuardGenerator`).
     *   **`kestrel-aot-core`**: Central AOT orchestrator generating direct `*_RouteProvider` (with controller-scoped `@ExceptionHandler` dispatch), `<Record>_ConfigReader`, Java 25 pattern-matching `KestrelGeneratedExceptionMapper`, flat compile-time DI wiring & lifecycle registration, and `<App>_AotApplication implements KestrelApplication`.
 *   **Media Ecosystem**:
     *   **`kestrel-media-json`** / **`kestrel-aot-media-json(-api)`**: Zero-reflection JSON runtime (`JsonCodec<T>` / `JsonTypes`) and compile-time `@Json` processor backed by Avaje JsonB `3.16`.
 *   **Feature Ecosystem**:
+    *   **`kestrel-features-cache`** / **`kestrel-aot-features-cache(-api)`**: Bounded TTL/LRU `Cache<K, V>` with singleflight miss coalescing, `CacheStats`, optional `CacheHealthCheck`, and `@CacheSpec` `@Named` bean codegen.
     *   **`kestrel-features-config`** / **`kestrel-aot-features-config(-api)`**: External files, YAML, Kubernetes ConfigMap/Secret directories, and live-reloading configuration (`DynamicConfig` / `DynamicConfigBuilder` and repeatable `@ConfigSource`).
     *   **`kestrel-features-cors`** / **`kestrel-aot-features-cors(-api)`**: Immutable, library-agnostic programmatic (`Cors`) and declarative (`@Cors`) Cross-Origin Resource Sharing.
-    *   **`kestrel-features-http-client`** / **`kestrel-aot-features-http-client(-api)`**: Virtual-thread-native outbound HTTP client (`KestrelHttpClient`) and declarative `@HttpClient` interfaces.
-    *   **`kestrel-features-jdbc`** / **`kestrel-aot-features-jdbc(-api)`**: Virtual-thread-safe HikariCP facade (`Database`, `Transaction`, `Row`, `RowMapper<T>`, `DatabaseHealthCheck`) and compile-time `@RowMapped`, `@Repository`, `@Query` codegen.
+    *   **`kestrel-features-http-client`** / **`kestrel-aot-features-http-client(-api)`**: Virtual-thread-native outbound HTTP client (`KestrelHttpClient`) with `RetryPolicy`, `CircuitBreaker`, `Bulkhead`, and declarative `@HttpClient` (`@Retry`, `@CircuitBreaker`, `@Timeout`) interfaces.
+    *   **`kestrel-features-idempotency`** / **`kestrel-aot-features-idempotency(-api)`**: Zero-reflection `Idempotency-Key` deduplication (`IdempotencyFilter`, `InMemoryIdempotencyStore`, optional `JdbcIdempotencyStore`) with SHA-256 payload fingerprinting (`409`/`422`/`413`) and `@Idempotent`.
+    *   **`kestrel-features-jdbc`** / **`kestrel-aot-features-jdbc(-api)`**: Virtual-thread-safe HikariCP facade (`Database`, dual writer/reader pools, `ScopedValue` `inTransaction`, `DatabaseMigrations`, `Transaction`, `Row`, `RowMapper<T>`, `DatabaseHealthCheck`) and compile-time `@RowMapped`, `@Repository`, `@Migrations`, `@Query` codegen.
+    *   **`kestrel-features-locks`** / **`kestrel-aot-features-locks(-api)`**: Distributed lease locking (`LockManager`, `InMemoryLockManager`, optional `JdbcLockManager`, `LockHealthCheck`) with monotonic fencing tokens, virtual-thread polling, auto-renewal, and `@DistributedLock`.
     *   **`kestrel-features-mapping`** / **`kestrel-aot-features-mapping(-api)`**: Zero-reflection `RecordMapper<S, T>` SPI and compile-time `@Mapper` / `@Mapping` record conversion.
-    *   **`kestrel-features-observability`** / **`kestrel-aot-features-observability(-api)`**: Health checks (`/observe/health*`), metrics (`/observe/metrics`), and tracing (`Observability`, `@Observe`, `@HealthCheck`).
+    *   **`kestrel-features-messaging`** / **`kestrel-aot-features-messaging(-api)`**: Broker-agnostic messaging (`Message`, `MessagePublisher`, `InMemoryMessageBus`, optional `KafkaMessagePublisher`/`KafkaMessageConsumer`, `OutboxMessageBridge`, `MessagingHealthCheck`) with `TraceContext` propagation and `@MessageListener`.
+    *   **`kestrel-features-observability`** / **`kestrel-aot-features-observability(-api)`**: Health checks (`/observe/health*`), metrics (`/observe/metrics`), tracing, structured JSON logging, and access logs (`Observability`, `@Observe`, `@HealthCheck`).
     *   **`kestrel-features-openapi`** / **`kestrel-aot-features-openapi(-api)`**: Zero-reflection OpenAPI 3.1 immutable document model, deterministic JSON/YAML renderers (`/openapi.json`, `/openapi.yaml`), optional CDN UI (`SWAGGER_UI` / `SCALAR`), and compile-time spec generation (`@OpenApi`, `@Operation`, `@ApiResponse`, `@Tag`, `@Schema`).
+    *   **`kestrel-features-outbox`** / **`kestrel-aot-features-outbox(-api)`**: Transactional outbox (`Outbox`, `OutboxRelay`, `OutboxDispatcher`, `OutboxHealthCheck`) with `FOR UPDATE SKIP LOCKED` leasing, exponential backoff, `DEAD_LETTER` tracking, and `@OutboxRelay` / `@OutboxHandler` Java 25 `switch` codegen.
+    *   **`kestrel-features-rate-limit`** / **`kestrel-aot-features-rate-limit(-api)`**: Lock-free CAS token-bucket `RateLimiter` with bounded key tracking, `X-RateLimit-*` headers, HTTP `429` `ProblemDetail` enforcement, and `@RateLimit`.
     *   **`kestrel-features-scheduling`** / **`kestrel-aot-features-scheduling(-api)`**: Virtual-thread background scheduler (`Scheduler`, `CronExpression`, `OverlapPolicy`, `TaskStats`, optional `SchedulerHealthCheck`) with fresh `TraceContext` per run, graceful shutdown draining, and compile-time `@Scheduled` wiring.
     *   **`kestrel-features-security`** / **`kestrel-aot-features-security(-api)`**: Zero-reflection JWT/JWKS authentication, `ScopedValue<Principal>` `SecurityContext`, RBAC, and fine-grained permissions (`@Authenticated`, `@RolesAllowed`, `@RequiresPermission`, `@Authorize`).
     *   **`kestrel-features-static-files`** / **`kestrel-aot-features-static-files(-api)`**: Composable programmatic (`StaticFiles`) and declarative (`@StaticFiles`) classpath asset serving.
     *   **`kestrel-features-validation`** / **`kestrel-aot-features-validation(-api)`**: Zero-reflection programmatic (`Validator<T>`, `Validation`) and compile-time `@Valid` constraint validation (`@NotNull`, `@NotBlank`, `@NotEmpty`, `@Size`, `@Min`, `@Max`, `@Positive`, `@PositiveOrZero`, `@Pattern`, `@Email`).
+    *   **`kestrel-features-websocket`** / **`kestrel-aot-features-websocket(-api)`**: Virtual-thread-native WebSockets (`WebSockets`, `WebSocketSession`, `WebSocketRooms`, `WebSocketSecurity`) with `TraceContext`/`SecurityContext` `ScopedValue` propagation, fragment reassembly, and `@WebSocket` / `@OnOpen` / `@OnMessage` / `@OnClose` / `@OnError` codegen.
 *   **Distribution Packaging**:
     *   **`kestrel-bom`**: Standalone Bill of Materials pinning all Kestrel modules and companion build artifacts (`avaje-jsonb-generator`, `jspecify`).
     *   **`kestrel-aot-processors`**: Single-coordinate annotation processor bundle for Maven `<annotationProcessorPaths>` and Gradle `annotationProcessor(...)`.
     *   **`kestrel-starter-web`** / **`kestrel-starter-aot-web`**: Optional thin starters bundling core HTTP, JSON, validation, observability, CORS, and config (with `-api` annotations in `kestrel-starter-aot-web` and zero processor leakage).
 *   **Testing, Examples & Guardrails**:
     *   **`kestrel-testing` / `kestrel-aot-testing`**: Zero-reflection integration and slice testing (`@KestrelTest`, `@KestrelAotTest(controllers = ...)`, `@MockBean`, and `KestrelClient` with `expectProblemDetail(...)`).
-    *   **`kestrel-example` / `kestrel-aot-example`**: Reference programmatic and AOT applications.
+    *   **`kestrel-example` / `kestrel-aot-example`**: Full-stack reference programmatic and AOT microservices exercising JDBC migrations/repositories, caching, rate limiting, idempotency, transactional outbox, distributed locks, HTTP compression/ETags, WebSockets, messaging, security, and OpenAPI.
     *   **`kestrel-performance-tests`**: Gatling load simulations, JFR virtual-thread/allocation audit CLI (`PerformanceAuditCli`), and regression guardrails.
     *   **`kestrel-architecture-tests`**: ArchUnit suite enforcing Facade Integrity, Zero Reflection, Triple-Module Symmetry, Packaging/BOM Integrity, and Thread-Safety / Virtual-Thread Hygiene.
 
@@ -314,9 +321,16 @@ public class MyApp {
 
 ## Quality Gates, Observability & Project Leyden
 
-*   **Full 50-Module Verification** (Spotless, Checkstyle, Enforcer, strict `-Xlint`/`-Werror`, Error Prone + `CheckReturnValue` + 100% `@NullMarked` NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
+*   **Full 71-Module Verification** (Spotless, Checkstyle, Enforcer, strict `-Xlint`/`-Werror`, Error Prone + `CheckReturnValue` + 100% `@NullMarked` NullAway + Concurrency checks, Surefire, JaCoCo `>= 90%` line / `>= 80%` complexity, and ArchUnit):
     ```shell
     ./scripts/verify-quality-gates.sh
+    ```
+*   **Java 25 Project Leyden AOT Cache & Compact Object Headers**:
+    ```shell
+    ./scripts/build-leyden-cache.sh
+    ./scripts/benchmark-leyden.sh
+    # Or directly on the shaded showcase JAR:
+    java -XX:+UseCompactObjectHeaders -XX:AOTCache=kestrel-aot-example.aot -jar kestrel-aot-example/target/kestrel-aot-example-1.0.0-SNAPSHOT-jar-with-dependencies.jar
     ```
 *   **Mutation Testing (`>= 85%`) & Security Audit (OWASP Dependency-Check)**:
     ```shell

@@ -6,12 +6,24 @@ import java.net.http.HttpClient;
 /** An HTTP client for making requests to a Kestrel application in a test. */
 public class KestrelClient {
 
+  private final int port;
   private final String baseUri;
   private final HttpClient httpClient;
 
   public KestrelClient(int port) {
+    this.port = port;
     this.baseUri = "http://localhost:" + port;
     this.httpClient = HttpClient.newHttpClient();
+  }
+
+  /** Returns the bound server port targeted by this client. */
+  public int port() {
+    return port;
+  }
+
+  /** Returns the base HTTP URI targeted by this client. */
+  public URI baseUri() {
+    return URI.create(baseUri);
   }
 
   /**

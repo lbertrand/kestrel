@@ -56,24 +56,40 @@ Every feature extension follows a strict **Triple-Module** pattern enforced by `
 
 ---
 
-## 4. Module Ecosystem (50 Modules)
+## 4. Module Ecosystem (71 Modules)
 
-* **Core Stack**: `kestrel-core` (HTTP facade, `TaskScope`, `Config`, `ProblemDetail`, `TraceContext`, `LifecycleComponent`), `kestrel-aot-core-api`, `kestrel-aot-core`
+* **Core Stack**: `kestrel-core` (HTTP facade, `TaskScope`, `Bulkhead`, `JsonLogFormatter`, `AccessLogFilter`, `PageRequest`/`Page`/`CursorPage`, `SseEvent`/`SseEmitter`, `MultipartForm`, `CompressionFilter`/`ConditionalGetFilter`/`CacheControl`/`Etag`, `Config`, `ProblemDetail`, `TraceContext`, `LifecycleComponent`), `kestrel-aot-core-api`, `kestrel-aot-core`
 * **Media**: `kestrel-media-json`, `kestrel-aot-media-json-api`, `kestrel-aot-media-json`
 * **Features (Triple-Modules)**:
+  * **Cache**: `kestrel-features-cache`, `kestrel-aot-features-cache(-api)` (`Cache<K, V>`, singleflight, `@CacheSpec`)
   * **Config**: `kestrel-features-config`, `kestrel-aot-features-config(-api)` (`DynamicConfig`, YAML, Kubernetes ConfigMap/Secret watch, `@ConfigSource`, live `ConfigRef<T>`)
   * **CORS**: `kestrel-features-cors`, `kestrel-aot-features-cors(-api)` (`Cors`, `@Cors`)
-  * **HTTP Client**: `kestrel-features-http-client`, `kestrel-aot-features-http-client(-api)` (`KestrelHttpClient`, `@HttpClient`)
-  * **JDBC**: `kestrel-features-jdbc`, `kestrel-aot-features-jdbc(-api)` (HikariCP facade, `@RowMapped`, `@Repository`, `CrudRepository`, `SqlGuard`)
+  * **HTTP Client**: `kestrel-features-http-client`, `kestrel-aot-features-http-client(-api)` (`KestrelHttpClient`, `RetryPolicy`, `CircuitBreaker`, `Bulkhead`, `@HttpClient`)
+  * **Idempotency**: `kestrel-features-idempotency`, `kestrel-aot-features-idempotency(-api)` (`IdempotencyFilter`, `IdempotencyStore`, `@Idempotent`)
+  * **JDBC**: `kestrel-features-jdbc`, `kestrel-aot-features-jdbc(-api)` (HikariCP facade, writer/reader pools, `inTransaction`, `DatabaseMigrations`, `@RowMapped`, `@Repository`, `CrudRepository`, `@Migrations`, `SqlGuard`)
+  * **Locks**: `kestrel-features-locks`, `kestrel-aot-features-locks(-api)` (`LockManager`, `InMemoryLockManager`, `JdbcLockManager`, `@DistributedLock`)
   * **Mapping**: `kestrel-features-mapping`, `kestrel-aot-features-mapping(-api)` (`RecordMapper<S, T>`, `@Mapper`, `@Mapping`)
+  * **Messaging**: `kestrel-features-messaging`, `kestrel-aot-features-messaging(-api)` (`MessagePublisher`, `InMemoryMessageBus`, `KafkaMessagePublisher`/`KafkaMessageConsumer`, `OutboxMessageBridge`, `@MessageListener`)
   * **Observability**: `kestrel-features-observability`, `kestrel-aot-features-observability(-api)` (`Observability`, `HealthCheck`, `@Observe`, `@HealthCheck`)
   * **OpenAPI 3.1**: `kestrel-features-openapi`, `kestrel-aot-features-openapi(-api)` (`OpenApi`, `OpenApiDocument`, `/openapi.json`, `/openapi.yaml`, `@OpenApi`, `@Operation`, `@Schema`)
+  * **Outbox**: `kestrel-features-outbox`, `kestrel-aot-features-outbox(-api)` (`Outbox`, `OutboxRelay`, `OutboxDispatcher`, `@OutboxRelay`, `@OutboxHandler`)
+  * **Rate Limit**: `kestrel-features-rate-limit`, `kestrel-aot-features-rate-limit(-api)` (`RateLimiter`, `RateLimitExceededException`, `@RateLimit`)
   * **Scheduling**: `kestrel-features-scheduling`, `kestrel-aot-features-scheduling(-api)` (`Scheduler`, `CronExpression`, `OverlapPolicy`, `SchedulerHealthCheck`, `@Scheduled`)
   * **Security**: `kestrel-features-security`, `kestrel-aot-features-security(-api)` (`JwtAuthenticator`, `SecurityContext`, `@Authenticated`, `@RolesAllowed`, `@RequiresPermission`, `@Authorize`)
   * **Static Files**: `kestrel-features-static-files`, `kestrel-aot-features-static-files(-api)` (`StaticFiles`, `@StaticFiles`)
   * **Validation**: `kestrel-features-validation`, `kestrel-aot-features-validation(-api)` (`Validator<T>`, `@Valid`, constraint annotations)
+  * **WebSocket**: `kestrel-features-websocket`, `kestrel-aot-features-websocket(-api)` (`WebSockets`, `WebSocketSession`, `WebSocketRooms`, `WebSocketSecurity`, `@WebSocket`, `@OnOpen`, `@OnMessage`, `@OnClose`, `@OnError`)
 * **Distribution Packaging**: `kestrel-bom`, `kestrel-aot-processors`, `kestrel-starter-web`, `kestrel-starter-aot-web`
 * **Testing, Examples & Guardrails**: `kestrel-testing` (`@KestrelTest`, `KestrelGuardrails`), `kestrel-aot-testing` (`@KestrelAotTest`, `@MockBean`), `kestrel-example`, `kestrel-aot-example`, `kestrel-performance-tests`, `kestrel-architecture-tests`
+
+```mermaid
+flowchart LR
+    Src["User Sources (@Kestrel, @Path, @Singleton, @WebSocket, @MessageListener)"] --> Javac["javac 25"]
+    Javac --> Proc["KestrelAotProcessor"]
+    Proc --> Ext["KestrelAotExtension SPI (Routes, DI, Security, JDBC, Outbox, Messaging, WebSockets...)"]
+    Ext --> Gen["Generated *_RouteProvider, *_Impl, *_AotApplication"]
+    Gen --> Runtime["Zero-Reflection Runtime (Helidon 4.5.7 Nima SE + Java 25 Virtual Threads & ScopedValue)"]
+```
 
 ---
 

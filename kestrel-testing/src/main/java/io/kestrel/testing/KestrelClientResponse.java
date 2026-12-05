@@ -35,6 +35,16 @@ public class KestrelClientResponse {
   }
 
   /**
+   * Returns the first value of the named response header, if present.
+   *
+   * @param name The header name.
+   * @return Optional header value.
+   */
+  public java.util.Optional<String> header(String name) {
+    return response.headers().firstValue(name);
+  }
+
+  /**
    * Asserts that the response has a header with the expected name and value.
    *
    * @param name The name of the header.

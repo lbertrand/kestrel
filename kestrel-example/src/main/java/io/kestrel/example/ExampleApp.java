@@ -312,28 +312,30 @@ public class ExampleApp {
     Database notesDb = NoteRoutes.createDatabase();
     KestrelHttpClient echoClient = KestrelHttpClient.fromConfig(Config.load(), "services.echo");
     JwtAuthenticator jwtAuth = SecureRoutes.createAuthenticator();
-    return Kestrel.create()
-        .port(8080)
-        .addComponent(notesDb)
-        .addComponent(echoClient)
-        .addComponent(jwtAuth)
-        .filter("/inspect", ExampleApp::inspectFilter)
-        .filter(Security.filter(jwtAuth))
-        .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
-        .feature(corsFeature())
-        .feature(
-            Observability.defaults()
-                .readinessCheck(
-                    "catalog", () -> HealthResult.up(Map.of("products", PRODUCTS_DB.size())))
-                .readinessCheck("database", DatabaseHealthCheck.of(notesDb)))
-        .exception(
-            ProductNotFoundException.class,
-            (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
-        .exceptionMapper(Security.exceptionMapper())
-        .exceptionMapper(ProblemDetailMapper.defaults())
-        .routes(openApiRoutes())
-        .routes((r, startupConfig) -> configureRoutes(r, startupConfig, notesDb, echoClient))
-        .build();
+    var builder =
+        Kestrel.create()
+            .port(8080)
+            .addComponent(notesDb)
+            .addComponent(echoClient)
+            .addComponent(jwtAuth)
+            .filter("/inspect", ExampleApp::inspectFilter)
+            .filter(Security.filter(jwtAuth))
+            .feature(StaticFiles.fromClasspath("static").at("/").and("static").at("/assets"))
+            .feature(corsFeature())
+            .feature(
+                Observability.defaults()
+                    .readinessCheck(
+                        "catalog", () -> HealthResult.up(Map.of("products", PRODUCTS_DB.size())))
+                    .readinessCheck("database", DatabaseHealthCheck.of(notesDb)))
+            .exception(
+                ProductNotFoundException.class,
+                (ex, req, res) -> res.notFound(new ErrorResponse(ex.getMessage()), ERROR_CODEC))
+            .exceptionMapper(Security.exceptionMapper())
+            .exceptionMapper(ProblemDetailMapper.defaults())
+            .routes(openApiRoutes())
+            .routes((r, startupConfig) -> configureRoutes(r, startupConfig, notesDb, echoClient));
+    ShowcaseRoutes.wire(builder, notesDb);
+    return builder.build();
   }
 
   private static OpenApi openApiRoutes() {
