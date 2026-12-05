@@ -58,6 +58,10 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-messaging</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-features-observability</artifactId>
         </dependency>
         <dependency>

@@ -115,6 +115,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.jdbc..",
             "io.kestrel.locks..",
             "io.kestrel.mapping..",
+            "io.kestrel.messaging..",
             "io.kestrel.observability..",
             "io.kestrel.openapi..",
             "io.kestrel.outbox..",
@@ -258,6 +259,12 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.scheduling.CronExpression")
         .or()
         .haveFullyQualifiedName("io.kestrel.staticfiles.StaticFiles")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.messaging.Message")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.messaging.MessagingConfig")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.messaging.MessagingHealthCheck")
         .or()
         .haveFullyQualifiedName("io.kestrel.websocket.WebSocketCloseReason")
         .or()

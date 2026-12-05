@@ -59,6 +59,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.httpclient..",
             "io.kestrel.jdbc..",
             "io.kestrel.mapping..",
+            "io.kestrel.messaging..",
             "io.kestrel.openapi..",
             "io.kestrel.scheduling..",
             "io.kestrel.security..")
@@ -81,6 +82,7 @@ class FacadeIntegrityArchTest {
             "io.kestrel.aot.httpclient..",
             "io.kestrel.aot.jdbc..",
             "io.kestrel.aot.mapping..",
+            "io.kestrel.aot.messaging..",
             "io.kestrel.aot.observability..",
             "io.kestrel.aot.openapi..",
             "io.kestrel.aot.scheduling..",
