@@ -153,8 +153,11 @@ final class OpenApiRouteAnalyzer {
     if (needsAuth) {
       op = op.addSecurityScheme("bearerAuth");
     }
+    if (OpenApiHttpPrimitivesSupport.hasConditionalEtag(controller, method)) {
+      op = op.addParameter(OpenApiHttpPrimitivesSupport.ifNoneMatchParameter());
+    }
     for (OpenApiResponse resp :
-        extractResponses(method, hasValidatedInput, needsAuth, needsForbidden)) {
+        extractResponses(controller, method, hasValidatedInput, needsAuth, needsForbidden)) {
       op = op.addResponse(resp);
     }
     return op.build();
@@ -286,6 +289,7 @@ final class OpenApiRouteAnalyzer {
   }
 
   private List<OpenApiResponse> extractResponses(
+      TypeElement controller,
       ExecutableElement method,
       boolean hasValidatedInput,
       boolean needsAuth,
@@ -318,6 +322,7 @@ final class OpenApiRouteAnalyzer {
     if (OpenApiHttpPrimitivesSupport.isMultipartMethod(method, schemaExtractor)) {
       OpenApiHttpPrimitivesSupport.addMultipartErrorResponse(byStatus, schemaExtractor);
     }
+    OpenApiHttpPrimitivesSupport.addConditionalCachingResponse(controller, method, byStatus);
     return List.copyOf(byStatus.values());
   }
 

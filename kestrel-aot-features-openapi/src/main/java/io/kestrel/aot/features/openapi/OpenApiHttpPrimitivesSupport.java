@@ -5,10 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 
+import io.kestrel.aot.annotations.CacheControl;
 import io.kestrel.aot.annotations.Multipart;
 import io.kestrel.aot.annotations.Pagination;
 import io.kestrel.aot.annotations.Part;
@@ -144,5 +146,29 @@ final class OpenApiHttpPrimitivesSupport {
       return dt.getTypeArguments().getFirst();
     }
     return type;
+  }
+
+  static boolean hasConditionalEtag(TypeElement controller, ExecutableElement method) {
+    CacheControl ann = method.getAnnotation(CacheControl.class);
+    if (ann == null) {
+      ann = controller.getAnnotation(CacheControl.class);
+    }
+    return ann != null && ann.etag();
+  }
+
+  static OpenApiParameter ifNoneMatchParameter() {
+    return new OpenApiParameter(
+        "If-None-Match",
+        ParameterIn.HEADER,
+        false,
+        OpenApiSchema.string(),
+        "Optional ETag for conditional GET validation");
+  }
+
+  static void addConditionalCachingResponse(
+      TypeElement controller, ExecutableElement method, Map<Integer, OpenApiResponse> byStatus) {
+    if (hasConditionalEtag(controller, method)) {
+      byStatus.putIfAbsent(304, new OpenApiResponse(304, "Not Modified", null, null));
+    }
   }
 }

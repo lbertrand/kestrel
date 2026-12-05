@@ -5,6 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
+import io.kestrel.http.CacheControl;
+import io.kestrel.http.Etag;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaWriter;
 
@@ -229,6 +231,36 @@ public final class Response<T> {
   }
 
   /**
+   * Creates an empty {@code 304 (Not Modified)} response with the given {@link Etag}.
+   *
+   * @param etag Entity tag.
+   * @param <T> Phantom body type.
+   * @return An immutable {@code 304 Not Modified} response.
+   */
+  public static <T> Response<T> notModified(Etag etag) {
+    return notModified(etag, null);
+  }
+
+  /**
+   * Creates an empty {@code 304 (Not Modified)} response with the given {@link Etag} and optional
+   * {@link CacheControl}.
+   *
+   * @param etag Entity tag.
+   * @param cacheControl Optional Cache-Control policy.
+   * @param <T> Phantom body type.
+   * @return An immutable {@code 304 Not Modified} response.
+   */
+  public static <T> Response<T> notModified(Etag etag, @Nullable CacheControl cacheControl) {
+    Objects.requireNonNull(etag, "etag must not be null");
+    Map<String, String> headers = new LinkedHashMap<>();
+    headers.put(HttpHeaderNames.ETAG, etag.value());
+    if (cacheControl != null) {
+      headers.put(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+    }
+    return new Response<>(304, headers, null, null);
+  }
+
+  /**
    * Returns a new {@link Response} with the given header added or replaced.
    *
    * @param name The header name.
@@ -310,6 +342,20 @@ public final class Response<T> {
       Objects.requireNonNull(name, "header name must not be null");
       Objects.requireNonNull(value, "header value must not be null");
       this.headers.put(name, value);
+      return this;
+    }
+
+    /** Sets the {@code Cache-Control} response header. */
+    public Builder cacheControl(CacheControl cacheControl) {
+      Objects.requireNonNull(cacheControl, "cacheControl must not be null");
+      this.headers.put(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+      return this;
+    }
+
+    /** Sets the {@code ETag} response header. */
+    public Builder etag(Etag etag) {
+      Objects.requireNonNull(etag, "etag must not be null");
+      this.headers.put(HttpHeaderNames.ETAG, etag.value());
       return this;
     }
 

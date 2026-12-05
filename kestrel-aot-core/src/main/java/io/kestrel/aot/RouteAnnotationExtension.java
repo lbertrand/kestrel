@@ -381,6 +381,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
     if (method.getAnnotation(io.kestrel.aot.annotations.Sse.class) != null) {
       HttpPrimitivesCodegen.emitSseCall(lambdaBody, methodCall);
     } else {
+      HttpCachingCodegen.emitCacheControlHeader(lambdaBody, ctx.controller(), method);
       processReturn(lambdaBody, method, methodCall, ctx.mediaContext());
     }
     if (hasMultipart) {

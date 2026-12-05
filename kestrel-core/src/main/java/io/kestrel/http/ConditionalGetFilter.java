@@ -1,0 +1,134 @@
+package io.kestrel.http;
+
+import java.util.List;
+
+import io.kestrel.FilterChain;
+import io.kestrel.KestrelFilter;
+import io.kestrel.KestrelRequest;
+import io.kestrel.KestrelResponse;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * {@link KestrelFilter} applying {@code Cache-Control} headers, automatic SHA-256 {@link ETag}
+ * generation, and RFC 9110 {@code If-None-Match} {@code 304 Not Modified} short-circuiting for
+ * {@code GET}/{@code HEAD} requests.
+ */
+public final class ConditionalGetFilter implements KestrelFilter {
+
+  private final @Nullable CacheControl cacheControl;
+  private final boolean etagEnabled;
+  private final @Nullable String routeMethod;
+  private final @Nullable List<String> routeSegments;
+  private final @Nullable String pathPrefix;
+
+  private ConditionalGetFilter(Builder builder) {
+    this.cacheControl = builder.cacheControl;
+    this.etagEnabled = builder.etagEnabled;
+    this.routeMethod = builder.routeMethod;
+    this.routeSegments = builder.routeSegments;
+    this.pathPrefix = builder.pathPrefix;
+  }
+
+  /** Creates a new {@link ConditionalGetFilter} builder. */
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  @Override
+  public void filter(KestrelRequest request, KestrelResponse response, FilterChain chain) {
+    if (!matchesScope(request) || !isGetOrHead(request)) {
+      chain.next();
+      return;
+    }
+    CapturingResponseWrapper captured = new CapturingResponseWrapper(response);
+    chain.next(request, captured);
+    if (captured.isPassThrough()) {
+      return;
+    }
+    applyCachingAndFlush(request, response, captured);
+  }
+
+  private static boolean isGetOrHead(KestrelRequest request) {
+    String method = request.method();
+    return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+  }
+
+  private void applyCachingAndFlush(
+      KestrelRequest request, KestrelResponse response, CapturingResponseWrapper captured) {
+    if (cacheControl != null && !captured.hasHeader(HttpHeaderNames.CACHE_CONTROL)) {
+      captured.header(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+    }
+    byte[] body = captured.capturedBody();
+    if (etagEnabled && captured.statusCode() == 200 && body.length > 0) {
+      Etag etag = Etag.fromBytes(body);
+      if (!captured.hasHeader(HttpHeaderNames.ETAG)) {
+        captured.header(HttpHeaderNames.ETAG, etag.value());
+      }
+      if (etag.matches(request)) {
+        captured.removeHeader(HttpHeaderNames.CONTENT_TYPE);
+        captured.removeHeader(HttpHeaderNames.CONTENT_LENGTH);
+        captured.status(304);
+        captured.flushBytesTo(response, new byte[0]);
+        return;
+      }
+    }
+    captured.flushBytesTo(response, body);
+  }
+
+  private boolean matchesScope(KestrelRequest request) {
+    if (routeMethod != null && routeSegments != null) {
+      return routeMethod.equalsIgnoreCase(request.method())
+          && RoutePathMatcher.matchesSegments(routeSegments, request.path());
+    }
+    if (pathPrefix != null) {
+      return RoutePathMatcher.matchesPrefix(pathPrefix, request.path());
+    }
+    return true;
+  }
+
+  /** Fluent builder for {@link ConditionalGetFilter}. */
+  public static final class Builder {
+
+    private @Nullable CacheControl cacheControl;
+    private boolean etagEnabled = true;
+    private @Nullable String routeMethod;
+    private @Nullable List<String> routeSegments;
+    private @Nullable String pathPrefix;
+
+    private Builder() {}
+
+    /** Sets the default {@link CacheControl} header policy to emit when absent. */
+    public Builder cacheControl(@Nullable CacheControl cacheControl) {
+      this.cacheControl = cacheControl;
+      return this;
+    }
+
+    /** Enables or disables automatic SHA-256 {@link ETag} computation (default {@code true}). */
+    public Builder etag(boolean etagEnabled) {
+      this.etagEnabled = etagEnabled;
+      return this;
+    }
+
+    /** Restricts this filter to a single route method and path pattern. */
+    public Builder forRoute(String method, String pathPattern) {
+      this.routeMethod = RoutePathMatcher.requireNonBlank(method, "method");
+      this.routeSegments = RoutePathMatcher.splitSegments(pathPattern);
+      this.pathPrefix = null;
+      return this;
+    }
+
+    /** Restricts this filter to requests whose path starts with {@code prefix}. */
+    public Builder forPathPrefix(String prefix) {
+      this.pathPrefix = RoutePathMatcher.normalizePrefix(prefix);
+      this.routeMethod = null;
+      this.routeSegments = null;
+      return this;
+    }
+
+    /** Builds the {@link ConditionalGetFilter}. */
+    public ConditionalGetFilter build() {
+      return new ConditionalGetFilter(this);
+    }
+  }
+}

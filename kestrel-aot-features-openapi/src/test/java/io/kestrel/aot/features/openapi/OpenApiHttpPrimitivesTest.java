@@ -72,6 +72,7 @@ class OpenApiHttpPrimitivesTest {
 
               @Get("/items")
               @Json
+              @io.kestrel.aot.annotations.CacheControl(etag = true, maxAge = "PT5M")
               public Page<ItemDto> list(@Pagination(defaultLimit = 10, maxLimit = 50) PageRequest page) {
                 return Page.of(List.of(), 0L, page);
               }
@@ -130,6 +131,8 @@ class OpenApiHttpPrimitivesTest {
         .contains("\"/api/items\"")
         .contains("\"name\": \"offset\"")
         .contains("\"name\": \"limit\"")
+        .contains("\"name\": \"If-None-Match\"")
+        .contains("\"304\"")
         .contains("\"maximum\": 50")
         .contains("\"/api/cursor\"")
         .contains("\"nextCursor\"")

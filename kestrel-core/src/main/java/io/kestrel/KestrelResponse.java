@@ -4,9 +4,13 @@ import java.io.OutputStream;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+import io.kestrel.http.CacheControl;
+import io.kestrel.http.Etag;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.http.SseEmitter;
 import io.kestrel.media.MediaWriter;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Represents an outgoing Kestrel HTTP response.
@@ -187,5 +191,53 @@ public interface KestrelResponse {
     try (SseEmitter emitter = SseEmitter.of(outputStream())) {
       handler.accept(emitter);
     }
+  }
+
+  /**
+   * Sets the {@code Cache-Control} response header.
+   *
+   * @param cacheControl Cache-Control policy.
+   * @return This response instance for chaining.
+   */
+  default KestrelResponse cacheControl(CacheControl cacheControl) {
+    Objects.requireNonNull(cacheControl, "cacheControl must not be null");
+    return header(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+  }
+
+  /**
+   * Sets the {@code ETag} response header.
+   *
+   * @param etag Entity tag.
+   * @return This response instance for chaining.
+   */
+  default KestrelResponse etag(Etag etag) {
+    Objects.requireNonNull(etag, "etag must not be null");
+    return header(HttpHeaderNames.ETAG, etag.value());
+  }
+
+  /**
+   * Sends a {@code 304 Not Modified} response with the given {@link Etag} and no body.
+   *
+   * @param etag Entity tag.
+   */
+  default void notModified(Etag etag) {
+    notModified(etag, null);
+  }
+
+  /**
+   * Sends a {@code 304 Not Modified} response with the given {@link Etag}, optional {@link
+   * CacheControl}, and no body.
+   *
+   * @param etag Entity tag.
+   * @param cacheControl Optional Cache-Control policy.
+   */
+  default void notModified(Etag etag, @Nullable CacheControl cacheControl) {
+    Objects.requireNonNull(etag, "etag must not be null");
+    status(304);
+    header(HttpHeaderNames.ETAG, etag.value());
+    if (cacheControl != null) {
+      header(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+    }
+    send();
   }
 }
