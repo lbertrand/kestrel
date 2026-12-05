@@ -1,5 +1,6 @@
 package io.kestrel.aot.api;
 
+import java.util.Optional;
 import javax.lang.model.element.TypeElement;
 
 import com.palantir.javapoet.CodeBlock;
@@ -17,6 +18,17 @@ public interface BeanWiringContext {
    * @return Expression referencing the wired bean or constructing it directly.
    */
   CodeBlock resolve(TypeElement type);
+
+  /**
+   * Returns a JavaPoet expression evaluating to the wired instance for {@code type} if one is
+   * registered in the bean graph.
+   *
+   * @param type The optional component/bean type.
+   * @return Wired bean expression, or empty if no matching bean is registered.
+   */
+  default Optional<CodeBlock> resolveOptional(TypeElement type) {
+    return Optional.empty();
+  }
 
   /**
    * Returns the local variable name holding startup {@code io.kestrel.Config}, or {@code null} if

@@ -1,0 +1,293 @@
+package io.kestrel.idempotency;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+import io.kestrel.FilterChain;
+import io.kestrel.KestrelFilter;
+import io.kestrel.KestrelRequest;
+import io.kestrel.KestrelResponse;
+import io.kestrel.ProblemDetail;
+import io.kestrel.exception.MediaMappingException;
+import io.kestrel.exception.PayloadTooLargeException;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * {@link KestrelFilter} implementing {@code Idempotency-Key} deduplication, in-flight conflict
+ * detection ({@code 409 Conflict}), SHA-256 request payload fingerprinting ({@code 422
+ * Unprocessable Content}), and response replay ({@code Idempotency-Replayed: true}).
+ */
+public final class IdempotencyFilter implements KestrelFilter {
+
+  /** Default request header carrying the client idempotency key. */
+  public static final String DEFAULT_HEADER = "Idempotency-Key";
+
+  /** Response header added with value {@code "true"} when a cached response is replayed. */
+  public static final String HEADER_REPLAYED = "Idempotency-Replayed";
+
+  private static final Set<String> SAFE_OR_IDEMPOTENT_METHODS =
+      Set.of("GET", "HEAD", "OPTIONS", "DELETE");
+
+  private final IdempotencyStore store;
+  private final String headerName;
+  private final Duration ttl;
+  private final boolean required;
+  private final int maxBodyBytes;
+  private final @Nullable String routeMethod;
+  private final @Nullable List<String> routeSegments;
+
+  private IdempotencyFilter(Builder builder) {
+    this.store = builder.store;
+    this.headerName = builder.headerName;
+    this.ttl = builder.ttl;
+    this.required = builder.required;
+    this.maxBodyBytes = builder.maxBodyBytes;
+    this.routeMethod = builder.routeMethod;
+    this.routeSegments = builder.routeSegments;
+  }
+
+  /**
+   * Creates a new {@link IdempotencyFilter} builder backed by {@code store}.
+   *
+   * @param store Backing {@link IdempotencyStore}.
+   * @return A new builder.
+   */
+  public static Builder builder(IdempotencyStore store) {
+    return new Builder(store);
+  }
+
+  @Override
+  public void filter(KestrelRequest request, KestrelResponse response, FilterChain chain) {
+    if (!shouldProcess(request)) {
+      chain.next();
+      return;
+    }
+    Optional<String> keyOpt =
+        request.header(headerName).map(String::trim).filter(v -> !v.isEmpty());
+    if (keyOpt.isEmpty()) {
+      if (required) {
+        response.problem(
+            ProblemDetail.of(400, "Bad Request", "Missing required header: " + headerName));
+      } else {
+        chain.next();
+      }
+      return;
+    }
+
+    String key = keyOpt.get();
+    byte[] bodyBytes = readBoundedBody(request.inputStream(), maxBodyBytes);
+    String requestHash = fingerprint(request.method(), request.path(), bodyBytes);
+    switch (store.claim(key, requestHash, ttl)) {
+      case ClaimResult.Acquired ignored ->
+          executeAndStore(key, request, bodyBytes, response, chain);
+      case ClaimResult.Replay replay -> writeReplay(response, replay.record());
+      case ClaimResult.InProgress ignored ->
+          response.problem(
+              ProblemDetail.of(
+                  409, "Conflict", "Request with this Idempotency-Key is already in progress"));
+      case ClaimResult.HashMismatch ignored ->
+          response.problem(
+              ProblemDetail.of(
+                  422,
+                  "Unprocessable Content",
+                  "Idempotency-Key was already used with a different request payload"));
+    }
+  }
+
+  private boolean shouldProcess(KestrelRequest request) {
+    if (routeMethod != null && routeSegments != null) {
+      return routeMethod.equalsIgnoreCase(request.method())
+          && matchesRouteSegments(routeSegments, request.path());
+    }
+    return !SAFE_OR_IDEMPOTENT_METHODS.contains(
+        request.method().toUpperCase(java.util.Locale.ROOT));
+  }
+
+  private void executeAndStore(
+      String key,
+      KestrelRequest request,
+      byte[] bodyBytes,
+      KestrelResponse response,
+      FilterChain chain) {
+    BufferedKestrelRequest bufferedReq = new BufferedKestrelRequest(request, bodyBytes);
+    CapturingKestrelResponse capturingRes = new CapturingKestrelResponse();
+    try {
+      chain.next(bufferedReq, capturingRes);
+    } catch (Throwable failure) {
+      store.abandon(key);
+      throw failure;
+    }
+    store.complete(
+        key,
+        capturingRes.statusCode(),
+        capturingRes.capturedHeaders(),
+        capturingRes.capturedBody(),
+        ttl);
+    capturingRes.flushTo(response);
+  }
+
+  private static void writeReplay(KestrelResponse response, IdempotencyRecord record) {
+    response.status(record.status());
+    record.headers().forEach(response::header);
+    response.header(HEADER_REPLAYED, "true");
+    byte[] body = record.body();
+    if (body.length == 0) {
+      response.send();
+      return;
+    }
+    try (OutputStream out = response.outputStream()) {
+      out.write(body);
+    } catch (IOException e) {
+      throw new MediaMappingException("Failed to write replayed response", e);
+    }
+  }
+
+  private static byte[] readBoundedBody(InputStream in, int maxBytes) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] chunk = new byte[4096];
+    int total = 0;
+    try {
+      int read;
+      while ((read = in.read(chunk)) != -1) {
+        total += read;
+        if (total > maxBytes) {
+          throw new PayloadTooLargeException(
+              "Request body exceeds idempotency maxBodyBytes limit of " + maxBytes);
+        }
+        out.write(chunk, 0, read);
+      }
+      return out.toByteArray();
+    } catch (IOException e) {
+      throw new MediaMappingException("Failed to read request body", e);
+    }
+  }
+
+  private static String fingerprint(String method, String path, byte[] bodyBytes) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      digest.update(method.getBytes(StandardCharsets.UTF_8));
+      digest.update((byte) '\n');
+      digest.update(path.getBytes(StandardCharsets.UTF_8));
+      digest.update((byte) '\n');
+      digest.update(bodyBytes);
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 algorithm unavailable", e);
+    }
+  }
+
+  private static boolean matchesRouteSegments(List<String> templateSegments, String path) {
+    List<String> actual = splitSegments(path);
+    if (templateSegments.size() != actual.size()) {
+      return false;
+    }
+    for (int i = 0; i < templateSegments.size(); i++) {
+      String tpl = templateSegments.get(i);
+      if (!(tpl.startsWith("{") && tpl.endsWith("}")) && !tpl.equals(actual.get(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static List<String> splitSegments(String path) {
+    String trimmed = path.trim();
+    if (trimmed.equals("/")) {
+      return List.of();
+    }
+    String normalized = trimmed.startsWith("/") ? trimmed.substring(1) : trimmed;
+    if (normalized.endsWith("/")) {
+      normalized = normalized.substring(0, normalized.length() - 1);
+    }
+    return normalized.isEmpty() ? List.of() : List.of(normalized.split("/", -1));
+  }
+
+  /** Fluent builder for {@link IdempotencyFilter}. */
+  public static final class Builder {
+
+    private final IdempotencyStore store;
+    private String headerName = DEFAULT_HEADER;
+    private Duration ttl = Duration.ofHours(24);
+    private boolean required;
+    private int maxBodyBytes = 1_048_576;
+    private @Nullable String routeMethod;
+    private @Nullable List<String> routeSegments;
+
+    private Builder(IdempotencyStore store) {
+      this.store = Objects.requireNonNull(store, "store must not be null");
+    }
+
+    /**
+     * Sets the request header name carrying the idempotency key (default {@code Idempotency-Key}).
+     */
+    public Builder headerName(String headerName) {
+      if (headerName == null || headerName.isBlank()) {
+        throw new IllegalArgumentException("headerName must not be null or blank");
+      }
+      this.headerName = headerName.trim();
+      return this;
+    }
+
+    /** Sets the idempotency key time-to-live (default {@code 24 hours}). */
+    public Builder ttl(Duration ttl) {
+      Objects.requireNonNull(ttl, "ttl must not be null");
+      if (ttl.isZero() || ttl.isNegative() || ttl.toMillis() < 1L) {
+        throw new IllegalArgumentException("ttl must be >= 1ms");
+      }
+      this.ttl = ttl;
+      return this;
+    }
+
+    /** Sets whether requests without the idempotency header are rejected with HTTP {@code 400}. */
+    public Builder required(boolean required) {
+      this.required = required;
+      return this;
+    }
+
+    /** Sets the maximum request body size in bytes buffered for fingerprinting (default 1 MiB). */
+    public Builder maxBodyBytes(int maxBodyBytes) {
+      if (maxBodyBytes < 1) {
+        throw new IllegalArgumentException("maxBodyBytes must be >= 1");
+      }
+      this.maxBodyBytes = maxBodyBytes;
+      return this;
+    }
+
+    /**
+     * Scopes this filter to a specific HTTP method and path template (supporting {@code {param}}
+     * path segments).
+     *
+     * @param method HTTP method (e.g., {@code "POST"}).
+     * @param pathTemplate Route path template (e.g., {@code "/orders/{id}/pay"}).
+     * @return This builder.
+     */
+    public Builder forRoute(String method, String pathTemplate) {
+      if (method == null || method.isBlank()) {
+        throw new IllegalArgumentException("method must not be null or blank");
+      }
+      if (pathTemplate == null || pathTemplate.isBlank()) {
+        throw new IllegalArgumentException("pathTemplate must not be null or blank");
+      }
+      this.routeMethod = method.trim().toUpperCase(java.util.Locale.ROOT);
+      this.routeSegments = splitSegments(pathTemplate);
+      return this;
+    }
+
+    /** Builds the configured {@link IdempotencyFilter}. */
+    public IdempotencyFilter build() {
+      return new IdempotencyFilter(this);
+    }
+  }
+}

@@ -2,6 +2,7 @@ package io.kestrel.aot;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 
@@ -107,6 +108,12 @@ final class BeanWiringPlan {
         return CodeBlock.of("$L", varName);
       }
       return CodeBlock.of("new $T()", ClassName.get(type));
+    }
+
+    @Override
+    public Optional<CodeBlock> resolveOptional(TypeElement type) {
+      String varName = varByQualifiedType.get(type.getQualifiedName().toString());
+      return varName != null ? Optional.of(CodeBlock.of("$L", varName)) : Optional.empty();
     }
 
     @Override

@@ -111,6 +111,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.cache..",
             "io.kestrel.cors..",
             "io.kestrel.httpclient..",
+            "io.kestrel.idempotency..",
             "io.kestrel.jdbc..",
             "io.kestrel.mapping..",
             "io.kestrel.observability..",
@@ -232,6 +233,14 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.httpclient.RetryPolicy")
         .or()
         .haveFullyQualifiedName("io.kestrel.httpclient.CircuitBreaker")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.idempotency.IdempotencyRecord")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.idempotency.InMemoryIdempotencyStore")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.idempotency.JdbcIdempotencyStore")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.idempotency.IdempotencyFilter")
         .or()
         .haveFullyQualifiedName("io.kestrel.observability.Observability")
         .or()

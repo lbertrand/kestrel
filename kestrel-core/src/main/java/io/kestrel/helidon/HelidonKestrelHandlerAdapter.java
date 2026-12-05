@@ -170,11 +170,34 @@ class HelidonKestrelHandlerAdapter {
 
     @Override
     public void next() {
+      next(request, response);
+    }
+
+    @Override
+    public void next(KestrelRequest nextRequest, KestrelResponse nextResponse) {
       if (index < filters.size()) {
-        filters.get(index++).filter(request, response, this);
+        KestrelFilter current = filters.get(index++);
+        FilterChainImpl downstream =
+            new FilterChainImpl(filters, handler, nextRequest, nextResponse, config, index);
+        current.filter(nextRequest, nextResponse, downstream);
       } else {
-        dispatchHandler(handler, request, response, config);
+        dispatchHandler(handler, nextRequest, nextResponse, config);
       }
+    }
+
+    private FilterChainImpl(
+        List<KestrelFilter> filters,
+        RouteHandler handler,
+        KestrelRequest request,
+        KestrelResponse response,
+        Config config,
+        int index) {
+      this.filters = filters;
+      this.handler = handler;
+      this.request = request;
+      this.response = response;
+      this.config = config;
+      this.index = index;
     }
   }
 

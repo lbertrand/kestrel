@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -33,6 +34,7 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Resolves compile-time bean dependencies, checks for missing/ambiguous/cyclic graphs, and builds a
@@ -46,8 +48,8 @@ final class BeanGraphPlanner {
   private final ProcessingEnvironment env;
   private final Elements elements;
   private final Types types;
-  private final @org.jspecify.annotations.Nullable TypeMirror lifecycleType;
-  private final @org.jspecify.annotations.Nullable TypeMirror closeableType;
+  private final @Nullable TypeMirror lifecycleType;
+  private final @Nullable TypeMirror closeableType;
 
   private final Map<String, Producer> producersByKey = new TreeMap<>();
   private final Map<String, WiredBean> plannedByKey = new LinkedHashMap<>();
@@ -70,9 +72,9 @@ final class BeanGraphPlanner {
   }
 
   BeanWiringPlan plan(
-      @org.jspecify.annotations.Nullable BeanWiringExtension wiringExt,
+      @Nullable BeanWiringExtension wiringExt,
       Set<TypeElement> requiredBeans,
-      @org.jspecify.annotations.Nullable CodeBlock configExpression) {
+      @Nullable CodeBlock configExpression) {
     if (wiringExt != null && wiringExt.hasErrors()) {
       hasErrors = true;
     }
@@ -90,8 +92,7 @@ final class BeanGraphPlanner {
   }
 
   private void registerProducers(
-      @org.jspecify.annotations.Nullable BeanWiringExtension wiringExt,
-      Set<TypeElement> requiredBeans) {
+      @Nullable BeanWiringExtension wiringExt, Set<TypeElement> requiredBeans) {
     if (wiringExt != null) {
       for (SingletonDef def : wiringExt.singletons().values()) {
         String key = def.type().getQualifiedName().toString();
@@ -218,7 +219,7 @@ final class BeanGraphPlanner {
   }
 
   private List<Producer> collectTypeMatches(
-      TypeMirror targetType, @org.jspecify.annotations.Nullable String requiredQualifier) {
+      TypeMirror targetType, @Nullable String requiredQualifier) {
     List<Producer> exact = new ArrayList<>();
     List<Producer> assignable = new ArrayList<>();
     for (Producer candidate : producersByKey.values()) {
@@ -241,7 +242,7 @@ final class BeanGraphPlanner {
       VariableElement param,
       Element owner,
       TypeMirror targetType,
-      @org.jspecify.annotations.Nullable String requiredQualifier,
+      @Nullable String requiredQualifier,
       List<Producer> matches) {
     String qualifierNote =
         requiredQualifier != null ? " with @Named(\"" + requiredQualifier + "\")" : "";
@@ -287,8 +288,8 @@ final class BeanGraphPlanner {
             stmt,
             temp,
             BeanWiringPlan.STARTUP_CONFIG_VAR,
-            java.util.Objects.requireNonNull(arg.param()),
-            java.util.Objects.requireNonNull(arg.valueAnn()),
+            Objects.requireNonNull(arg.param()),
+            Objects.requireNonNull(arg.valueAnn()),
             env);
         prep.add(stmt.build());
         argExprs.add(CodeBlock.of("$L", temp));
@@ -299,12 +300,12 @@ final class BeanGraphPlanner {
             stmt,
             temp,
             BeanWiringPlan.STARTUP_CONFIG_VAR,
-            java.util.Objects.requireNonNull(arg.param()),
+            Objects.requireNonNull(arg.param()),
             env);
         prep.add(stmt.build());
         argExprs.add(CodeBlock.of("$L", temp));
       } else {
-        argExprs.add(java.util.Objects.requireNonNull(arg.expr()));
+        argExprs.add(Objects.requireNonNull(arg.expr()));
       }
     }
 
@@ -329,18 +330,21 @@ final class BeanGraphPlanner {
     if (producer.typeElement() != null) {
       varByQualifiedType.put(producer.typeElement().getQualifiedName().toString(), varName);
     }
+    if (producer.exposedToInjection()) {
+      for (TypeName keyType : overrideKeys) {
+        varByQualifiedType.putIfAbsent(keyType.toString(), varName);
+      }
+    }
   }
 
   private CodeBlock buildCreationExpression(Producer producer, List<CodeBlock> argExprs) {
     CodeBlock.Builder expr = CodeBlock.builder();
     if (producer.factoryKey() == null) {
-      expr.add("new $T(", ClassName.get(java.util.Objects.requireNonNull(producer.typeElement())));
+      expr.add("new $T(", ClassName.get(Objects.requireNonNull(producer.typeElement())));
     } else {
-      WiredBean factoryBean =
-          java.util.Objects.requireNonNull(plannedByKey.get(producer.factoryKey()));
+      WiredBean factoryBean = Objects.requireNonNull(plannedByKey.get(producer.factoryKey()));
       if (producer.executable().getModifiers().contains(Modifier.STATIC)) {
-        Element enclosing =
-            java.util.Objects.requireNonNull(producer.executable().getEnclosingElement());
+        Element enclosing = Objects.requireNonNull(producer.executable().getEnclosingElement());
         expr.add("$T.$L(", TypeName.get(enclosing.asType()), producer.executable().getSimpleName());
       } else {
         expr.add("$L.$L(", factoryBean.varName(), producer.executable().getSimpleName());
@@ -416,7 +420,7 @@ final class BeanGraphPlanner {
     int idx = cycle.indexOf(repeatedKey);
     List<String> path = new ArrayList<>(cycle.subList(Math.max(idx, 0), cycle.size()));
     path.add(repeatedKey);
-    Producer producer = java.util.Objects.requireNonNull(producersByKey.get(repeatedKey));
+    Producer producer = Objects.requireNonNull(producersByKey.get(repeatedKey));
     env.getMessager()
         .printMessage(
             Diagnostic.Kind.ERROR,
@@ -434,10 +438,10 @@ final class BeanGraphPlanner {
 
   private record ResolvedArg(
       ArgKind kind,
-      @org.jspecify.annotations.Nullable CodeBlock expr,
-      @org.jspecify.annotations.Nullable VariableElement param,
-      @org.jspecify.annotations.Nullable Value valueAnn,
-      @org.jspecify.annotations.Nullable TypeName expectedType) {
+      @Nullable CodeBlock expr,
+      @Nullable VariableElement param,
+      @Nullable Value valueAnn,
+      @Nullable TypeName expectedType) {
 
     static ResolvedArg direct(CodeBlock expr) {
       return new ResolvedArg(ArgKind.DIRECT, expr, null, null, null);
@@ -459,18 +463,15 @@ final class BeanGraphPlanner {
 
   private record Producer(
       String key,
-      @org.jspecify.annotations.Nullable TypeElement typeElement,
-      @org.jspecify.annotations.Nullable String factoryKey,
+      @Nullable TypeElement typeElement,
+      @Nullable String factoryKey,
       ExecutableElement executable,
       TypeMirror producedType,
       boolean exposedToInjection,
-      @org.jspecify.annotations.Nullable String qualifier) {
+      @Nullable String qualifier) {
 
     static Producer forSingleton(
-        String key,
-        TypeElement type,
-        ExecutableElement ctor,
-        @org.jspecify.annotations.Nullable String qualifier) {
+        String key, TypeElement type, ExecutableElement ctor, @Nullable String qualifier) {
       return new Producer(key, type, null, ctor, type.asType(), true, qualifier);
     }
 
@@ -479,10 +480,7 @@ final class BeanGraphPlanner {
     }
 
     static Producer forBeanMethod(
-        String key,
-        String factoryKey,
-        ExecutableElement method,
-        @org.jspecify.annotations.Nullable String qualifier) {
+        String key, String factoryKey, ExecutableElement method, @Nullable String qualifier) {
       return new Producer(key, null, factoryKey, method, method.getReturnType(), true, qualifier);
     }
 
