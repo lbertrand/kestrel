@@ -193,6 +193,16 @@
         </dependency>
         <dependency>
             <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-websocket</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-aot-features-websocket-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
             <artifactId>kestrel-aot-media-json</artifactId>
             <scope>test</scope>
         </dependency>
@@ -289,6 +299,11 @@
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-features-validation</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kestrel</groupId>
+            <artifactId>kestrel-features-websocket</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

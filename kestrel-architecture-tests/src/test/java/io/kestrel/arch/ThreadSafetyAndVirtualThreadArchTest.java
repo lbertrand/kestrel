@@ -122,7 +122,8 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.scheduling..",
             "io.kestrel.security..",
             "io.kestrel.staticfiles..",
-            "io.kestrel.validation..")
+            "io.kestrel.validation..",
+            "io.kestrel.websocket..")
         .should()
         .notHaveModifier(JavaModifier.SYNCHRONIZED)
         .check(PRODUCTION_CLASSES);
@@ -257,6 +258,14 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.scheduling.CronExpression")
         .or()
         .haveFullyQualifiedName("io.kestrel.staticfiles.StaticFiles")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.websocket.WebSocketCloseReason")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.websocket.WebSocketHandshake")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.websocket.WebSocketRooms")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.websocket.WebSockets")
         .should()
         .haveModifier(JavaModifier.FINAL)
         .andShould()

@@ -86,7 +86,8 @@ class FacadeIntegrityArchTest {
             "io.kestrel.aot.scheduling..",
             "io.kestrel.aot.security..",
             "io.kestrel.aot.staticfiles..",
-            "io.kestrel.aot.validation..")
+            "io.kestrel.aot.validation..",
+            "io.kestrel.aot.websocket..")
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage("io.helidon..", "io.avaje..", "com.zaxxer.hikari..")
