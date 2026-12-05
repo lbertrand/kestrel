@@ -116,6 +116,7 @@ class ThreadSafetyAndVirtualThreadArchTest {
             "io.kestrel.mapping..",
             "io.kestrel.observability..",
             "io.kestrel.openapi..",
+            "io.kestrel.outbox..",
             "io.kestrel.ratelimit..",
             "io.kestrel.scheduling..",
             "io.kestrel.security..",
