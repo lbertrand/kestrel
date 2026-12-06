@@ -28,6 +28,7 @@ import io.kestrel.aot.jdbc.Repository;
 import io.kestrel.aot.jdbc.RowMapped;
 import io.kestrel.aot.jdbc.Table;
 import io.kestrel.aot.jdbc.Update;
+import io.kestrel.jdbc.SqlIdentifiers;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.JavaFile;
@@ -130,6 +131,8 @@ public class RepositoryAotExtension implements KestrelAotExtension {
     Table table = te.getAnnotation(Table.class);
     if (table != null && table.value().isBlank()) {
       error(te, "@Table value must not be blank");
+    } else if (table != null && !SqlIdentifiers.isValidTableName(table.value())) {
+      error(te, "@Table value '" + table.value() + "' is not a valid SQL table name");
     }
     if (te.getAnnotation(RowMapped.class) == null) {
       error(

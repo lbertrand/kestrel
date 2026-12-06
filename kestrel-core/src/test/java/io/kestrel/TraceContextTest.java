@@ -120,4 +120,30 @@ class TraceContextTest {
       }
     }
   }
+
+  @Test
+  void fromHeadersAndInjectIfPresentFollowPrecedence() {
+    String tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    TraceContext fromTp =
+        TraceContext.fromHeaders(
+            name -> "traceparent".equalsIgnoreCase(name) ? tp : "ignored-trace-id");
+    assertThat(fromTp.traceId()).isEqualTo("0af7651916cd43dd8448eb211c80319c");
+
+    TraceContext fromCustom =
+        TraceContext.fromHeaders(name -> "X-Trace-Id".equalsIgnoreCase(name) ? "custom-99" : null);
+    assertThat(fromCustom.traceId()).isEqualTo("custom-99");
+
+    TraceContext generated = TraceContext.fromHeaders(name -> null);
+    assertThat(generated.traceId()).hasSize(32);
+
+    java.util.Map<String, String> outbound = new java.util.LinkedHashMap<>();
+    fromCustom.run(
+        () -> {
+          TraceContext.injectIfPresent(outbound::containsKey, outbound::put);
+          assertThat(outbound).containsKey("traceparent");
+          outbound.put("traceparent", "explicit");
+          TraceContext.injectIfPresent(outbound::containsKey, outbound::put);
+          assertThat(outbound).containsEntry("traceparent", "explicit");
+        });
+  }
 }

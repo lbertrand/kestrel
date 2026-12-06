@@ -11,6 +11,7 @@ import io.kestrel.KestrelFilter;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
 import io.kestrel.TraceContext;
+import io.kestrel.http.RoutePathMatcher;
 
 import org.jspecify.annotations.Nullable;
 
@@ -28,14 +29,21 @@ public final class AccessLogFilter implements KestrelFilter {
   private static final Set<String> SENSITIVE_HEADERS =
       Set.of("authorization", "proxy-authorization", "cookie", "set-cookie");
 
+  private record IncludedHeader(String name, boolean sensitive) {}
+
   private final List<String> excludePrefixes;
   private final List<String> includeHeaders;
+  private final List<IncludedHeader> precomputedHeaders;
   private final System.Logger logger;
 
   private AccessLogFilter(
       List<String> excludePrefixes, List<String> includeHeaders, System.Logger logger) {
     this.excludePrefixes = List.copyOf(excludePrefixes);
     this.includeHeaders = List.copyOf(includeHeaders);
+    this.precomputedHeaders =
+        includeHeaders.stream()
+            .map(name -> new IncludedHeader(name, isSensitiveHeader(name)))
+            .toList();
     this.logger = logger;
   }
 
@@ -132,29 +140,22 @@ public final class AccessLogFilter implements KestrelFilter {
   }
 
   private void appendIncludedHeaders(StringBuilder msg, KestrelRequest request) {
-    for (String headerName : includeHeaders) {
-      String value = request.header(headerName).orElse(null);
+    for (IncludedHeader included : precomputedHeaders) {
+      String value = request.header(included.name()).orElse(null);
       if (value != null) {
-        String rendered = isSensitiveHeader(headerName) ? "[REDACTED]" : sanitize(value);
-        msg.append(' ').append(headerName).append('=').append(rendered);
+        String rendered = included.sensitive() ? "[REDACTED]" : sanitize(value);
+        msg.append(' ').append(included.name()).append('=').append(rendered);
       }
     }
   }
 
   private boolean isExcluded(String path) {
     for (String prefix : excludePrefixes) {
-      if (matchesPrefix(prefix, path)) {
+      if (RoutePathMatcher.matchesPrefix(prefix, path)) {
         return true;
       }
     }
     return false;
-  }
-
-  private static boolean matchesPrefix(String prefix, String path) {
-    if ("/".equals(prefix)) {
-      return true;
-    }
-    return path.equals(prefix) || path.startsWith(prefix + "/");
   }
 
   private static int resolveStatus(KestrelResponse response, @Nullable Throwable failure) {
@@ -179,21 +180,6 @@ public final class AccessLogFilter implements KestrelFilter {
     return value.replace('\r', ' ').replace('\n', ' ');
   }
 
-  private static String normalizePrefix(String rawPrefix) {
-    String trimmed = rawPrefix.trim();
-    if (trimmed.isEmpty()) {
-      throw new IllegalArgumentException("excludePrefix must not be blank");
-    }
-    String normalized = trimmed.startsWith("/") ? trimmed : "/" + trimmed;
-    if (normalized.endsWith("/*")) {
-      normalized = normalized.substring(0, normalized.length() - 2);
-    }
-    while (normalized.length() > 1 && normalized.endsWith("/")) {
-      normalized = normalized.substring(0, normalized.length() - 1);
-    }
-    return normalized.isEmpty() ? "/" : normalized;
-  }
-
   /** Fluent builder for configuring an {@link AccessLogFilter}. */
   public static final class Builder {
 
@@ -211,7 +197,7 @@ public final class AccessLogFilter implements KestrelFilter {
      */
     public Builder excludePrefix(String prefix) {
       Objects.requireNonNull(prefix, "prefix must not be null");
-      excludePrefixes.add(normalizePrefix(prefix));
+      excludePrefixes.add(RoutePathMatcher.normalizePrefix(prefix, "excludePrefix"));
       return this;
     }
 

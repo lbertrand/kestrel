@@ -1,11 +1,16 @@
 package io.kestrel;
 
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+import io.kestrel.http.HttpHeaderNames;
 
 import org.jspecify.annotations.Nullable;
 
@@ -110,6 +115,42 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
     return Optional.of(new TraceContext(header.trim(), generateSpanId(), null));
   }
 
+  /**
+   * Resolves a {@link TraceContext} from inbound headers using W3C {@code traceparent} first, then
+   * {@code X-Trace-Id}, and otherwise generates a fresh root context.
+   */
+  public static TraceContext fromHeaders(Function<String, @Nullable String> headerLookup) {
+    Objects.requireNonNull(headerLookup, "headerLookup must not be null");
+    String traceparent = headerLookup.apply(HttpHeaderNames.TRACEPARENT);
+    if (traceparent != null) {
+      Optional<TraceContext> parsed = fromTraceparent(traceparent);
+      if (parsed.isPresent()) {
+        return parsed.get();
+      }
+    }
+    String traceIdHeader = headerLookup.apply(HttpHeaderNames.X_TRACE_ID);
+    if (traceIdHeader != null) {
+      Optional<TraceContext> parsed = fromTraceId(traceIdHeader);
+      if (parsed.isPresent()) {
+        return parsed.get();
+      }
+    }
+    return create();
+  }
+
+  /**
+   * Injects {@code traceparent} from {@link #current()} using {@code setHeader} if a trace context
+   * is bound and {@code hasHeader} does not already report {@code traceparent}.
+   */
+  public static void injectIfPresent(
+      Predicate<String> hasHeader, BiConsumer<String, String> setHeader) {
+    Objects.requireNonNull(hasHeader, "hasHeader must not be null");
+    Objects.requireNonNull(setHeader, "setHeader must not be null");
+    if (CURRENT.isBound() && !hasHeader.test(HttpHeaderNames.TRACEPARENT)) {
+      setHeader.accept(HttpHeaderNames.TRACEPARENT, CURRENT.get().toTraceparent());
+    }
+  }
+
   /** Formats this context as a sampled W3C {@code traceparent} header value. */
   public String toTraceparent() {
     return "00-" + traceId + "-" + spanId + "-01";
@@ -117,13 +158,10 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
 
   /** Returns an immutable structured log context map for this trace context. */
   public Map<String, String> toLogContext() {
-    Map<String, String> map = new LinkedHashMap<>();
-    map.put("traceId", traceId);
-    map.put("spanId", spanId);
-    if (parentSpanId != null) {
-      map.put("parentSpanId", parentSpanId);
+    if (parentSpanId == null) {
+      return Map.of("traceId", traceId, "spanId", spanId);
     }
-    return Map.copyOf(map);
+    return Map.of("traceId", traceId, "spanId", spanId, "parentSpanId", parentSpanId);
   }
 
   /** Executes {@code action} with this {@link TraceContext} bound to {@link #CURRENT}. */

@@ -32,6 +32,7 @@ public class JsonCodecTest {
   void shouldExposeApplicationJsonContentType() {
     JsonCodec<Person> codec = JsonCodec.of(Person.class);
     assertThat(codec.contentType()).isEqualTo(MimeTypes.APPLICATION_JSON);
+    assertThat(JsonCodec.of(Person.class)).isSameAs(codec);
   }
 
   @Test

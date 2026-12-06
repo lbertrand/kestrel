@@ -47,22 +47,20 @@ class FacadeIntegrityArchTest {
   void coreAndLibraryAgnosticPackagesMustNotDependOnHelidonOrAvaje() {
     noClasses()
         .that()
-        .resideInAnyPackage(
-            "io.kestrel",
-            "io.kestrel.concurrency..",
-            "io.kestrel.http..",
-            "io.kestrel.logging..",
-            "io.kestrel.media",
-            "io.kestrel.exception..",
-            "io.kestrel.routing..",
-            "io.kestrel.validation..",
-            "io.kestrel.httpclient..",
-            "io.kestrel.jdbc..",
-            "io.kestrel.mapping..",
-            "io.kestrel.messaging..",
-            "io.kestrel.openapi..",
-            "io.kestrel.scheduling..",
-            "io.kestrel.security..")
+        .resideInAPackage("io.kestrel..")
+        .and()
+        .resideOutsideOfPackages(
+            "io.kestrel.helidon..",
+            "io.kestrel.media.json..",
+            "io.kestrel.config..",
+            "io.kestrel.cors..",
+            "io.kestrel.observability..",
+            "io.kestrel.staticfiles..",
+            "io.kestrel.websocket..",
+            "io.kestrel.aot..",
+            "io.kestrel.example..",
+            "io.kestrel.perf..",
+            "io.kestrel.testing..")
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage("io.helidon..", "io.avaje..")
@@ -73,26 +71,11 @@ class FacadeIntegrityArchTest {
   void aotApiPackagesMustRemainLibraryAgnostic() {
     noClasses()
         .that()
-        .resideInAnyPackage(
-            "io.kestrel.aot.annotations..",
-            "io.kestrel.aot.api..",
-            "io.kestrel.json..",
-            "io.kestrel.aot.config..",
-            "io.kestrel.aot.cors..",
-            "io.kestrel.aot.httpclient..",
-            "io.kestrel.aot.jdbc..",
-            "io.kestrel.aot.mapping..",
-            "io.kestrel.aot.messaging..",
-            "io.kestrel.aot.observability..",
-            "io.kestrel.aot.openapi..",
-            "io.kestrel.aot.scheduling..",
-            "io.kestrel.aot.security..",
-            "io.kestrel.aot.staticfiles..",
-            "io.kestrel.aot.validation..",
-            "io.kestrel.aot.websocket..")
+        .resideInAnyPackage("io.kestrel.aot..", "io.kestrel.json..")
         .should()
         .dependOnClassesThat()
-        .resideInAnyPackage("io.helidon..", "io.avaje..", "com.zaxxer.hikari..")
+        .resideInAnyPackage(
+            "io.helidon..", "io.avaje..", "com.zaxxer.hikari..", "org.apache.kafka..")
         .check(PRODUCTION_CLASSES);
   }
 
@@ -173,7 +156,10 @@ class FacadeIntegrityArchTest {
 
   private static boolean isLeakedType(JavaClass owner, JavaClass type) {
     String name = type.getName();
-    if (name.startsWith("io.helidon.") || name.startsWith("io.avaje.")) {
+    if (name.startsWith("io.helidon.")
+        || name.startsWith("io.avaje.")
+        || name.startsWith("com.zaxxer.hikari.")
+        || name.startsWith("org.apache.kafka.")) {
       return true;
     }
     return name.startsWith("java.net.http.")

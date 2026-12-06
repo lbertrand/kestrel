@@ -78,14 +78,20 @@ public interface KestrelResponse {
   <T> void send(T body, MediaWriter<T> writer);
 
   /** Sends an empty response with a 200 (OK) status. */
-  void ok();
+  default void ok() {
+    status(200);
+    send();
+  }
 
   /**
    * Sends a string response body with a 200 (OK) status.
    *
    * @param body The string body to send.
    */
-  void ok(String body);
+  default void ok(String body) {
+    status(200);
+    send(body);
+  }
 
   /**
    * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 200 (OK)
@@ -95,14 +101,21 @@ public interface KestrelResponse {
    * @param writer The writer used to serialize the body.
    * @param <T> The body type.
    */
-  <T> void ok(T body, MediaWriter<T> writer);
+  default <T> void ok(T body, MediaWriter<T> writer) {
+    status(200);
+    send(body, writer);
+  }
 
   /**
    * Sends an empty response with a 201 (Created) status and a Location header.
    *
    * @param location The value of the Location header.
    */
-  void created(String location);
+  default void created(String location) {
+    status(201);
+    header(HttpHeaderNames.LOCATION, location);
+    send();
+  }
 
   /**
    * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 201
@@ -112,7 +125,10 @@ public interface KestrelResponse {
    * @param writer The writer used to serialize the body.
    * @param <T> The body type.
    */
-  <T> void created(T body, MediaWriter<T> writer);
+  default <T> void created(T body, MediaWriter<T> writer) {
+    status(201);
+    send(body, writer);
+  }
 
   /**
    * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 201
@@ -123,20 +139,32 @@ public interface KestrelResponse {
    * @param location The value of the Location header.
    * @param <T> The body type.
    */
-  <T> void created(T body, MediaWriter<T> writer, String location);
+  default <T> void created(T body, MediaWriter<T> writer, String location) {
+    header(HttpHeaderNames.LOCATION, location);
+    created(body, writer);
+  }
 
   /** Sends an empty response with a 204 (No Content) status. */
-  void noContent();
+  default void noContent() {
+    status(204);
+    send();
+  }
 
   /** Sends an empty response with a 404 (Not Found) status. */
-  void notFound();
+  default void notFound() {
+    status(404);
+    send();
+  }
 
   /**
    * Sends a string response body with a 404 (Not Found) status.
    *
    * @param body The string body to send.
    */
-  void notFound(String body);
+  default void notFound(String body) {
+    status(404);
+    send(body);
+  }
 
   /**
    * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 404 (Not
@@ -146,14 +174,20 @@ public interface KestrelResponse {
    * @param writer The writer used to serialize the body.
    * @param <T> The body type.
    */
-  <T> void notFound(T body, MediaWriter<T> writer);
+  default <T> void notFound(T body, MediaWriter<T> writer) {
+    status(404);
+    send(body, writer);
+  }
 
   /**
    * Sends a string response body with a 400 (Bad Request) status.
    *
    * @param body The string body to send.
    */
-  void badRequest(String body);
+  default void badRequest(String body) {
+    status(400);
+    send(body);
+  }
 
   /**
    * Serializes a body object using an explicit {@link MediaWriter} and sends it with a 400 (Bad
@@ -163,7 +197,10 @@ public interface KestrelResponse {
    * @param writer The writer used to serialize the body.
    * @param <T> The body type.
    */
-  <T> void badRequest(T body, MediaWriter<T> writer);
+  default <T> void badRequest(T body, MediaWriter<T> writer) {
+    status(400);
+    send(body, writer);
+  }
 
   /**
    * Sends an RFC 9457 {@link ProblemDetail} response with its {@link ProblemDetail#status()} and

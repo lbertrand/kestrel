@@ -98,33 +98,11 @@ class ThreadSafetyAndVirtualThreadArchTest {
     methods()
         .that()
         .areDeclaredInClassesThat()
-        .resideInAnyPackage(
-            "io.kestrel",
-            "io.kestrel.concurrency..",
-            "io.kestrel.helidon..",
-            "io.kestrel.http..",
-            "io.kestrel.logging..",
-            "io.kestrel.media..",
-            "io.kestrel.exception..",
-            "io.kestrel.routing..",
-            "io.kestrel.config..",
-            "io.kestrel.cache..",
-            "io.kestrel.cors..",
-            "io.kestrel.httpclient..",
-            "io.kestrel.idempotency..",
-            "io.kestrel.jdbc..",
-            "io.kestrel.locks..",
-            "io.kestrel.mapping..",
-            "io.kestrel.messaging..",
-            "io.kestrel.observability..",
-            "io.kestrel.openapi..",
-            "io.kestrel.outbox..",
-            "io.kestrel.ratelimit..",
-            "io.kestrel.scheduling..",
-            "io.kestrel.security..",
-            "io.kestrel.staticfiles..",
-            "io.kestrel.validation..",
-            "io.kestrel.websocket..")
+        .resideInAPackage("io.kestrel..")
+        .and()
+        .areDeclaredInClassesThat()
+        .resideOutsideOfPackages(
+            "io.kestrel.aot..", "io.kestrel.example..", "io.kestrel.perf..", "io.kestrel.testing..")
         .should()
         .notHaveModifier(JavaModifier.SYNCHRONIZED)
         .check(PRODUCTION_CLASSES);
@@ -273,6 +251,46 @@ class ThreadSafetyAndVirtualThreadArchTest {
         .haveFullyQualifiedName("io.kestrel.websocket.WebSocketRooms")
         .or()
         .haveFullyQualifiedName("io.kestrel.websocket.WebSockets")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.http.CacheControl")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.http.Etag")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.http.CompressionFilter")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.http.ConditionalGetFilter")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.locks.LockLease")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.locks.InMemoryLockManager")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.locks.JdbcLockManager")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.locks.LockHealthCheck")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.outbox.Outbox")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.outbox.OutboxEvent")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.outbox.OutboxStats")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.outbox.OutboxHealthCheck")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.outbox.OutboxRelay")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.messaging.InMemoryMessageBus")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.messaging.KafkaMessageConsumer")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.messaging.KafkaMessagePublisher")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.messaging.OutboxMessageBridge")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.cache.CacheHealthCheck")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.jdbc.DatabaseHealthCheck")
+        .or()
+        .haveFullyQualifiedName("io.kestrel.scheduling.SchedulerHealthCheck")
         .should()
         .haveModifier(JavaModifier.FINAL)
         .andShould()

@@ -3,7 +3,6 @@ package io.kestrel.cache;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -12,8 +11,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
-import java.util.concurrent.locks.ReentrantLock;
 
 import io.kestrel.LifecycleComponent;
 
@@ -29,15 +28,17 @@ import io.kestrel.LifecycleComponent;
  */
 public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
 
+  private static final int EVICTION_SAMPLE_SIZE = 16;
+
   private final String name;
   private final int maxSize;
   private final Duration ttl;
   private final long ttlMillis;
   private final Clock clock;
   private final ConcurrentHashMap<K, CacheEntry<V>> entries = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<K, CompletableFuture<V>> inFlight = new ConcurrentHashMap<>();
-  private final ReentrantLock evictionLock = new ReentrantLock();
-  private final LinkedHashMap<K, Boolean> accessOrder = new LinkedHashMap<>(16, 0.75f, true);
+  private final ConcurrentHashMap<K, InFlightLoad<V>> inFlight = new ConcurrentHashMap<>();
+  private final AtomicLong accessSequence = new AtomicLong();
+  private final AtomicLong clearEpoch = new AtomicLong();
   private final LongAdder hits = new LongAdder();
   private final LongAdder misses = new LongAdder();
   private final LongAdder coalescedMisses = new LongAdder();
@@ -80,16 +81,15 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
     V cached = readNonExpired(key);
     if (cached != null) {
       hits.increment();
-      touchLru(key);
       return cached;
     }
 
-    CompletableFuture<V> created = new CompletableFuture<>();
-    CompletableFuture<V> existing = inFlight.putIfAbsent(key, created);
+    InFlightLoad<V> created = new InFlightLoad<>();
+    InFlightLoad<V> existing = inFlight.putIfAbsent(key, created);
     if (existing != null) {
       misses.increment();
       coalescedMisses.increment();
-      return awaitFuture(existing);
+      return awaitFuture(existing.future);
     }
     return executeLoad(key, loader, created);
   }
@@ -105,7 +105,6 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
     V cached = readNonExpired(key);
     if (cached != null) {
       hits.increment();
-      touchLru(key);
       return Optional.of(cached);
     }
     misses.increment();
@@ -113,7 +112,8 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
   }
 
   /**
-   * Inserts or updates {@code key} with {@code value}, enforcing {@code maxSize} via LRU eviction.
+   * Inserts or updates {@code key} with {@code value}, enforcing {@code maxSize} via sampled LRU
+   * eviction.
    *
    * @param key Non-null cache key.
    * @param value Non-null value.
@@ -122,40 +122,30 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
     Objects.requireNonNull(key, "key must not be null");
     Objects.requireNonNull(value, "value must not be null");
     long expiresAt = clock.millis() + ttlMillis;
-    evictionLock.lock();
-    try {
-      entries.put(key, new CacheEntry<>(value, expiresAt));
-      accessOrder.put(key, Boolean.TRUE);
-      evictIfNeeded();
-    } finally {
-      evictionLock.unlock();
-    }
+    entries.put(key, new CacheEntry<>(value, expiresAt, accessSequence.incrementAndGet()));
+    evictIfNeeded();
   }
 
   /**
-   * Removes any cached entry for {@code key}.
+   * Removes any cached entry for {@code key} and fences any in-flight load for {@code key}.
    *
    * @param key Non-null cache key.
    */
   public void invalidate(K key) {
     Objects.requireNonNull(key, "key must not be null");
-    evictionLock.lock();
-    try {
-      entries.remove(key);
-      accessOrder.remove(key);
-    } finally {
-      evictionLock.unlock();
+    entries.remove(key);
+    InFlightLoad<V> load = inFlight.get(key);
+    if (load != null) {
+      load.invalidate();
     }
   }
 
-  /** Removes all entries from this cache. */
+  /** Removes all entries from this cache and fences any in-flight loads. */
   public void invalidateAll() {
-    evictionLock.lock();
-    try {
-      entries.clear();
-      accessOrder.clear();
-    } finally {
-      evictionLock.unlock();
+    clearEpoch.incrementAndGet();
+    entries.clear();
+    for (InFlightLoad<V> load : inFlight.values()) {
+      load.invalidate();
     }
   }
 
@@ -220,68 +210,83 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
       return null;
     }
     if (entry.isExpired(clock.millis())) {
-      removeExpired(key, entry);
+      entries.remove(key, entry);
       return null;
     }
+    entry.touch(accessSequence.incrementAndGet());
     return entry.value();
   }
 
-  private void removeExpired(K key, CacheEntry<V> expired) {
-    if (entries.remove(key, expired) && evictionLock.tryLock()) {
-      try {
-        if (!entries.containsKey(key)) {
-          accessOrder.remove(key);
-        }
-      } finally {
-        evictionLock.unlock();
-      }
-    }
-  }
-
-  private void touchLru(K key) {
-    if (evictionLock.tryLock()) {
-      try {
-        if (entries.containsKey(key)) {
-          accessOrder.get(key);
-        }
-      } finally {
-        evictionLock.unlock();
-      }
-    }
-  }
-
   private void evictIfNeeded() {
-    if (accessOrder.size() <= maxSize) {
+    if (entries.size() <= maxSize) {
       return;
     }
-    Iterator<Map.Entry<K, Boolean>> iterator = accessOrder.entrySet().iterator();
-    while (accessOrder.size() > maxSize && iterator.hasNext()) {
-      K eldestKey = iterator.next().getKey();
-      iterator.remove();
-      if (entries.remove(eldestKey) != null) {
-        evictions.increment();
+    long now = clock.millis();
+    int attempts = 0;
+    int maxAttempts = maxSize + EVICTION_SAMPLE_SIZE;
+    while (entries.size() > maxSize && attempts < maxAttempts) {
+      attempts++;
+      if (!evictOneSampled(now)) {
+        break;
       }
     }
   }
 
-  private V executeLoad(K key, Callable<V> loader, CompletableFuture<V> created) {
+  private boolean evictOneSampled(long nowMillis) {
+    K victimKey = null;
+    CacheEntry<V> victimEntry = null;
+    long oldestSeq = Long.MAX_VALUE;
+    Iterator<Map.Entry<K, CacheEntry<V>>> it = entries.entrySet().iterator();
+    int sampled = 0;
+    while (it.hasNext() && sampled < EVICTION_SAMPLE_SIZE) {
+      Map.Entry<K, CacheEntry<V>> candidate = it.next();
+      CacheEntry<V> entry = candidate.getValue();
+      if (entry.isExpired(nowMillis)) {
+        entries.remove(candidate.getKey(), entry);
+        return true;
+      }
+      if (entry.lastAccessSeq() < oldestSeq) {
+        oldestSeq = entry.lastAccessSeq();
+        victimKey = candidate.getKey();
+        victimEntry = entry;
+      }
+      sampled++;
+    }
+    if (victimKey != null && victimEntry != null && entries.remove(victimKey, victimEntry)) {
+      evictions.increment();
+      return true;
+    }
+    return false;
+  }
+
+  private V executeLoad(K key, Callable<V> loader, InFlightLoad<V> created) {
     misses.increment();
+    long startEpoch = clearEpoch.get();
     try {
       V doubleChecked = readNonExpired(key);
       if (doubleChecked != null) {
-        created.complete(doubleChecked);
+        created.future.complete(doubleChecked);
         return doubleChecked;
       }
       V loaded = loader.call();
       if (loaded == null) {
         throw new IllegalStateException("Cache loader returned null for key: " + key);
       }
-      put(key, loaded);
-      created.complete(loaded);
+      if (!closed.get() && !created.invalidated && clearEpoch.get() == startEpoch) {
+        CacheEntry<V> fresh =
+            new CacheEntry<>(loaded, clock.millis() + ttlMillis, accessSequence.incrementAndGet());
+        entries.put(key, fresh);
+        if (closed.get() || created.invalidated || clearEpoch.get() != startEpoch) {
+          entries.remove(key, fresh);
+        } else {
+          evictIfNeeded();
+        }
+      }
+      created.future.complete(loaded);
       return loaded;
     } catch (Throwable failure) {
       loadFailures.increment();
-      created.completeExceptionally(failure);
+      created.future.completeExceptionally(failure);
       throw wrapFailure(key, failure);
     } finally {
       inFlight.remove(key, created);
@@ -316,7 +321,39 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
     return new CacheLoadException("Failed to load cache key: " + key, failure);
   }
 
-  private record CacheEntry<V>(V value, long expiresAtMillis) {
+  private static final class InFlightLoad<V> {
+
+    final CompletableFuture<V> future = new CompletableFuture<>();
+    volatile boolean invalidated;
+
+    void invalidate() {
+      this.invalidated = true;
+    }
+  }
+
+  private static final class CacheEntry<V> {
+
+    private final V value;
+    private final long expiresAtMillis;
+    private volatile long lastAccessSeq;
+
+    private CacheEntry(V value, long expiresAtMillis, long lastAccessSeq) {
+      this.value = value;
+      this.expiresAtMillis = expiresAtMillis;
+      this.lastAccessSeq = lastAccessSeq;
+    }
+
+    V value() {
+      return value;
+    }
+
+    long lastAccessSeq() {
+      return lastAccessSeq;
+    }
+
+    void touch(long seq) {
+      this.lastAccessSeq = seq;
+    }
 
     boolean isExpired(long nowMillis) {
       return nowMillis >= expiresAtMillis;

@@ -296,20 +296,10 @@ final class HelidonWebSocketListener implements WsListener {
   }
 
   static TraceContext resolveTraceContext(Map<String, String> headers) {
-    String traceparent = headers.get("traceparent");
-    if (traceparent != null) {
-      Optional<TraceContext> parsed = TraceContext.fromTraceparent(traceparent);
-      if (parsed.isPresent()) {
-        return parsed.get();
-      }
-    }
-    String traceId = headers.get("x-trace-id");
-    if (traceId != null) {
-      Optional<TraceContext> parsed = TraceContext.fromTraceId(traceId);
-      if (parsed.isPresent()) {
-        return parsed.get();
-      }
-    }
-    return TraceContext.create();
+    return TraceContext.fromHeaders(
+        name -> {
+          String exact = headers.get(name);
+          return exact != null ? exact : headers.get(name.toLowerCase(Locale.ROOT));
+        });
   }
 }

@@ -1,6 +1,5 @@
 package io.kestrel.http;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -35,9 +34,9 @@ final class MultipartParser {
       throw new IllegalArgumentException("maxParts must be >= 1: " + maxParts);
     }
     String boundary = extractBoundary(contentTypeHeader);
-    byte[] body = readBounded(inputStream, maxTotalBytes);
+    ExposedByteArrayOutputStream body = readBounded(inputStream, maxTotalBytes);
     byte[] delimiter = ("--" + boundary).getBytes(StandardCharsets.ISO_8859_1);
-    List<MultipartPart> parts = splitParts(body, delimiter, maxParts);
+    List<MultipartPart> parts = splitParts(body.rawBuffer(), body.length(), delimiter, maxParts);
     return new MultipartForm(parts);
   }
 
@@ -63,8 +62,8 @@ final class MultipartParser {
         "Missing multipart boundary in Content-Type: " + contentType);
   }
 
-  private static byte[] readBounded(InputStream in, long maxTotalBytes) {
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
+  private static ExposedByteArrayOutputStream readBounded(InputStream in, long maxTotalBytes) {
+    ExposedByteArrayOutputStream out = new ExposedByteArrayOutputStream(BUFFER_SIZE);
     byte[] buf = new byte[BUFFER_SIZE];
     long total = 0;
     try {
@@ -77,26 +76,28 @@ final class MultipartParser {
         }
         out.write(buf, 0, n);
       }
-      return out.toByteArray();
+      return out;
     } catch (IOException e) {
       throw new IllegalArgumentException(
           "Failed to read multipart request stream: " + e.getMessage(), e);
     }
   }
 
-  private static List<MultipartPart> splitParts(byte[] body, byte[] delimiter, int maxParts) {
+  private static List<MultipartPart> splitParts(
+      byte[] body, int bodyLen, byte[] delimiter, int maxParts) {
     List<MultipartPart> parts = new ArrayList<>();
-    int pos = indexOf(body, delimiter, 0);
+    int[] shiftTable = buildBmhShiftTable(delimiter);
+    int pos = bmhIndexOf(body, bodyLen, delimiter, shiftTable, 0);
     if (pos < 0) {
       throw new IllegalArgumentException("Malformed multipart body: boundary not found");
     }
     while (pos >= 0) {
       int afterDelim = pos + delimiter.length;
-      if (isClosingBoundary(body, afterDelim)) {
+      if (isClosingBoundary(body, bodyLen, afterDelim)) {
         break;
       }
-      int partStart = skipCrlf(body, afterDelim);
-      int nextDelim = indexOf(body, delimiter, partStart);
+      int partStart = skipCrlf(body, bodyLen, afterDelim);
+      int nextDelim = bmhIndexOf(body, bodyLen, delimiter, shiftTable, partStart);
       if (nextDelim < 0) {
         throw new IllegalArgumentException("Malformed multipart body: unclosed part");
       }
@@ -162,15 +163,15 @@ final class MultipartParser {
     return null;
   }
 
-  private static boolean isClosingBoundary(byte[] body, int idx) {
-    return idx + 1 < body.length && body[idx] == '-' && body[idx + 1] == '-';
+  private static boolean isClosingBoundary(byte[] body, int bodyLen, int idx) {
+    return idx + 1 < bodyLen && body[idx] == '-' && body[idx + 1] == '-';
   }
 
-  private static int skipCrlf(byte[] body, int idx) {
-    if (idx + 1 < body.length && body[idx] == '\r' && body[idx + 1] == '\n') {
+  private static int skipCrlf(byte[] body, int bodyLen, int idx) {
+    if (idx + 1 < bodyLen && body[idx] == '\r' && body[idx + 1] == '\n') {
       return idx + 2;
     }
-    if (idx < body.length && body[idx] == '\n') {
+    if (idx < bodyLen && body[idx] == '\n') {
       return idx + 1;
     }
     return idx;
@@ -206,12 +207,31 @@ final class MultipartParser {
     return body[headerEnd] == '\r' ? 4 : 2;
   }
 
-  private static int indexOf(byte[] haystack, byte[] needle, int fromIndex) {
-    int limit = haystack.length - needle.length;
-    for (int i = Math.max(0, fromIndex); i <= limit; i++) {
-      if (Arrays.equals(haystack, i, i + needle.length, needle, 0, needle.length)) {
+  private static int[] buildBmhShiftTable(byte[] needle) {
+    int[] table = new int[256];
+    int m = needle.length;
+    Arrays.fill(table, m);
+    for (int i = 0; i < m - 1; i++) {
+      table[needle[i] & 0xFF] = m - 1 - i;
+    }
+    return table;
+  }
+
+  private static int bmhIndexOf(
+      byte[] haystack, int haystackLen, byte[] needle, int[] shiftTable, int fromIndex) {
+    int m = needle.length;
+    int last = m - 1;
+    int i = Math.max(0, fromIndex);
+    int limit = haystackLen - m;
+    while (i <= limit) {
+      int j = last;
+      while (j >= 0 && haystack[i + j] == needle[j]) {
+        j--;
+      }
+      if (j < 0) {
         return i;
       }
+      i += shiftTable[haystack[i + last] & 0xFF];
     }
     return -1;
   }

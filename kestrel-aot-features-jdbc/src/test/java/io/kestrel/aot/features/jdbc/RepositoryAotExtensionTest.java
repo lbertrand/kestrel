@@ -592,6 +592,20 @@ class RepositoryAotExtensionTest {
     assertCompilationFailsWith(
         """
         package com.example;
+        import io.kestrel.aot.jdbc.RowMapped;
+        import io.kestrel.aot.jdbc.Table;
+
+        public class TestUnit {
+          @RowMapped
+          @Table("bad;table")
+          public record InvalidTableName(long id, String name) {}
+        }
+        """,
+        "not a valid SQL table name");
+
+    assertCompilationFailsWith(
+        """
+        package com.example;
         import io.kestrel.aot.jdbc.Id;
         import io.kestrel.aot.jdbc.Repository;
         import io.kestrel.aot.jdbc.RowMapped;

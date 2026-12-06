@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -214,21 +213,7 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
   }
 
   private static TraceContext resolveTraceContext(Message message) {
-    Optional<String> traceparent = message.header("traceparent");
-    if (traceparent.isPresent()) {
-      Optional<TraceContext> parsed = TraceContext.fromTraceparent(traceparent.get());
-      if (parsed.isPresent()) {
-        return parsed.get();
-      }
-    }
-    Optional<String> traceId = message.header("x-trace-id");
-    if (traceId.isPresent()) {
-      Optional<TraceContext> parsed = TraceContext.fromTraceId(traceId.get());
-      if (parsed.isPresent()) {
-        return parsed.get();
-      }
-    }
-    return TraceContext.create();
+    return TraceContext.fromHeaders(name -> message.header(name).orElse(null));
   }
 
   private record Subscription(

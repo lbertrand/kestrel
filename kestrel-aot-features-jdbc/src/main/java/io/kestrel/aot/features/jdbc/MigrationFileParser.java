@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 import io.kestrel.jdbc.Migration;
 import io.kestrel.jdbc.MigrationException;
+import io.kestrel.jdbc.SqlIdentifiers;
 
 import org.jspecify.annotations.Nullable;
 
@@ -16,16 +17,11 @@ import org.jspecify.annotations.Nullable;
 final class MigrationFileParser {
 
   private static final Pattern FILE_NAME_PATTERN = Pattern.compile("^V([0-9]+)__(.+)\\.sql$");
-  private static final Pattern VALID_TABLE_NAME =
-      Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$");
 
   private MigrationFileParser() {}
 
   static boolean isValidTableName(String tableName) {
-    if (tableName.isBlank()) {
-      return false;
-    }
-    return VALID_TABLE_NAME.matcher(tableName.trim()).matches();
+    return SqlIdentifiers.isValidTableName(tableName);
   }
 
   static @Nullable String normalizeLocation(String location) {

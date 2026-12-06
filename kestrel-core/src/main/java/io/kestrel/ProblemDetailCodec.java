@@ -9,6 +9,7 @@ import java.util.Objects;
 
 import io.kestrel.exception.ConstraintViolation;
 import io.kestrel.exception.MediaMappingException;
+import io.kestrel.media.JsonStrings;
 import io.kestrel.media.MediaCodec;
 
 /**
@@ -137,29 +138,6 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
   }
 
   private static void appendJsonString(StringBuilder json, String text) {
-    json.append('"');
-    for (int i = 0; i < text.length(); i++) {
-      appendEscapedChar(json, text.charAt(i));
-    }
-    json.append('"');
-  }
-
-  private static void appendEscapedChar(StringBuilder json, char ch) {
-    switch (ch) {
-      case '"' -> json.append("\\\"");
-      case '\\' -> json.append("\\\\");
-      case '\b' -> json.append("\\b");
-      case '\f' -> json.append("\\f");
-      case '\n' -> json.append("\\n");
-      case '\r' -> json.append("\\r");
-      case '\t' -> json.append("\\t");
-      default -> {
-        if (ch < 0x20) {
-          json.append(String.format("\\u%04x", (int) ch));
-        } else {
-          json.append(ch);
-        }
-      }
-    }
+    JsonStrings.appendQuoted(json, text);
   }
 }

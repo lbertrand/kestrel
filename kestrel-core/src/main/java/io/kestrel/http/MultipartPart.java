@@ -20,7 +20,7 @@ public final class MultipartPart {
     this.name = Objects.requireNonNull(name, "name must not be null");
     this.filename = filename;
     this.contentType = contentType;
-    this.content = Objects.requireNonNull(content, "content must not be null").clone();
+    this.content = Objects.requireNonNull(content, "content must not be null");
   }
 
   /** Returns the form field name from {@code Content-Disposition}. */

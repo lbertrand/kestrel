@@ -21,6 +21,8 @@ import io.kestrel.KestrelResponse;
 import io.kestrel.ProblemDetail;
 import io.kestrel.exception.MediaMappingException;
 import io.kestrel.exception.PayloadTooLargeException;
+import io.kestrel.http.CapturingResponse;
+import io.kestrel.http.RoutePathMatcher;
 
 import org.jspecify.annotations.Nullable;
 
@@ -99,9 +101,7 @@ public final class IdempotencyFilter implements KestrelFilter {
                   409, "Conflict", "Request with this Idempotency-Key is already in progress"));
       case ClaimResult.HashMismatch ignored ->
           response.problem(
-              ProblemDetail.of(
-                  422,
-                  "Unprocessable Content",
+              ProblemDetail.unprocessableEntity(
                   "Idempotency-Key was already used with a different request payload"));
     }
   }
@@ -109,7 +109,7 @@ public final class IdempotencyFilter implements KestrelFilter {
   private boolean shouldProcess(KestrelRequest request) {
     if (routeMethod != null && routeSegments != null) {
       return routeMethod.equalsIgnoreCase(request.method())
-          && matchesRouteSegments(routeSegments, request.path());
+          && RoutePathMatcher.matchesSegments(routeSegments, request.path());
     }
     return !SAFE_OR_IDEMPOTENT_METHODS.contains(
         request.method().toUpperCase(java.util.Locale.ROOT));
@@ -123,7 +123,7 @@ public final class IdempotencyFilter implements KestrelFilter {
       KestrelResponse response,
       FilterChain chain) {
     BufferedKestrelRequest bufferedReq = new BufferedKestrelRequest(request, bodyBytes);
-    CapturingKestrelResponse capturingRes = new CapturingKestrelResponse();
+    CapturingResponse capturingRes = CapturingResponse.buffering();
     try {
       chain.next(bufferedReq, capturingRes);
     } catch (Throwable failure) {
@@ -212,32 +212,6 @@ public final class IdempotencyFilter implements KestrelFilter {
     }
   }
 
-  private static boolean matchesRouteSegments(List<String> templateSegments, String path) {
-    List<String> actual = splitSegments(path);
-    if (templateSegments.size() != actual.size()) {
-      return false;
-    }
-    for (int i = 0; i < templateSegments.size(); i++) {
-      String tpl = templateSegments.get(i);
-      if (!(tpl.startsWith("{") && tpl.endsWith("}")) && !tpl.equals(actual.get(i))) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private static List<String> splitSegments(String path) {
-    String trimmed = path.trim();
-    if (trimmed.equals("/")) {
-      return List.of();
-    }
-    String normalized = trimmed.startsWith("/") ? trimmed.substring(1) : trimmed;
-    if (normalized.endsWith("/")) {
-      normalized = normalized.substring(0, normalized.length() - 1);
-    }
-    return normalized.isEmpty() ? List.of() : List.of(normalized.split("/", -1));
-  }
-
   /** Fluent builder for {@link IdempotencyFilter}. */
   public static final class Builder {
 
@@ -305,7 +279,7 @@ public final class IdempotencyFilter implements KestrelFilter {
         throw new IllegalArgumentException("pathTemplate must not be null or blank");
       }
       this.routeMethod = method.trim().toUpperCase(java.util.Locale.ROOT);
-      this.routeSegments = splitSegments(pathTemplate);
+      this.routeSegments = RoutePathMatcher.splitSegments(pathTemplate);
       return this;
     }
 

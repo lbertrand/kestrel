@@ -65,61 +65,61 @@ class HttpCachingUnitTest {
   @Test
   void capturingResponseWrapperCoversAllMethodsAndPassThrough() {
     StubResponse delegate = new StubResponse();
-    CapturingResponseWrapper okEmpty = new CapturingResponseWrapper(delegate);
+    CapturingResponse okEmpty = CapturingResponse.wrapping(delegate);
     okEmpty.ok();
     assertThat(okEmpty.statusCode()).isEqualTo(200);
     assertThat(okEmpty.capturedBody()).isEmpty();
     okEmpty.flushTo(delegate);
     assertThat(delegate.sendCalled).isTrue();
 
-    CapturingResponseWrapper okText = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse okText = CapturingResponse.wrapping(new StubResponse());
     okText.ok("hi");
     assertThat(okText.capturedHeaders()).containsEntry("Content-Type", "text/plain");
     assertThat(new String(okText.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("hi");
 
-    CapturingResponseWrapper okWriter = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse okWriter = CapturingResponse.wrapping(new StubResponse());
     okWriter.ok("typed", TEXT_WRITER);
     assertThat(okWriter.capturedHeaders()).containsEntry("Content-Type", "text/plain");
 
-    CapturingResponseWrapper createdLoc = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse createdLoc = CapturingResponse.wrapping(new StubResponse());
     createdLoc.created("/items/1");
     assertThat(createdLoc.statusCode()).isEqualTo(201);
     assertThat(createdLoc.capturedHeaders()).containsEntry("Location", "/items/1");
 
-    CapturingResponseWrapper createdBody = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse createdBody = CapturingResponse.wrapping(new StubResponse());
     createdBody.created("b", TEXT_WRITER);
     assertThat(createdBody.statusCode()).isEqualTo(201);
     assertThat(new String(createdBody.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("b");
 
-    CapturingResponseWrapper createdBodyLoc = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse createdBodyLoc = CapturingResponse.wrapping(new StubResponse());
     createdBodyLoc.created("b", TEXT_WRITER, "/items/2");
     assertThat(createdBodyLoc.capturedHeaders()).containsEntry("Location", "/items/2");
     assertThat(new String(createdBodyLoc.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("b");
 
-    CapturingResponseWrapper noContent = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse noContent = CapturingResponse.wrapping(new StubResponse());
     noContent.noContent();
     assertThat(noContent.statusCode()).isEqualTo(204);
 
-    CapturingResponseWrapper nfEmpty = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse nfEmpty = CapturingResponse.wrapping(new StubResponse());
     nfEmpty.notFound();
     assertThat(nfEmpty.statusCode()).isEqualTo(404);
 
-    CapturingResponseWrapper nfText = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse nfText = CapturingResponse.wrapping(new StubResponse());
     nfText.notFound("missing");
     assertThat(nfText.statusCode()).isEqualTo(404);
     assertThat(new String(nfText.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("missing");
 
-    CapturingResponseWrapper nfWriter = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse nfWriter = CapturingResponse.wrapping(new StubResponse());
     nfWriter.notFound("missing", TEXT_WRITER);
     assertThat(nfWriter.statusCode()).isEqualTo(404);
     assertThat(new String(nfWriter.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("missing");
 
-    CapturingResponseWrapper brText = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse brText = CapturingResponse.wrapping(new StubResponse());
     brText.badRequest("bad");
     assertThat(brText.statusCode()).isEqualTo(400);
     assertThat(new String(brText.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("bad");
 
-    CapturingResponseWrapper brWriter = new CapturingResponseWrapper(new StubResponse());
+    CapturingResponse brWriter = CapturingResponse.wrapping(new StubResponse());
     brWriter.badRequest("bad", TEXT_WRITER);
     assertThat(brWriter.statusCode()).isEqualTo(400);
     assertThat(new String(brWriter.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("bad");
@@ -134,7 +134,7 @@ class HttpCachingUnitTest {
 
     // SSE passThrough
     StubResponse sseDelegate = new StubResponse();
-    CapturingResponseWrapper sseWrapper = new CapturingResponseWrapper(sseDelegate);
+    CapturingResponse sseWrapper = CapturingResponse.wrapping(sseDelegate);
     sseWrapper.status(200);
     sseWrapper.send("data: 1\n\n", SSE_WRITER);
     assertThat(sseWrapper.isPassThrough()).isTrue();
@@ -367,7 +367,7 @@ class HttpCachingUnitTest {
             return super.header(name, value);
           }
         };
-    CapturingResponseWrapper wrapper = new CapturingResponseWrapper(multiHeaderTarget);
+    CapturingResponse wrapper = CapturingResponse.wrapping(multiHeaderTarget);
     wrapper.header("Set-Cookie", "a=1");
     wrapper.header("Set-Cookie", "b=2");
     wrapper.ok("ok");

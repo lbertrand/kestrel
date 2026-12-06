@@ -190,41 +190,34 @@ public final class RateLimiter {
   }
 
   private void evictBuckets(long nowMillis) {
-    evictionLock.lock();
+    if (!evictionLock.tryLock()) {
+      return;
+    }
     try {
       if (buckets.size() < maxTrackedKeys) {
         return;
       }
-      Iterator<Map.Entry<String, TokenBucket>> staleIt = buckets.entrySet().iterator();
-      while (staleIt.hasNext()) {
-        Map.Entry<String, TokenBucket> entry = staleIt.next();
-        if (nowMillis - entry.getValue().lastRefillMillis() >= staleThresholdMillis) {
-          staleIt.remove();
+      int sampled = 0;
+      String oldestKey = null;
+      long oldestTs = Long.MAX_VALUE;
+      Iterator<Map.Entry<String, TokenBucket>> it = buckets.entrySet().iterator();
+      while (it.hasNext() && sampled < 32) {
+        Map.Entry<String, TokenBucket> entry = it.next();
+        long ts = entry.getValue().lastRefillMillis();
+        if (nowMillis - ts >= staleThresholdMillis) {
+          it.remove();
+        } else if (ts < oldestTs) {
+          oldestTs = ts;
+          oldestKey = entry.getKey();
         }
+        sampled++;
       }
-      while (buckets.size() >= maxTrackedKeys) {
-        String oldestKey = findOldestBucketKey();
-        if (oldestKey == null) {
-          break;
-        }
+      if (buckets.size() >= maxTrackedKeys && oldestKey != null) {
         buckets.remove(oldestKey);
       }
     } finally {
       evictionLock.unlock();
     }
-  }
-
-  private @org.jspecify.annotations.Nullable String findOldestBucketKey() {
-    String oldestKey = null;
-    long oldestTs = Long.MAX_VALUE;
-    for (Map.Entry<String, TokenBucket> entry : buckets.entrySet()) {
-      long ts = entry.getValue().lastRefillMillis();
-      if (ts < oldestTs) {
-        oldestTs = ts;
-        oldestKey = entry.getKey();
-      }
-    }
-    return oldestKey;
   }
 
   private static void writeRateLimitHeaders(KestrelResponse response, RateLimitDecision decision) {
@@ -236,8 +229,7 @@ public final class RateLimiter {
     long retrySeconds = Math.max(1L, (long) Math.ceil(decision.retryAfter().toMillis() / 1000.0d));
     response.header(HttpHeaderNames.RETRY_AFTER, String.valueOf(retrySeconds));
     response.problem(
-        ProblemDetail.of(
-            429, "Too Many Requests", "Rate limit exceeded. Retry after " + retrySeconds + "s"));
+        ProblemDetail.tooManyRequests("Rate limit exceeded. Retry after " + retrySeconds + "s"));
   }
 
   private static String extractIpKey(KestrelRequest request) {

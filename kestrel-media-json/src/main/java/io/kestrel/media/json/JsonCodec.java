@@ -23,6 +23,13 @@ import io.avaje.jsonb.Jsonb;
 public final class JsonCodec<T> implements MediaCodec<T> {
 
   private static final Jsonb JSONB = Jsonb.builder().build();
+  private static final ClassValue<JsonCodec<?>> CLASS_CODEC_CACHE =
+      new ClassValue<>() {
+        @Override
+        protected JsonCodec<?> computeValue(Class<?> type) {
+          return new JsonCodec<>(JSONB.type(type));
+        }
+      };
 
   private final JsonType<T> jsonType;
 
@@ -31,15 +38,16 @@ public final class JsonCodec<T> implements MediaCodec<T> {
   }
 
   /**
-   * Creates a {@link JsonCodec} for the given class.
+   * Creates or returns a cached {@link JsonCodec} for the given class.
    *
    * @param type The target class.
    * @param <T> The target type.
    * @return A zero-reflection JSON codec for {@code type}.
    */
+  @SuppressWarnings("unchecked")
   public static <T> JsonCodec<T> of(Class<T> type) {
     Objects.requireNonNull(type, "type must not be null");
-    return new JsonCodec<>(JSONB.type(type));
+    return (JsonCodec<T>) CLASS_CODEC_CACHE.get(type);
   }
 
   /**

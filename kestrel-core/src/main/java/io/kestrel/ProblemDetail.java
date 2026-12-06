@@ -123,14 +123,29 @@ public record ProblemDetail(
     return of(409, "Conflict", detail);
   }
 
-  /** Creates a 422 Unprocessable Entity {@link ProblemDetail}. */
+  /** Creates a 413 Payload Too Large {@link ProblemDetail}. */
+  public static ProblemDetail payloadTooLarge(@Nullable String detail) {
+    return of(413, "Payload Too Large", detail);
+  }
+
+  /** Creates a 422 Unprocessable Content {@link ProblemDetail}. */
   public static ProblemDetail unprocessableEntity(@Nullable String detail) {
-    return of(422, "Unprocessable Entity", detail);
+    return of(422, "Unprocessable Content", detail);
+  }
+
+  /** Creates a 429 Too Many Requests {@link ProblemDetail}. */
+  public static ProblemDetail tooManyRequests(@Nullable String detail) {
+    return of(429, "Too Many Requests", detail);
   }
 
   /** Creates a 500 Internal Server Error {@link ProblemDetail}. */
   public static ProblemDetail internalServerError(@Nullable String detail) {
     return of(500, "Internal Server Error", detail);
+  }
+
+  /** Creates a 503 Service Unavailable {@link ProblemDetail}. */
+  public static ProblemDetail serviceUnavailable(@Nullable String detail) {
+    return of(503, "Service Unavailable", detail);
   }
 
   /**

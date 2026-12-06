@@ -3,7 +3,6 @@ package io.kestrel;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -102,6 +101,18 @@ public class DefaultConfig implements Config {
   }
 
   private static String toEnvKey(String key) {
-    return key.replace('.', '_').replace('-', '_').toUpperCase(Locale.ROOT);
+    int len = key.length();
+    char[] chars = new char[len];
+    for (int i = 0; i < len; i++) {
+      char c = key.charAt(i);
+      if (c == '.' || c == '-') {
+        chars[i] = '_';
+      } else if (c >= 'a' && c <= 'z') {
+        chars[i] = (char) (c - ('a' - 'A'));
+      } else {
+        chars[i] = Character.toUpperCase(c);
+      }
+    }
+    return new String(chars);
   }
 }

@@ -36,6 +36,7 @@ class JwtJsonParserTest {
     assertThat(obj.get("note")).isNull();
     assertThat(obj.get("escaped")).isEqualTo("line\n\t\"quote\"\\/\b\f\rA");
     assertThat(obj.get("roles")).isEqualTo(List.of("ADMIN", "USER"));
+    assertThat(JwtJsonParser.parse("[1, true]")).isEqualTo(List.of(1L, true));
   }
 
   @Test

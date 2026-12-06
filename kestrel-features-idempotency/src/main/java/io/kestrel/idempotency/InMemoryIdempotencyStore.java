@@ -160,35 +160,25 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
   }
 
   private void evictIfNeeded(Instant now) {
-    Iterator<Map.Entry<String, IdempotencyRecord>> it = records.entrySet().iterator();
-    while (it.hasNext()) {
-      if (!now.isBefore(it.next().getValue().expiresAt())) {
-        it.remove();
-      }
-    }
-    while (records.size() >= maxEntries) {
-      String earliestKey = findEarliestExpiringKey();
-      if (earliestKey == null) {
-        break;
-      }
-      records.remove(earliestKey);
-    }
-  }
-
-  private @Nullable String findEarliestExpiringKey() {
+    int sampled = 0;
     String earliestKey = null;
     Instant earliest = Instant.MAX;
-    for (Map.Entry<String, IdempotencyRecord> entry : records.entrySet()) {
+    Iterator<Map.Entry<String, IdempotencyRecord>> it = records.entrySet().iterator();
+    while (it.hasNext() && sampled < 32) {
+      Map.Entry<String, IdempotencyRecord> entry = it.next();
       IdempotencyRecord record = entry.getValue();
-      if (record.state() == IdempotencyRecord.State.IN_PROGRESS) {
-        continue;
-      }
-      if (record.expiresAt().isBefore(earliest)) {
+      if (!now.isBefore(record.expiresAt())) {
+        it.remove();
+      } else if (record.state() != IdempotencyRecord.State.IN_PROGRESS
+          && record.expiresAt().isBefore(earliest)) {
         earliest = record.expiresAt();
         earliestKey = entry.getKey();
       }
+      sampled++;
     }
-    return earliestKey;
+    if (records.size() >= maxEntries && earliestKey != null) {
+      records.remove(earliestKey);
+    }
   }
 
   private static void validateTtl(Duration ttl) {

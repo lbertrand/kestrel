@@ -115,6 +115,8 @@ class JdbcIdempotencyStoreTest {
     try (Database db = Database.create(config)) {
       assertThatThrownBy(() -> JdbcIdempotencyStore.builder(db).tableName("bad-name;DROP"))
           .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> JdbcIdempotencyStore.builder(db).tableName("123_keys"))
+          .isInstanceOf(IllegalArgumentException.class);
       assertThatThrownBy(() -> JdbcIdempotencyStore.builder(db).clock(null))
           .isInstanceOf(NullPointerException.class);
       JdbcIdempotencyStore store = JdbcIdempotencyStore.create(db);

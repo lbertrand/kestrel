@@ -42,8 +42,12 @@ class HelidonKestrelRequestTest {
 
   @Test
   void testPathParamAsType() {
-    helidonRequest.path(new FakeRoutedPath("/users/123").param("id", "123"));
+    helidonRequest.path(new FakeRoutedPath("/users/123").param("id", "123").param("bad", "abc"));
     assertThat(kestrelRequest.pathParam("id", Long.class)).hasValue(123L);
+    assertThat(kestrelRequest.pathParam("bad", Long.class)).isEmpty();
+    assertThatThrownBy(() -> kestrelRequest.pathParam("id", java.math.BigDecimal.class))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Unsupported request parameter type");
   }
 
   @Test
@@ -54,8 +58,12 @@ class HelidonKestrelRequestTest {
 
   @Test
   void testQueryParamAsType() {
-    helidonRequest.query(UriQuery.create("limit=10"));
+    helidonRequest.query(UriQuery.create("limit=10&bad=nope"));
     assertThat(kestrelRequest.queryParam("limit", Integer.class)).hasValue(10);
+    assertThat(kestrelRequest.queryParam("bad", Integer.class)).isEmpty();
+    assertThatThrownBy(() -> kestrelRequest.queryParam("limit", java.math.BigDecimal.class))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Unsupported request parameter type");
   }
 
   @Test

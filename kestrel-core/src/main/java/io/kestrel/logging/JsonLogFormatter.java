@@ -8,6 +8,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 
 import io.kestrel.TraceContext;
+import io.kestrel.media.JsonStrings;
 
 import org.jspecify.annotations.Nullable;
 
@@ -16,8 +17,6 @@ import org.jspecify.annotations.Nullable;
  * records enriched with {@link TraceContext#currentTraceId()}.
  */
 public final class JsonLogFormatter extends Formatter {
-
-  private static final String HEX_DIGITS = "0123456789abcdef";
 
   private final boolean includeEmptyTraceId;
 
@@ -143,31 +142,6 @@ public final class JsonLogFormatter extends Formatter {
   }
 
   static void appendJsonString(StringBuilder sb, String value) {
-    sb.append('"');
-    for (int i = 0; i < value.length(); i++) {
-      appendEscapedChar(sb, value.charAt(i));
-    }
-    sb.append('"');
-  }
-
-  private static void appendEscapedChar(StringBuilder sb, char c) {
-    switch (c) {
-      case '"' -> sb.append("\\\"");
-      case '\\' -> sb.append("\\\\");
-      case '\b' -> sb.append("\\b");
-      case '\f' -> sb.append("\\f");
-      case '\n' -> sb.append("\\n");
-      case '\r' -> sb.append("\\r");
-      case '\t' -> sb.append("\\t");
-      default -> {
-        if (c < 0x20) {
-          sb.append("\\u00")
-              .append(HEX_DIGITS.charAt((c >> 4) & 0xF))
-              .append(HEX_DIGITS.charAt(c & 0xF));
-        } else {
-          sb.append(c);
-        }
-      }
-    }
+    JsonStrings.appendQuoted(sb, value);
   }
 }

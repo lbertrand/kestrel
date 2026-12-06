@@ -1,6 +1,5 @@
 package io.kestrel.http;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.LinkedHashSet;
@@ -72,27 +71,35 @@ public final class CompressionFilter implements KestrelFilter {
       chain.next();
       return;
     }
-    CapturingResponseWrapper captured = new CapturingResponseWrapper(response);
+    CapturingResponse captured = CapturingResponse.wrapping(response, this::shouldPassThrough);
     chain.next(request, captured);
     if (captured.isPassThrough()) {
       return;
     }
-    byte[] body = captured.capturedBody();
-    String contentType = captured.headerValue(HttpHeaderNames.CONTENT_TYPE);
-    if (!isEligibleForCompression(captured, body, contentType)) {
+    int bodyLen = captured.capturedBodyLength();
+    String contentType = captured.firstHeader(HttpHeaderNames.CONTENT_TYPE);
+    if (!isEligibleForCompression(captured, bodyLen, contentType)) {
       captured.flushTo(response);
       return;
     }
     appendVaryAcceptEncoding(captured);
     String encoding = negotiateEncoding(request);
     if (encoding == null) {
-      captured.flushBytesTo(response, body);
+      captured.flushTo(response);
       return;
     }
-    byte[] compressed = compress(body, encoding);
+    weakenStrongEtagIfPresent(captured);
     captured.removeHeader(HttpHeaderNames.CONTENT_LENGTH);
     captured.header(HttpHeaderNames.CONTENT_ENCODING, encoding);
-    captured.flushBytesTo(response, compressed);
+    streamCompressed(captured, response, encoding);
+  }
+
+  private boolean shouldPassThrough(String headerName, String headerValue) {
+    if (HttpHeaderNames.CONTENT_ENCODING.equalsIgnoreCase(headerName)) {
+      return true;
+    }
+    return HttpHeaderNames.CONTENT_TYPE.equalsIgnoreCase(headerName)
+        && !isCompressibleMimeType(headerValue);
   }
 
   private boolean matchesScope(KestrelRequest request) {
@@ -107,12 +114,12 @@ public final class CompressionFilter implements KestrelFilter {
   }
 
   private boolean isEligibleForCompression(
-      CapturingResponseWrapper captured, byte[] body, @Nullable String contentType) {
+      CapturingResponse captured, int bodyLength, @Nullable String contentType) {
     int status = captured.statusCode();
     if (status < 200 || status == 204 || status == 304) {
       return false;
     }
-    if (body.length == 0 || body.length < minResponseBytes) {
+    if (bodyLength == 0 || bodyLength < minResponseBytes) {
       return false;
     }
     if (captured.hasHeader(HttpHeaderNames.CONTENT_ENCODING)) {
@@ -138,16 +145,22 @@ public final class CompressionFilter implements KestrelFilter {
     double gzipQ = -1.0;
     double deflateQ = -1.0;
     for (String header : request.headers(HttpHeaderNames.ACCEPT_ENCODING)) {
-      for (String item : header.split(",", -1)) {
-        String trimmed = item.trim().toLowerCase(Locale.ROOT);
-        int semi = trimmed.indexOf(';');
-        String name = semi >= 0 ? trimmed.substring(0, semi).trim() : trimmed;
-        double q = semi >= 0 ? parseQuality(trimmed.substring(semi + 1)) : 1.0;
-        if ("gzip".equals(name)) {
+      int len = header.length();
+      int start = 0;
+      while (start <= len) {
+        int comma = header.indexOf(',', start);
+        int end = comma < 0 ? len : comma;
+        double q = resolveItemQuality(header, start, end);
+        int nameEnd = resolveNameEnd(header, start, end);
+        if (matchesTokenIgnoreCase(header, start, nameEnd, "gzip")) {
           gzipQ = Math.max(gzipQ, q);
-        } else if ("deflate".equals(name)) {
+        } else if (matchesTokenIgnoreCase(header, start, nameEnd, "deflate")) {
           deflateQ = Math.max(deflateQ, q);
         }
+        if (comma < 0) {
+          break;
+        }
+        start = comma + 1;
       }
     }
     return selectBestEncoding(gzipQ, deflateQ);
@@ -165,22 +178,73 @@ public final class CompressionFilter implements KestrelFilter {
     return canDeflate ? "deflate" : null;
   }
 
-  private static double parseQuality(String params) {
-    for (String part : params.split(";", -1)) {
-      String p = part.trim();
-      if (p.startsWith("q=")) {
-        try {
-          return Double.parseDouble(p.substring(2).trim());
-        } catch (NumberFormatException ignored) {
-          return 0.0;
-        }
+  private static int resolveNameEnd(String header, int start, int end) {
+    int semi = header.indexOf(';', start);
+    return (semi >= 0 && semi < end) ? semi : end;
+  }
+
+  private static double resolveItemQuality(String header, int start, int end) {
+    int semi = header.indexOf(';', start);
+    return (semi >= 0 && semi < end) ? parseQuality(header, semi + 1, end) : 1.0;
+  }
+
+  private static boolean matchesTokenIgnoreCase(String s, int start, int end, String target) {
+    int left = trimLeft(s, start, end);
+    int right = trimRight(s, left, end);
+    return right - left == target.length()
+        && s.regionMatches(true, left, target, 0, target.length());
+  }
+
+  private static double parseQuality(String header, int start, int end) {
+    int pos = start;
+    while (pos <= end) {
+      int semi = header.indexOf(';', pos);
+      int partEnd = (semi < 0 || semi >= end) ? end : semi;
+      double q = parseQualityParam(header, pos, partEnd);
+      if (q >= 0.0) {
+        return q;
       }
+      if (partEnd >= end) {
+        break;
+      }
+      pos = partEnd + 1;
     }
     return 1.0;
   }
 
-  private static void appendVaryAcceptEncoding(CapturingResponseWrapper captured) {
-    String existing = captured.headerValue(HttpHeaderNames.VARY);
+  private static double parseQualityParam(String header, int start, int end) {
+    int left = trimLeft(header, start, end);
+    int right = trimRight(header, left, end);
+    if (right - left < 2 || header.charAt(left + 1) != '=') {
+      return -1.0;
+    }
+    char qualityChar = header.charAt(left);
+    if (qualityChar != 'q' && qualityChar != 'Q') {
+      return -1.0;
+    }
+    try {
+      return Double.parseDouble(header.substring(left + 2, right).trim());
+    } catch (NumberFormatException ignored) {
+      return 0.0;
+    }
+  }
+
+  private static int trimLeft(String s, int left, int right) {
+    while (left < right && s.charAt(left) <= ' ') {
+      left++;
+    }
+    return left;
+  }
+
+  private static int trimRight(String s, int left, int right) {
+    while (right > left && s.charAt(right - 1) <= ' ') {
+      right--;
+    }
+    return right;
+  }
+
+  private static void appendVaryAcceptEncoding(CapturingResponse captured) {
+    String existing = captured.firstHeader(HttpHeaderNames.VARY);
     if (existing == null || existing.isBlank()) {
       captured.header(HttpHeaderNames.VARY, HttpHeaderNames.ACCEPT_ENCODING);
       return;
@@ -191,15 +255,26 @@ public final class CompressionFilter implements KestrelFilter {
     }
   }
 
-  private static byte[] compress(byte[] input, String encoding) {
-    ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, input.length / 2));
-    try (OutputStream compressor =
-        "gzip".equals(encoding) ? new GZIPOutputStream(out) : new DeflaterOutputStream(out)) {
-      compressor.write(input);
+  private static void weakenStrongEtagIfPresent(CapturingResponse captured) {
+    String existingEtag = captured.firstHeader(HttpHeaderNames.ETAG);
+    if (existingEtag != null && existingEtag.startsWith("\"")) {
+      captured.removeHeader(HttpHeaderNames.ETAG);
+      captured.header(HttpHeaderNames.ETAG, "W/" + existingEtag);
+    }
+  }
+
+  private static void streamCompressed(
+      CapturingResponse captured, KestrelResponse target, String encoding) {
+    captured.flushHeadersTo(target);
+    byte[] raw = captured.rawBodyBuffer();
+    int len = captured.capturedBodyLength();
+    try (OutputStream out = target.outputStream();
+        OutputStream compressor =
+            "gzip".equals(encoding) ? new GZIPOutputStream(out) : new DeflaterOutputStream(out)) {
+      compressor.write(raw, 0, len);
     } catch (IOException e) {
       throw new MediaMappingException("Failed to compress HTTP response with " + encoding, e);
     }
-    return out.toByteArray();
   }
 
   /** Fluent builder for {@link CompressionFilter}. */

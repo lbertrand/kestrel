@@ -274,5 +274,19 @@ class MessagingCoreTest {
     assertThat(handled.await(5, TimeUnit.SECONDS)).isTrue();
     assertThat(asyncNoHistory.published()).isEmpty();
     asyncNoHistory.stop(Duration.ofSeconds(1));
+
+    // Case-insensitive Traceparent and X-Trace-Id header extraction in InMemoryMessageBus
+    InMemoryMessageBus traceBus = InMemoryMessageBus.create(0);
+    AtomicReference<String> extractedTrace = new AtomicReference<>();
+    traceBus.subscribe("trace.test", msg -> extractedTrace.set(TraceContext.currentTraceId()));
+    traceBus.publishText("trace.test", "1", "a", Map.of("X-Trace-Id", "custom-trace-77"));
+    assertThat(extractedTrace.get()).isEqualTo("custom-trace-77");
+    traceBus.publishText(
+        "trace.test",
+        "2",
+        "b",
+        Map.of("Traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"));
+    assertThat(extractedTrace.get()).isEqualTo("0af7651916cd43dd8448eb211c80319c");
+    traceBus.close();
   }
 }

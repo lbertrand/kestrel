@@ -18,6 +18,7 @@ public final class Etag {
 
   private static final HexFormat HEX = HexFormat.of();
   private static final int HASH_BYTES = 16;
+  private static final MessageDigest SHA256_PROTOTYPE = createSha256();
 
   private final String rawTag;
   private final boolean weak;
@@ -58,7 +59,17 @@ public final class Etag {
   /** Computes a strong entity tag from the SHA-256 digest (first 16 bytes) of {@code body}. */
   public static Etag fromBytes(byte[] body) {
     Objects.requireNonNull(body, "body must not be null");
-    return new Etag(sha256Hex16(body), false);
+    return fromBytes(body, 0, body.length);
+  }
+
+  /**
+   * Computes a strong entity tag from the SHA-256 digest (first 16 bytes) of {@code
+   * body[offset..offset+length)}.
+   */
+  public static Etag fromBytes(byte[] body, int offset, int length) {
+    Objects.requireNonNull(body, "body must not be null");
+    Objects.checkFromIndexSize(offset, length, body.length);
+    return new Etag(sha256Hex16(body, offset, length), false);
   }
 
   /** Computes a strong entity tag from the UTF-8 bytes of {@code body}. */
@@ -70,7 +81,17 @@ public final class Etag {
   /** Computes a weak entity tag from the SHA-256 digest (first 16 bytes) of {@code body}. */
   public static Etag weakFromBytes(byte[] body) {
     Objects.requireNonNull(body, "body must not be null");
-    return new Etag(sha256Hex16(body), true);
+    return weakFromBytes(body, 0, body.length);
+  }
+
+  /**
+   * Computes a weak entity tag from the SHA-256 digest (first 16 bytes) of {@code
+   * body[offset..offset+length)}.
+   */
+  public static Etag weakFromBytes(byte[] body, int offset, int length) {
+    Objects.requireNonNull(body, "body must not be null");
+    Objects.checkFromIndexSize(offset, length, body.length);
+    return new Etag(sha256Hex16(body, offset, length), true);
   }
 
   /** Computes a weak entity tag from the UTF-8 bytes of {@code body}. */
@@ -119,26 +140,67 @@ public final class Etag {
     if (headerValue == null || headerValue.isBlank()) {
       return false;
     }
-    for (String token : headerValue.split(",", -1)) {
-      if (matchesToken(token.trim())) {
-        return true;
+    int len = headerValue.length();
+    int start = 0;
+    boolean inQuotes = false;
+    for (int i = 0; i < len; i++) {
+      char c = headerValue.charAt(i);
+      if (isUnescapedQuote(headerValue, i, c)) {
+        inQuotes = !inQuotes;
+      } else if (c == ',' && !inQuotes) {
+        if (matchesRange(headerValue, start, i)) {
+          return true;
+        }
+        start = i + 1;
       }
     }
-    return false;
+    return matchesRange(headerValue, start, len);
   }
 
-  private boolean matchesToken(String token) {
-    if ("*".equals(token)) {
+  private static boolean isUnescapedQuote(String value, int index, char ch) {
+    return ch == '"' && (index == 0 || value.charAt(index - 1) != '\\');
+  }
+
+  private boolean matchesRange(String headerValue, int start, int end) {
+    int left = trimLeft(headerValue, start, end);
+    int right = trimRight(headerValue, left, end);
+    if (left >= right) {
+      return false;
+    }
+    if (right - left == 1 && headerValue.charAt(left) == '*') {
       return true;
     }
-    String normalized = token.startsWith("W/") ? token.substring(2) : token;
-    if (normalized.length() >= 2
-        && normalized.charAt(0) == '"'
-        && normalized.charAt(normalized.length() - 1) == '"') {
-      String candidate = normalized.substring(1, normalized.length() - 1);
-      return rawTag.equals(candidate);
+    int tagStart = stripWeakPrefix(headerValue, left, right);
+    return matchesQuotedTag(headerValue, tagStart, right);
+  }
+
+  private static int stripWeakPrefix(String value, int left, int right) {
+    if (left + 1 < right && value.charAt(left) == 'W' && value.charAt(left + 1) == '/') {
+      return left + 2;
     }
-    return false;
+    return left;
+  }
+
+  private boolean matchesQuotedTag(String value, int left, int right) {
+    if (right - left < 2 || value.charAt(left) != '"' || value.charAt(right - 1) != '"') {
+      return false;
+    }
+    int tagLen = right - left - 2;
+    return tagLen == rawTag.length() && value.regionMatches(left + 1, rawTag, 0, tagLen);
+  }
+
+  private static int trimLeft(String s, int left, int right) {
+    while (left < right && s.charAt(left) <= ' ') {
+      left++;
+    }
+    return left;
+  }
+
+  private static int trimRight(String s, int left, int right) {
+    while (right > left && s.charAt(right - 1) <= ' ') {
+      right--;
+    }
+    return right;
   }
 
   @Override
@@ -167,10 +229,23 @@ public final class Etag {
     return trimmed;
   }
 
-  private static String sha256Hex16(byte[] body) {
+  private static String sha256Hex16(byte[] body, int offset, int length) {
+    MessageDigest digest = cloneSha256();
+    digest.update(body, offset, length);
+    return HEX.formatHex(digest.digest(), 0, HASH_BYTES);
+  }
+
+  private static MessageDigest cloneSha256() {
     try {
-      byte[] digest = MessageDigest.getInstance("SHA-256").digest(body);
-      return HEX.formatHex(digest, 0, HASH_BYTES);
+      return (MessageDigest) SHA256_PROTOTYPE.clone();
+    } catch (CloneNotSupportedException e) {
+      return createSha256();
+    }
+  }
+
+  private static MessageDigest createSha256() {
+    try {
+      return MessageDigest.getInstance("SHA-256");
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 unavailable", e);
     }

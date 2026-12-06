@@ -19,10 +19,7 @@ import io.kestrel.Router;
 import io.kestrel.TraceContext;
 import io.kestrel.concurrency.BulkheadFullException;
 import io.kestrel.exception.PayloadTooLargeException;
-import io.kestrel.http.HttpHeaderNames;
 
-import io.helidon.http.HeaderName;
-import io.helidon.http.HeaderNames;
 import io.helidon.webserver.http.ServerRequest;
 
 /**
@@ -30,11 +27,6 @@ import io.helidon.webserver.http.ServerRequest;
  * This class encapsulates the logic for handling the different types of Kestrel handlers.
  */
 class HelidonKestrelHandlerAdapter {
-
-  private static final HeaderName TRACEPARENT_HEADER =
-      HeaderNames.create(HttpHeaderNames.TRACEPARENT);
-  private static final HeaderName X_TRACE_ID_HEADER =
-      HeaderNames.create(HttpHeaderNames.X_TRACE_ID);
 
   private final Config config;
   private final ExceptionMapper exceptionMapper;
@@ -99,21 +91,8 @@ class HelidonKestrelHandlerAdapter {
     if (headers == null) {
       return TraceContext.create();
     }
-    var traceparent = headers.first(TRACEPARENT_HEADER);
-    if (traceparent.isPresent()) {
-      var parsed = TraceContext.fromTraceparent(traceparent.get());
-      if (parsed.isPresent()) {
-        return parsed.get();
-      }
-    }
-    var traceId = headers.first(X_TRACE_ID_HEADER);
-    if (traceId.isPresent()) {
-      var parsed = TraceContext.fromTraceId(traceId.get());
-      if (parsed.isPresent()) {
-        return parsed.get();
-      }
-    }
-    return TraceContext.create();
+    return TraceContext.fromHeaders(
+        name -> headers.first(HelidonHeaders.resolve(name)).orElse(null));
   }
 
   private boolean tryMapException(
@@ -125,11 +104,11 @@ class HelidonKestrelHandlerAdapter {
       return true;
     }
     if (ex instanceof BulkheadFullException bfe) {
-      kestrelRes.problem(ProblemDetail.of(503, "Service Unavailable", bfe.getMessage()));
+      kestrelRes.problem(ProblemDetail.serviceUnavailable(bfe.getMessage()));
       return true;
     }
     if (ex instanceof PayloadTooLargeException ptle) {
-      kestrelRes.problem(ProblemDetail.of(413, "Payload Too Large", ptle.getMessage()));
+      kestrelRes.problem(ProblemDetail.payloadTooLarge(ptle.getMessage()));
       return true;
     }
     return false;
@@ -158,15 +137,15 @@ class HelidonKestrelHandlerAdapter {
     throw new RuntimeException(ex);
   }
 
-  private static class FilterChainImpl implements FilterChain {
+  private static final class FilterChainImpl implements FilterChain {
 
     private final HelidonKestrelHandlerAdapter adapter;
     private final List<ExceptionMapper> scopedMappers;
     private final List<KestrelFilter> filters;
     private final RouteHandler handler;
-    private final KestrelRequest request;
-    private final KestrelResponse response;
     private final Config config;
+    private KestrelRequest currentRequest;
+    private KestrelResponse currentResponse;
     private int index;
 
     FilterChainImpl(
@@ -177,22 +156,34 @@ class HelidonKestrelHandlerAdapter {
         KestrelRequest request,
         KestrelResponse response,
         Config config) {
-      this(adapter, scopedMappers, filters, handler, request, response, config, 0);
+      this.adapter = adapter;
+      this.scopedMappers = scopedMappers;
+      this.filters = filters;
+      this.handler = handler;
+      this.config = config;
+      this.currentRequest = request;
+      this.currentResponse = response;
     }
 
     @Override
     public void next() {
-      next(request, response);
+      next(currentRequest, currentResponse);
     }
 
     @Override
     public void next(KestrelRequest nextRequest, KestrelResponse nextResponse) {
       if (index < filters.size()) {
         KestrelFilter current = filters.get(index++);
-        FilterChainImpl downstream =
-            new FilterChainImpl(
-                adapter, scopedMappers, filters, handler, nextRequest, nextResponse, config, index);
-        current.filter(nextRequest, nextResponse, downstream);
+        KestrelRequest prevReq = this.currentRequest;
+        KestrelResponse prevRes = this.currentResponse;
+        this.currentRequest = nextRequest;
+        this.currentResponse = nextResponse;
+        try {
+          current.filter(nextRequest, nextResponse, this);
+        } finally {
+          this.currentRequest = prevReq;
+          this.currentResponse = prevRes;
+        }
       } else {
         try {
           dispatchHandler(handler, nextRequest, nextResponse, config);
@@ -208,25 +199,6 @@ class HelidonKestrelHandlerAdapter {
           }
         }
       }
-    }
-
-    private FilterChainImpl(
-        HelidonKestrelHandlerAdapter adapter,
-        List<ExceptionMapper> scopedMappers,
-        List<KestrelFilter> filters,
-        RouteHandler handler,
-        KestrelRequest request,
-        KestrelResponse response,
-        Config config,
-        int index) {
-      this.adapter = adapter;
-      this.scopedMappers = scopedMappers;
-      this.filters = filters;
-      this.handler = handler;
-      this.request = request;
-      this.response = response;
-      this.config = config;
-      this.index = index;
     }
   }
 

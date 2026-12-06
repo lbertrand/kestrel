@@ -7,10 +7,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 
 import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.DatabaseException;
+import io.kestrel.jdbc.SqlIdentifiers;
 
 /**
  * JDBC-backed {@link LockManager} coordinating distributed lease locks across replicas via {@link
@@ -20,8 +20,6 @@ public final class JdbcLockManager implements LockManager {
 
   /** Default database table name storing distributed lock leases. */
   public static final String DEFAULT_TABLE_NAME = "kestrel_locks";
-
-  private static final Pattern VALID_TABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
   private final Database database;
   private final String tableName;
@@ -220,15 +218,7 @@ public final class JdbcLockManager implements LockManager {
   }
 
   private static String validateTableName(String raw) {
-    if (raw == null || raw.isBlank()) {
-      throw new IllegalArgumentException("tableName must not be null or blank");
-    }
-    String trimmed = raw.trim();
-    if (!VALID_TABLE_NAME.matcher(trimmed).matches()) {
-      throw new IllegalArgumentException(
-          "tableName must match [A-Za-z_][A-Za-z0-9_]*, got: " + raw);
-    }
-    return trimmed;
+    return SqlIdentifiers.validateIdentifier(raw, "tableName");
   }
 
   /** Fluent builder for {@link JdbcLockManager}. */

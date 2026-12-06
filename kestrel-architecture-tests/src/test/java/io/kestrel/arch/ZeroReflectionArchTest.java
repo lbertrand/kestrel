@@ -80,19 +80,11 @@ class ZeroReflectionArchTest {
   void featureAndMediaRuntimesMustNotUseServiceLoader() {
     noClasses()
         .that()
-        .resideInAnyPackage(
-            "io.kestrel.config..",
-            "io.kestrel.cors..",
-            "io.kestrel.httpclient..",
-            "io.kestrel.jdbc..",
-            "io.kestrel.mapping..",
-            "io.kestrel.observability..",
-            "io.kestrel.openapi..",
-            "io.kestrel.scheduling..",
-            "io.kestrel.security..",
-            "io.kestrel.staticfiles..",
-            "io.kestrel.validation..",
-            "io.kestrel.media.json..")
+        .resideInAPackage("io.kestrel..")
+        .and()
+        .resideOutsideOfPackages("io.kestrel.aot..", "io.kestrel.testing..", "io.kestrel.example..")
+        .and()
+        .doNotHaveFullyQualifiedName("io.kestrel.Kestrel")
         .should()
         .dependOnClassesThat()
         .areAssignableTo(ServiceLoader.class)

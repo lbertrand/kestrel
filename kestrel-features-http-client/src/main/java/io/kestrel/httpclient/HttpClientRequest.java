@@ -232,9 +232,8 @@ public final class HttpClientRequest {
       builder.header(HttpHeaderNames.CONTENT_TYPE, contentType);
     }
     headers.forEach(builder::header);
-    if (config.propagateTraceContext() && !hasHeaderIgnoreCase(HttpHeaderNames.TRACEPARENT)) {
-      TraceContext.current()
-          .ifPresent(ctx -> builder.header(HttpHeaderNames.TRACEPARENT, ctx.toTraceparent()));
+    if (config.propagateTraceContext()) {
+      TraceContext.injectIfPresent(this::hasHeaderIgnoreCase, builder::header);
     }
   }
 

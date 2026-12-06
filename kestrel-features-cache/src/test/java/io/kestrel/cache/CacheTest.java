@@ -293,4 +293,59 @@ class CacheTest {
       assertThatThrownBy(second::get).hasCauseInstanceOf(CacheLoadException.class);
     }
   }
+
+  @Test
+  void invalidateAndInvalidateAllFenceInFlightLoadsAndExpiredPurgeDoesNotCountAsEviction()
+      throws Exception {
+    MutableClock clock = new MutableClock(1_000L);
+    try (Cache<String, String> cache =
+            Cache.<String, String>builder("fencing")
+                .maxSize(2)
+                .ttl(Duration.ofSeconds(10))
+                .clock(clock)
+                .build();
+        var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      CountDownLatch entered = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      Future<String> load =
+          executor.submit(
+              () ->
+                  cache.get(
+                      "k1",
+                      () -> {
+                        entered.countDown();
+                        release.await(5, TimeUnit.SECONDS);
+                        return "stale-v1";
+                      }));
+      assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+      cache.invalidate("k1");
+      release.countDown();
+      assertThat(load.get()).isEqualTo("stale-v1");
+      assertThat(cache.getIfPresent("k1")).isEmpty();
+
+      CountDownLatch entered2 = new CountDownLatch(1);
+      CountDownLatch release2 = new CountDownLatch(1);
+      Future<String> load2 =
+          executor.submit(
+              () ->
+                  cache.get(
+                      "k2",
+                      () -> {
+                        entered2.countDown();
+                        release2.await(5, TimeUnit.SECONDS);
+                        return "stale-v2";
+                      }));
+      assertThat(entered2.await(5, TimeUnit.SECONDS)).isTrue();
+      cache.invalidateAll();
+      release2.countDown();
+      assertThat(load2.get()).isEqualTo("stale-v2");
+      assertThat(cache.getIfPresent("k2")).isEmpty();
+
+      cache.put("a", "1");
+      cache.put("b", "2");
+      clock.advance(Duration.ofSeconds(11));
+      cache.put("c", "3");
+      assertThat(cache.stats().evictions()).isZero();
+    }
+  }
 }

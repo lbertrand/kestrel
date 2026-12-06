@@ -85,19 +85,12 @@ public final class KafkaMessagePublisher implements MessagePublisher {
 
   private static List<Header> buildHeaders(Map<String, String> headers) {
     List<Header> list = new ArrayList<>(headers.size() + 1);
-    boolean hasTraceparent = false;
     for (Map.Entry<String, String> entry : headers.entrySet()) {
-      if ("traceparent".equalsIgnoreCase(entry.getKey())) {
-        hasTraceparent = true;
-      }
       list.add(new RecordHeader(entry.getKey(), entry.getValue().getBytes(StandardCharsets.UTF_8)));
     }
-    if (!hasTraceparent && TraceContext.CURRENT.isBound()) {
-      list.add(
-          new RecordHeader(
-              "traceparent",
-              TraceContext.CURRENT.get().toTraceparent().getBytes(StandardCharsets.UTF_8)));
-    }
+    TraceContext.injectIfPresent(
+        name -> headers.keySet().stream().anyMatch(name::equalsIgnoreCase),
+        (name, value) -> list.add(new RecordHeader(name, value.getBytes(StandardCharsets.UTF_8))));
     return list;
   }
 }

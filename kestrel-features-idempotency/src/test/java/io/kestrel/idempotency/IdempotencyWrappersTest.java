@@ -26,6 +26,7 @@ import io.kestrel.KestrelResponse;
 import io.kestrel.TraceContext;
 import io.kestrel.exception.MediaMappingException;
 import io.kestrel.exception.PayloadTooLargeException;
+import io.kestrel.http.CapturingResponse;
 import io.kestrel.media.MediaReader;
 import io.kestrel.media.MediaWriter;
 
@@ -105,7 +106,7 @@ class IdempotencyWrappersTest {
 
   @Test
   void capturingResponseCoversAllConvenienceMethodsAndFlush() {
-    CapturingKestrelResponse okEmpty = new CapturingKestrelResponse();
+    CapturingResponse okEmpty = CapturingResponse.buffering();
     okEmpty.ok();
     assertEquals(200, okEmpty.statusCode());
     assertEquals(0, okEmpty.capturedBody().length);
@@ -115,50 +116,50 @@ class IdempotencyWrappersTest {
     assertEquals(200, targetEmpty.statusCode());
     assertTrue(targetEmpty.sendCalled);
 
-    CapturingKestrelResponse okText = new CapturingKestrelResponse();
+    CapturingResponse okText = CapturingResponse.buffering();
     okText.ok("hello");
     assertEquals(200, okText.statusCode());
     assertEquals("hello", new String(okText.capturedBody(), StandardCharsets.UTF_8));
 
-    CapturingKestrelResponse okWriter = new CapturingKestrelResponse();
+    CapturingResponse okWriter = CapturingResponse.buffering();
     okWriter.ok("typed", TEXT_WRITER);
     assertEquals("text/plain", okWriter.capturedHeaders().get("Content-Type"));
 
-    CapturingKestrelResponse createdLoc = new CapturingKestrelResponse();
+    CapturingResponse createdLoc = CapturingResponse.buffering();
     createdLoc.created("/items/1");
     assertEquals(201, createdLoc.statusCode());
     assertEquals("/items/1", createdLoc.capturedHeaders().get("Location"));
 
-    CapturingKestrelResponse createdBody = new CapturingKestrelResponse();
+    CapturingResponse createdBody = CapturingResponse.buffering();
     createdBody.created("item", TEXT_WRITER);
     assertEquals(201, createdBody.statusCode());
 
-    CapturingKestrelResponse createdBodyLoc = new CapturingKestrelResponse();
+    CapturingResponse createdBodyLoc = CapturingResponse.buffering();
     createdBodyLoc.created("item", BLANK_CT_WRITER, "/items/2");
     assertEquals(201, createdBodyLoc.statusCode());
     assertEquals("/items/2", createdBodyLoc.capturedHeaders().get("Location"));
 
-    CapturingKestrelResponse noContent = new CapturingKestrelResponse();
+    CapturingResponse noContent = CapturingResponse.buffering();
     noContent.noContent();
     assertEquals(204, noContent.statusCode());
 
-    CapturingKestrelResponse notFoundEmpty = new CapturingKestrelResponse();
+    CapturingResponse notFoundEmpty = CapturingResponse.buffering();
     notFoundEmpty.notFound();
     assertEquals(404, notFoundEmpty.statusCode());
 
-    CapturingKestrelResponse notFoundText = new CapturingKestrelResponse();
+    CapturingResponse notFoundText = CapturingResponse.buffering();
     notFoundText.notFound("missing");
     assertEquals(404, notFoundText.statusCode());
 
-    CapturingKestrelResponse notFoundWriter = new CapturingKestrelResponse();
+    CapturingResponse notFoundWriter = CapturingResponse.buffering();
     notFoundWriter.notFound("missing", TEXT_WRITER);
     assertEquals(404, notFoundWriter.statusCode());
 
-    CapturingKestrelResponse badReqText = new CapturingKestrelResponse();
+    CapturingResponse badReqText = CapturingResponse.buffering();
     badReqText.badRequest("bad");
     assertEquals(400, badReqText.statusCode());
 
-    CapturingKestrelResponse badReqWriter = new CapturingKestrelResponse();
+    CapturingResponse badReqWriter = CapturingResponse.buffering();
     badReqWriter.badRequest("bad", TEXT_WRITER);
     assertEquals(400, badReqWriter.statusCode());
 

@@ -82,7 +82,7 @@ final class ScheduledTaskState {
     runCount.incrementAndGet();
     TraceContext trace = TraceContext.create();
     try {
-      ScopedValue.where(TraceContext.CURRENT, trace).run(spec.action());
+      trace.run(spec.action());
     } catch (Throwable error) {
       failureCount.incrementAndGet();
       String message =

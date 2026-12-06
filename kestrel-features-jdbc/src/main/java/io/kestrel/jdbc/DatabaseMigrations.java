@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 
 /**
  * Immutable, zero-reflection SQL schema migration plan and executor.
@@ -22,8 +21,6 @@ public final class DatabaseMigrations {
   public static final String DEFAULT_TABLE_NAME = "kestrel_schema_history";
 
   private static final System.Logger LOG = System.getLogger(DatabaseMigrations.class.getName());
-  private static final Pattern VALID_TABLE_NAME =
-      Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$");
 
   private final List<Migration> migrations;
   private final String tableName;
@@ -343,7 +340,7 @@ public final class DatabaseMigrations {
       throw new MigrationException("Migration history tableName must not be blank");
     }
     String trimmed = tableName.trim();
-    if (!VALID_TABLE_NAME.matcher(trimmed).matches()) {
+    if (!SqlIdentifiers.isValidTableName(trimmed)) {
       throw new MigrationException("Invalid migration history tableName: " + tableName);
     }
     return trimmed;

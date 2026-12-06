@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.AnnotationMirror;
@@ -35,6 +34,7 @@ import io.kestrel.aot.annotations.Singleton;
 import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.outbox.OutboxHandler;
 import io.kestrel.aot.outbox.OutboxRelay;
+import io.kestrel.jdbc.SqlIdentifiers;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -59,7 +59,6 @@ public class OutboxAotExtension implements KestrelAotExtension {
   private static final String JSON_ANN_FQN = "io.kestrel.json.Json";
   private static final String JSON_CODEC_FQN = "io.kestrel.media.json.JsonCodec";
   private static final String GENERATED_DEFAULT_PACKAGE = "io.kestrel.generated";
-  private static final Pattern VALID_TABLE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
   private static final ClassName OUTBOX_CLASS = ClassName.get("io.kestrel.outbox", "Outbox");
   private static final ClassName OUTBOX_RELAY_CLASS =
@@ -282,7 +281,7 @@ public class OutboxAotExtension implements KestrelAotExtension {
       valid = false;
     }
     String table = ann.tableName().trim();
-    if (table.isEmpty() || !VALID_TABLE.matcher(table).matches()) {
+    if (!SqlIdentifiers.isValidIdentifier(table)) {
       error(owner, "@OutboxRelay tableName must match [A-Za-z_][A-Za-z0-9_]*");
       valid = false;
     }

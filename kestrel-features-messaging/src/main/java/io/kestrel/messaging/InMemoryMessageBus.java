@@ -322,19 +322,25 @@ public final class InMemoryMessageBus implements MessagePublisher, LifecycleComp
   }
 
   private static TraceContext resolveOrInjectTrace(Map<String, String> headers) {
+    TraceContext.injectIfPresent(name -> findHeaderIgnoreCase(headers, name) != null, headers::put);
     Optional<TraceContext> current = TraceContext.current();
     if (current.isPresent()) {
-      headers.putIfAbsent("traceparent", current.get().toTraceparent());
       return current.get();
     }
-    String rawTraceparent = headers.get("traceparent");
-    if (rawTraceparent != null) {
-      Optional<TraceContext> parsed = TraceContext.fromTraceparent(rawTraceparent);
-      if (parsed.isPresent()) {
-        return parsed.get();
+    return TraceContext.fromHeaders(name -> findHeaderIgnoreCase(headers, name));
+  }
+
+  private static @Nullable String findHeaderIgnoreCase(Map<String, String> headers, String name) {
+    String exact = headers.get(name);
+    if (exact != null) {
+      return exact;
+    }
+    for (Map.Entry<String, String> entry : headers.entrySet()) {
+      if (name.equalsIgnoreCase(entry.getKey())) {
+        return entry.getValue();
       }
     }
-    return TraceContext.create();
+    return null;
   }
 
   private static String validateTopic(String topic) {

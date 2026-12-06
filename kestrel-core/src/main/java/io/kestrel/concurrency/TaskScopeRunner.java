@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jspecify.annotations.Nullable;
 
@@ -82,30 +82,30 @@ final class TaskScopeRunner {
     if (maxConcurrency <= 0) {
       throw new IllegalArgumentException("maxConcurrency must be positive: " + maxConcurrency);
     }
-    if (items.isEmpty()) {
+    int size = items.size();
+    if (size == 0) {
       return List.of();
     }
-    Semaphore permits = new Semaphore(maxConcurrency);
+    int workers = Math.min(maxConcurrency, size);
+    AtomicInteger nextIndex = new AtomicInteger();
+    @SuppressWarnings("unchecked")
+    R[] results = (R[]) new Object[size];
     try (TaskScope scope = timeout == null ? TaskScope.allOrFail() : TaskScope.allOrFail(timeout)) {
-      List<Subtask<R>> handles = new ArrayList<>(items.size());
-      for (T item : items) {
-        handles.add(
-            scope.fork(
-                () -> {
-                  permits.acquire();
-                  try {
-                    return mapper.apply(item);
-                  } finally {
-                    permits.release();
-                  }
-                }));
+      for (int w = 0; w < workers; w++) {
+        scope.fork(
+            () -> {
+              while (!Thread.currentThread().isInterrupted()) {
+                int idx = nextIndex.getAndIncrement();
+                if (idx >= size) {
+                  return null;
+                }
+                results[idx] = mapper.apply(items.get(idx));
+              }
+              return null;
+            });
       }
       scope.join();
-      List<R> results = new ArrayList<>(handles.size());
-      for (Subtask<R> handle : handles) {
-        results.add(handle.get());
-      }
-      return List.copyOf(results);
+      return List.of(results);
     }
   }
 

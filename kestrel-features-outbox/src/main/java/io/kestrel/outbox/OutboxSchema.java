@@ -2,10 +2,10 @@ package io.kestrel.outbox;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.Row;
+import io.kestrel.jdbc.SqlIdentifiers;
 
 /**
  * Package-private SQL schema and row mapping helpers for {@link Outbox} and {@link OutboxRelay}.
@@ -17,20 +17,10 @@ final class OutboxSchema {
       "id, event_type, aggregate_type, aggregate_id, payload, status, attempts, "
           + "next_attempt_at_millis, last_error, created_at_millis";
 
-  private static final Pattern VALID_IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-
   private OutboxSchema() {}
 
   static String validateTableName(String tableName) {
-    if (tableName == null || tableName.isBlank()) {
-      throw new IllegalArgumentException("tableName must not be null or blank");
-    }
-    String trimmed = tableName.trim();
-    if (!VALID_IDENTIFIER.matcher(trimmed).matches()) {
-      throw new IllegalArgumentException(
-          "tableName must match [A-Za-z_][A-Za-z0-9_]*, got: " + tableName);
-    }
-    return trimmed;
+    return SqlIdentifiers.validateIdentifier(tableName, "tableName");
   }
 
   static void createTable(Database database, String tableName) {

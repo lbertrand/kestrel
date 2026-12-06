@@ -41,7 +41,7 @@ public final class ConditionalGetFilter implements KestrelFilter {
       chain.next();
       return;
     }
-    CapturingResponseWrapper captured = new CapturingResponseWrapper(response);
+    CapturingResponse captured = CapturingResponse.wrapping(response);
     chain.next(request, captured);
     if (captured.isPassThrough()) {
       return;
@@ -55,12 +55,12 @@ public final class ConditionalGetFilter implements KestrelFilter {
   }
 
   private void applyCachingAndFlush(
-      KestrelRequest request, KestrelResponse response, CapturingResponseWrapper captured) {
+      KestrelRequest request, KestrelResponse response, CapturingResponse captured) {
     int status = captured.statusCode();
     applyCacheControl(captured, status);
-    byte[] body = captured.capturedBody();
+    int bodyLen = captured.capturedBodyLength();
     if (etagEnabled && status == 200) {
-      Etag etag = resolveEtag(captured, body);
+      Etag etag = resolveEtag(captured, bodyLen);
       if (etag != null && etag.matches(request)) {
         captured.removeHeader(HttpHeaderNames.CONTENT_TYPE);
         captured.removeHeader(HttpHeaderNames.CONTENT_LENGTH);
@@ -69,10 +69,10 @@ public final class ConditionalGetFilter implements KestrelFilter {
         return;
       }
     }
-    captured.flushBytesTo(response, body);
+    captured.flushTo(response);
   }
 
-  private void applyCacheControl(CapturingResponseWrapper captured, int status) {
+  private void applyCacheControl(CapturingResponse captured, int status) {
     boolean cacheableStatus = (status >= 200 && status < 300) || status == 304;
     if (cacheControl != null
         && cacheableStatus
@@ -81,15 +81,15 @@ public final class ConditionalGetFilter implements KestrelFilter {
     }
   }
 
-  private static @Nullable Etag resolveEtag(CapturingResponseWrapper captured, byte[] body) {
-    String existingHeader = captured.headerValue(HttpHeaderNames.ETAG);
+  private static @Nullable Etag resolveEtag(CapturingResponse captured, int bodyLength) {
+    String existingHeader = captured.firstHeader(HttpHeaderNames.ETAG);
     if (existingHeader != null) {
       return Etag.tryParse(existingHeader);
     }
-    if (body.length == 0) {
+    if (bodyLength == 0) {
       return null;
     }
-    Etag etag = Etag.fromBytes(body);
+    Etag etag = Etag.fromBytes(captured.rawBodyBuffer(), 0, bodyLength);
     captured.header(HttpHeaderNames.ETAG, etag.value());
     return etag;
   }

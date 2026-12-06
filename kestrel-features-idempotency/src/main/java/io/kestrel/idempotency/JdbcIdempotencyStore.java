@@ -11,11 +11,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.DatabaseException;
 import io.kestrel.jdbc.Row;
+import io.kestrel.jdbc.SqlIdentifiers;
 
 /**
  * JDBC-backed {@link IdempotencyStore} persisting keys and captured responses in a relational table
@@ -23,7 +23,6 @@ import io.kestrel.jdbc.Row;
  */
 public final class JdbcIdempotencyStore implements IdempotencyStore {
 
-  private static final Pattern VALID_TABLE = Pattern.compile("^[A-Za-z0-9_]+$");
   private static final String DEFAULT_TABLE = "kestrel_idempotency_keys";
 
   private final Database database;
@@ -324,10 +323,7 @@ public final class JdbcIdempotencyStore implements IdempotencyStore {
 
     /** Sets the backing SQL table name (alphanumeric and underscore only). */
     public Builder tableName(String tableName) {
-      if (tableName == null || !VALID_TABLE.matcher(tableName.trim()).matches()) {
-        throw new IllegalArgumentException("tableName must match [A-Za-z0-9_]+");
-      }
-      this.tableName = tableName.trim();
+      this.tableName = SqlIdentifiers.validateIdentifier(tableName, "tableName");
       return this;
     }
 
