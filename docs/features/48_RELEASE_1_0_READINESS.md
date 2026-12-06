@@ -1,10 +1,10 @@
-# Phase 47: 1.0.0 Release Readiness & Maven Central Packaging
+# Phase 48: 1.0.0 Release Readiness & Maven Central Packaging
 
 ## 1. Vision
 
 Moving Kestrel from `1.0.0-SNAPSHOT` to a stable `1.0.0` release requires more than passing unit tests: every publishable module must ship clean source and Javadoc JARs, reproducible build timestamps, complete Maven Central POM metadata, verified BOM/starter coordinates, and a green quality gate across ArchUnit, JaCoCo, and Pitest.
 
-Phase 47 hardens Kestrel's release engineering, public API Javadocs, and Maven Central publishing pipeline for `1.0.0`.
+Phase 48 hardens Kestrel's release engineering, public API Javadocs, and Maven Central publishing pipeline for `1.0.0`.
 
 ---
 
