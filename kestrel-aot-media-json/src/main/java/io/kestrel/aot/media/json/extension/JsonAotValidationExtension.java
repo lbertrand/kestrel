@@ -3,18 +3,18 @@ package io.kestrel.aot.media.json.extension;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -29,6 +29,8 @@ import io.kestrel.aot.annotations.Patch;
 import io.kestrel.aot.annotations.Path;
 import io.kestrel.aot.annotations.Post;
 import io.kestrel.aot.annotations.Put;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.ElementSupport;
 import io.kestrel.json.Json;
 
 import com.google.auto.service.AutoService;
@@ -43,19 +45,14 @@ import org.jspecify.annotations.Nullable;
  * {@link Json} and bridges them to Avaje JsonB compile-time code generation.
  */
 @AutoService(KestrelAotExtension.class)
-public class JsonAotValidationExtension implements KestrelAotExtension {
+public class JsonAotValidationExtension extends AbstractKestrelAotExtension {
 
   private static final List<Class<? extends Annotation>> VERBS =
       List.of(Get.class, Post.class, Put.class, Delete.class, Patch.class);
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> jsonTypesToImport = new TreeSet<>();
-  private boolean initialGenerated;
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
+  private final Set<String> emittedTypes = new HashSet<>();
+  private int generatedRound;
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -161,6 +158,10 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
   }
 
   private void collectJsonTypes(TypeMirror typeMirror) {
+    if (typeMirror instanceof ArrayType arrayType) {
+      collectJsonTypes(arrayType.getComponentType());
+      return;
+    }
     if (typeMirror.getKind() != TypeKind.DECLARED) {
       return;
     }
@@ -178,6 +179,9 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
     }
 
     jsonTypesToImport.add(rawName);
+    if (!declaredType.getTypeArguments().isEmpty()) {
+      unwrapAndCollect(declaredType);
+    }
   }
 
   private boolean isWrapperOrCollection(String rawName) {
@@ -186,6 +190,8 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
         || rawName.startsWith("java.util.Map")
         || rawName.startsWith("java.util.Optional")
         || "io.kestrel.Response".equals(rawName)
+        || "io.kestrel.Page".equals(rawName)
+        || "io.kestrel.CursorPage".equals(rawName)
         || "io.kestrel.httpclient.HttpClientResponse".equals(rawName);
   }
 
@@ -200,11 +206,8 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
   }
 
   private boolean isJson(List<AnnotationMirror> annotations) {
-    if (!annotations.isEmpty()) {
-      return annotations.stream()
-          .anyMatch(ann -> Json.class.getName().equals(ann.getAnnotationType().toString()));
-    }
-    return false;
+    return annotations.stream()
+        .anyMatch(ann -> Json.class.getName().equals(ann.getAnnotationType().toString()));
   }
 
   @Override
@@ -212,31 +215,32 @@ public class JsonAotValidationExtension implements KestrelAotExtension {
 
   @Override
   public void generateInitial() throws IOException {
-    if (shouldSkipInitialGeneration()) {
+    Set<String> pending = new TreeSet<>(jsonTypesToImport);
+    pending.removeAll(emittedTypes);
+    if (pending.isEmpty()) {
       return;
     }
+    String className =
+        generatedRound == 0 ? "AvajeJsonImports" : "AvajeJsonImports_" + generatedRound;
+    String importsList = formatImportsList(pending);
 
-    String importsList = formatImportsList();
-
-    JavaFile.builder("io.kestrel.generated", createImportsInterface(importsList))
+    JavaFile.builder("io.kestrel.generated", createImportsInterface(className, importsList))
         .build()
-        .writeTo(Objects.requireNonNull(processingEnv).getFiler());
+        .writeTo(requireEnv().getFiler());
 
-    initialGenerated = true;
+    emittedTypes.addAll(pending);
+    generatedRound++;
   }
 
-  private boolean shouldSkipInitialGeneration() {
-    return jsonTypesToImport.isEmpty() || initialGenerated;
-  }
-
-  private String formatImportsList() {
+  private static String formatImportsList(Set<String> types) {
     return "{"
-        + jsonTypesToImport.stream().map(type -> type + ".class").collect(Collectors.joining(", "))
+        + types.stream().map(type -> type + ".class").collect(Collectors.joining(", "))
         + "}";
   }
 
-  private TypeSpec createImportsInterface(String importsList) {
-    return TypeSpec.interfaceBuilder("AvajeJsonImports")
+  private TypeSpec createImportsInterface(String className, String importsList) {
+    return TypeSpec.interfaceBuilder(className)
+        .addAnnotation(ElementSupport.generatedAnnotation())
         .addAnnotation(
             AnnotationSpec.builder(ClassName.get("io.avaje.jsonb", "Json", "Import"))
                 .addMember("value", "$L", importsList)

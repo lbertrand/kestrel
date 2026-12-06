@@ -1,6 +1,5 @@
 package io.kestrel.aot.features.scheduling;
 
-import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -10,6 +9,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
 import io.kestrel.aot.api.BeanWiringContext;
+import io.kestrel.aot.support.DurationSupport;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -25,7 +25,6 @@ final class ScheduledLockSupport {
   private static final String LOCK_MANAGER_FQN = "io.kestrel.locks.LockManager";
   private static final ClassName IN_MEMORY_LOCK_MANAGER =
       ClassName.get("io.kestrel.locks", "InMemoryLockManager");
-  private static final ClassName DURATION_CLASS = ClassName.get(Duration.class);
 
   private ScheduledLockSupport() {}
 
@@ -63,11 +62,8 @@ final class ScheduledLockSupport {
 
   static CodeBlock resolveOrHoistLockManager(
       ProcessingEnvironment env, @Nullable BeanWiringContext wiring, CodeBlock.Builder preamble) {
-    TypeElement lockManagerType = env.getElementUtils().getTypeElement(LOCK_MANAGER_FQN);
     Optional<CodeBlock> wired =
-        wiring != null && lockManagerType != null
-            ? wiring.resolveOptional(lockManagerType)
-            : Optional.empty();
+        wiring != null ? wiring.resolveOptional(LOCK_MANAGER_FQN) : Optional.empty();
     if (wired.isPresent()) {
       return wired.get();
     }
@@ -81,26 +77,29 @@ final class ScheduledLockSupport {
       LockSpec lock,
       CodeBlock ownerExpr,
       String methodName) {
+    CodeBlock leaseExpr =
+        DurationSupport.toCodeBlock(
+            DurationSupport.parsePositiveMillis(lock.lease(), "@DistributedLock lease"));
     if ("THROW".equals(lock.onBusy())) {
+      CodeBlock waitExpr =
+          DurationSupport.toCodeBlock(
+              DurationSupport.parseNonNegative(lock.waitTimeout(), "@DistributedLock waitTimeout"));
       block
           .add(
-              "        .run(() -> $L.withLockVoid($S, $T.parse($S), $T.parse($S), ",
+              "        .run(() -> $L.withLockVoid($S, $L, $L, ",
               lockManagerExpr,
               lock.name(),
-              DURATION_CLASS,
-              lock.lease(),
-              DURATION_CLASS,
-              lock.waitTimeout())
+              leaseExpr,
+              waitExpr)
           .add(ownerExpr)
           .add("::$L)))\n", methodName);
     } else {
       block
           .add(
-              "        .run(() -> $L.tryWithLockVoid($S, $T.parse($S), ",
+              "        .run(() -> $L.tryWithLockVoid($S, $L, ",
               lockManagerExpr,
               lock.name(),
-              DURATION_CLASS,
-              lock.lease())
+              leaseExpr)
           .add(ownerExpr)
           .add("::$L)))\n", methodName);
     }

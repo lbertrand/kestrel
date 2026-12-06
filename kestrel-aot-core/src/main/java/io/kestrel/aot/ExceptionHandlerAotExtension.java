@@ -9,7 +9,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeMap;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -27,6 +26,8 @@ import io.kestrel.aot.annotations.ExceptionHandler;
 import io.kestrel.aot.annotations.Text;
 import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.api.MediaGenerator;
+import io.kestrel.aot.support.ElementSupport;
+import io.kestrel.aot.support.MediaSupport;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -64,13 +65,13 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
     this.typeUtils = processingEnv.getTypeUtils();
     this.throwableType =
         processingEnv.getElementUtils().getTypeElement("java.lang.Throwable").asType();
-    List<MediaGenerator> generators = new ArrayList<>();
-    for (MediaGenerator generator :
-        ServiceLoader.load(MediaGenerator.class, getClass().getClassLoader())) {
-      generator.init(processingEnv);
-      generators.add(generator);
-    }
+    List<MediaGenerator> generators = MediaSupport.loadMediaGenerators(processingEnv);
     this.mediaProcessor = new MediaProcessor(processingEnv, generators);
+  }
+
+  @Override
+  public boolean hasErrors() {
+    return hasErrors;
   }
 
   private MediaProcessor requireMediaProcessor() {
@@ -140,6 +141,7 @@ public class ExceptionHandlerAotExtension implements KestrelAotExtension {
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(GENERATED_CLASS)
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ClassName.get("io.kestrel", "ExceptionMapper"));
 

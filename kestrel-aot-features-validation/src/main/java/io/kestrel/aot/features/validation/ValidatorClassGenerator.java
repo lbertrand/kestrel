@@ -16,6 +16,7 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 
+import io.kestrel.aot.support.ElementSupport;
 import io.kestrel.aot.validation.Valid;
 
 import com.palantir.javapoet.ClassName;
@@ -52,6 +53,7 @@ final class ValidatorClassGenerator {
     TypeName targetTypeName = TypeName.get(targetType.asType());
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(validatorName)
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(VALIDATOR_INTERFACE, targetTypeName))
             .addField(
@@ -103,7 +105,8 @@ final class ValidatorClassGenerator {
                   body,
                   typeBuilder,
                   ConstraintCodegen.toPatternFieldName(prop.name()),
-                  env));
+                  env,
+                  null));
     }
     if (hasValid) {
       ok &= emitCascadingValidation(prop, varName, body, env, validTargets);

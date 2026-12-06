@@ -423,6 +423,132 @@ class ValidationAotExtensionTest {
     assertThat(taggedMissingValid).hadErrorContaining("TaggedDto");
   }
 
+  @Test
+  void supportsValidListSetBodyParamsAndMultipartPartValidationAndMissingValidOnList() {
+    JavaFileObject dto =
+        JavaFileObjects.forSourceString(
+            "com.example.BatchItem",
+            """
+            package com.example;
+            import io.kestrel.aot.validation.NotBlank;
+            import io.kestrel.json.Json;
+            @Json
+            public record BatchItem(@NotBlank String sku) {}
+            """);
+    JavaFileObject routes =
+        JavaFileObjects.forSourceString(
+            "com.example.BatchRoutes",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Multipart;
+            import io.kestrel.aot.annotations.Part;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.aot.annotations.Text;
+            import io.kestrel.aot.validation.NotBlank;
+            import io.kestrel.aot.validation.Valid;
+            import io.kestrel.json.Json;
+            import java.util.List;
+            import java.util.Set;
+
+            @Path("/batch")
+            @Json
+            public class BatchRoutes {
+              @Post("/list")
+              public String createList(@Valid @Body List<BatchItem> items) {
+                return String.valueOf(items.size());
+              }
+
+              @Post("/set")
+              public String createSet(@Valid @Body Set<BatchItem> items) {
+                return String.valueOf(items.size());
+              }
+
+              @Post("/upload")
+              @Multipart
+              @Text
+              public String upload(@NotBlank @Part("label") String label) {
+                return label;
+              }
+            }
+            """);
+    Compilation ok =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(dto, routes);
+    assertThat(ok).succeeded();
+    var provider =
+        assertThat(ok)
+            .generatedSourceFile("com.example.BatchRoutes_RouteProvider")
+            .contentsAsUtf8String();
+    provider.contains("BatchItem_Validator.INSTANCE.validate(kestrelItem)");
+    provider.contains("if (labelViolations != null)");
+
+    JavaFileObject missingValidList =
+        JavaFileObjects.forSourceString(
+            "com.example.MissingListRoutes",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.json.Json;
+            import java.util.List;
+
+            @Path("/missing-list")
+            @Json
+            public class MissingListRoutes {
+              @Post
+              public String create(@Body List<BatchItem> items) {
+                return "ok";
+              }
+            }
+            """);
+    Compilation bad =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(dto, missingValidList);
+    assertThat(bad).failed();
+    assertThat(bad).hadErrorContaining("BatchItem");
+    assertThat(bad).hadErrorContaining("@Valid");
+    org.assertj.core.api.Assertions.assertThat(new ValidationAotExtension().getSupportedOptions())
+        .containsExactly("kestrel.guardrails");
+
+    JavaFileObject badValidList =
+        JavaFileObjects.forSourceString(
+            "com.example.BadValidListRoutes",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.aot.validation.Valid;
+            import io.kestrel.json.Json;
+            import java.util.List;
+
+            @Path("/bad-list")
+            @Json
+            public class BadValidListRoutes {
+              @Post
+              public String create(@Valid @Body List<String> items) {
+                return "ok";
+              }
+            }
+            """);
+    Compilation badList =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(badValidList);
+    assertThat(badList).failed();
+    assertThat(badList)
+        .hadErrorContaining(
+            "@Valid collection parameter element must be a non-JDK class or record");
+  }
+
   private void assertError(String className, String source, String expectedError) {
     JavaFileObject file = JavaFileObjects.forSourceString(className, source);
     Compilation compilation =

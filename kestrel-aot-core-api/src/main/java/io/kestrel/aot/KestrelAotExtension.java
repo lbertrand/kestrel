@@ -107,4 +107,20 @@ public interface KestrelAotExtension {
   default Set<String> getSupportedOptions() {
     return Set.of();
   }
+
+  /**
+   * Returns deterministic ordering priority for extension registration and application
+   * contributions (lower values run earlier; default {@code 0}).
+   */
+  default int order() {
+    return 0;
+  }
+
+  /**
+   * Returns {@code true} if this extension emitted a compile-time error during analysis or
+   * generation, signaling {@code KestrelAotProcessor} to skip final application generation.
+   */
+  default boolean hasErrors() {
+    return false;
+  }
 }

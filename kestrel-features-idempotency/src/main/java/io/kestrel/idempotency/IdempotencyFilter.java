@@ -19,6 +19,7 @@ import io.kestrel.KestrelFilter;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
 import io.kestrel.ProblemDetail;
+import io.kestrel.RequestHandler;
 import io.kestrel.exception.MediaMappingException;
 import io.kestrel.exception.PayloadTooLargeException;
 import io.kestrel.http.CapturingResponse;
@@ -76,6 +77,48 @@ public final class IdempotencyFilter implements KestrelFilter {
       chain.next();
       return;
     }
+    processIdempotent(request, response, null, chain::next, chain::next);
+  }
+
+  /**
+   * Executes {@code handler} with {@code Idempotency-Key} deduplication, optionally scoped by
+   * {@code keyScope} (e.g., authenticated subject).
+   *
+   * @param request Incoming HTTP request.
+   * @param response HTTP response.
+   * @param handler Route handler to execute on a new idempotency key.
+   */
+  public void execute(KestrelRequest request, KestrelResponse response, RequestHandler handler) {
+    execute(request, response, null, handler);
+  }
+
+  /**
+   * Executes {@code handler} with {@code Idempotency-Key} deduplication, scoped by {@code keyScope}
+   * when non-null and non-empty.
+   *
+   * @param request Incoming HTTP request.
+   * @param response HTTP response.
+   * @param keyScope Optional isolation scope (e.g., {@code Principal::subject}), or {@code null}.
+   * @param handler Route handler to execute on a new idempotency key.
+   */
+  public void execute(
+      KestrelRequest request,
+      KestrelResponse response,
+      @Nullable String keyScope,
+      RequestHandler handler) {
+    Objects.requireNonNull(request, "request must not be null");
+    Objects.requireNonNull(response, "response must not be null");
+    Objects.requireNonNull(handler, "handler must not be null");
+    processIdempotent(
+        request, response, keyScope, handler, () -> handler.handle(request, response));
+  }
+
+  private void processIdempotent(
+      KestrelRequest request,
+      KestrelResponse response,
+      @Nullable String keyScope,
+      RequestHandler action,
+      Runnable passthrough) {
     Optional<String> keyOpt =
         request.header(headerName).map(String::trim).filter(v -> !v.isEmpty());
     if (keyOpt.isEmpty()) {
@@ -83,17 +126,18 @@ public final class IdempotencyFilter implements KestrelFilter {
         response.problem(
             ProblemDetail.of(400, "Bad Request", "Missing required header: " + headerName));
       } else {
-        chain.next();
+        passthrough.run();
       }
       return;
     }
 
-    String key = keyOpt.get();
+    String rawKey = keyOpt.get();
+    String key = (keyScope != null && !keyScope.isEmpty()) ? keyScope + "\0" + rawKey : rawKey;
     byte[] bodyBytes = readBoundedBody(request.inputStream(), maxBodyBytes);
     String requestHash = fingerprint(request.method(), request.uri(), bodyBytes);
     switch (store.claim(key, requestHash, ttl)) {
       case ClaimResult.Acquired ignored ->
-          executeAndStore(key, requestHash, request, bodyBytes, response, chain);
+          executeAndStore(key, requestHash, request, bodyBytes, response, action);
       case ClaimResult.Replay replay -> writeReplay(response, replay.record());
       case ClaimResult.InProgress ignored ->
           response.problem(
@@ -121,11 +165,11 @@ public final class IdempotencyFilter implements KestrelFilter {
       KestrelRequest request,
       byte[] bodyBytes,
       KestrelResponse response,
-      FilterChain chain) {
+      RequestHandler action) {
     BufferedKestrelRequest bufferedReq = new BufferedKestrelRequest(request, bodyBytes);
     CapturingResponse capturingRes = CapturingResponse.buffering();
     try {
-      chain.next(bufferedReq, capturingRes);
+      action.handle(bufferedReq, capturingRes);
     } catch (Throwable failure) {
       abandonSafely(key, requestHash, failure);
       throw failure;

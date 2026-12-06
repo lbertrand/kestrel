@@ -164,11 +164,17 @@ final class HttpPrimitivesCodegen {
   }
 
   static void emitPaginationBinding(CodeBlock.Builder body, Pagination ann, String argName) {
+    emitPaginationBinding(body, ann, argName, "req");
+  }
+
+  static void emitPaginationBinding(
+      CodeBlock.Builder body, Pagination ann, String argName, String reqVar) {
     body.add(
-        "$T $L = $T.fromQuery(req, $L, $L);\n",
+        "$T $L = $T.fromQuery($L, $L, $L);\n",
         PAGE_REQUEST_CLASS,
         argName,
         PAGE_REQUEST_CLASS,
+        reqVar,
         ann.defaultLimit(),
         ann.maxLimit());
   }
@@ -202,19 +208,29 @@ final class HttpPrimitivesCodegen {
   }
 
   static boolean beginMultipartIfPresent(CodeBlock.Builder body, ExecutableElement method) {
+    return beginMultipartIfPresent(body, method, "req");
+  }
+
+  static boolean beginMultipartIfPresent(
+      CodeBlock.Builder body, ExecutableElement method, String reqVar) {
     Multipart multipart = method.getAnnotation(Multipart.class);
     if (multipart == null) {
       return false;
     }
     body.beginControlFlow(
-        "try (var kestrelMultipart = req.multipart($LL, $L))",
+        "try (var kestrelMultipart = $L.multipart($LL, $L))",
+        reqVar,
         multipart.maxBytes(),
         multipart.maxParts());
     return true;
   }
 
   static void emitSseCall(CodeBlock.Builder body, CodeBlock methodCall) {
-    body.beginControlFlow("res.sse(kestrelSse ->");
+    emitSseCall(body, methodCall, "res");
+  }
+
+  static void emitSseCall(CodeBlock.Builder body, CodeBlock methodCall, String resVar) {
+    body.beginControlFlow("$L.sse(kestrelSse ->", resVar);
     body.addStatement("$L", methodCall);
     body.unindent().add("});\n");
   }

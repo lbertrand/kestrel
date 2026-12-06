@@ -2,7 +2,6 @@ package io.kestrel.aot.features.scheduling;
 
 import java.time.Duration;
 import java.time.ZoneId;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -10,7 +9,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -18,13 +16,15 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Kestrel;
 import io.kestrel.aot.annotations.Singleton;
 import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.scheduling.Scheduled;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.DurationSupport;
+import io.kestrel.aot.support.ElementSupport;
 import io.kestrel.scheduling.CronExpression;
 
 import com.google.auto.service.AutoService;
@@ -37,27 +37,19 @@ import org.jspecify.annotations.Nullable;
  * {@code io.kestrel.scheduling.Scheduler} inside the generated application bootstrap.
  */
 @AutoService(KestrelAotExtension.class)
-public class ScheduledAotExtension implements KestrelAotExtension {
+public class ScheduledAotExtension extends AbstractKestrelAotExtension {
 
   private static final ClassName SCHEDULER_CLASS =
       ClassName.get("io.kestrel.scheduling", "Scheduler");
   private static final ClassName OVERLAP_POLICY_CLASS =
       ClassName.get("io.kestrel.scheduling", "OverlapPolicy");
-  private static final ClassName DURATION_CLASS = ClassName.get(Duration.class);
   private static final ClassName ZONE_ID_CLASS = ClassName.get(ZoneId.class);
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedMethods = new HashSet<>();
   private final Set<String> taskNames = new HashSet<>();
   private final List<ScheduledSpec> specs = new ArrayList<>();
   private final java.util.Map<String, ScheduledLockSupport.LockSpec> lockSpecs =
       new java.util.HashMap<>();
-  private boolean hasErrors;
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -78,7 +70,7 @@ public class ScheduledAotExtension implements KestrelAotExtension {
 
   @Override
   public Set<TypeElement> requiredBeans() {
-    if (hasErrors || specs.isEmpty()) {
+    if (hasErrors() || specs.isEmpty()) {
       return Set.of();
     }
     Set<TypeElement> required = new LinkedHashSet<>();
@@ -96,7 +88,7 @@ public class ScheduledAotExtension implements KestrelAotExtension {
   @Override
   public List<CodeBlock> contributeToApplication(
       String builderVar, @Nullable BeanWiringContext wiring) {
-    if (hasErrors || specs.isEmpty()) {
+    if (hasErrors() || specs.isEmpty()) {
       return List.of();
     }
     List<ScheduledSpec> sorted =
@@ -105,8 +97,7 @@ public class ScheduledAotExtension implements KestrelAotExtension {
     CodeBlock lockManagerExpr =
         lockSpecs.isEmpty()
             ? null
-            : ScheduledLockSupport.resolveOrHoistLockManager(
-                Objects.requireNonNull(processingEnv), wiring, preamble);
+            : ScheduledLockSupport.resolveOrHoistLockManager(requireEnv(), wiring, preamble);
     CodeBlock.Builder block =
         CodeBlock.builder()
             .add(preamble.build())
@@ -114,8 +105,8 @@ public class ScheduledAotExtension implements KestrelAotExtension {
     for (ScheduledSpec spec : sorted) {
       block.add("    .task($S, task -> task\n", spec.name());
       appendTrigger(block, spec);
-      if (!spec.initialDelay().isEmpty()) {
-        block.add("        .initialDelay($T.parse($S))\n", DURATION_CLASS, spec.initialDelay());
+      if (spec.initialDelay() != null) {
+        block.add("        .initialDelay($L)\n", DurationSupport.toCodeBlock(spec.initialDelay()));
       }
       block.add("        .overlap($T.$L)\n", OVERLAP_POLICY_CLASS, spec.overlap().name());
       CodeBlock ownerExpr =
@@ -136,11 +127,16 @@ public class ScheduledAotExtension implements KestrelAotExtension {
 
   private static void appendTrigger(CodeBlock.Builder block, ScheduledSpec spec) {
     if (spec.triggerKind() == TriggerKind.EVERY) {
-      block.add("        .every($T.parse($S))\n", DURATION_CLASS, spec.triggerValue());
+      block.add(
+          "        .every($L)\n",
+          DurationSupport.toCodeBlock(Objects.requireNonNull(spec.triggerDuration())));
     } else if (spec.triggerKind() == TriggerKind.FIXED_DELAY) {
-      block.add("        .fixedDelay($T.parse($S))\n", DURATION_CLASS, spec.triggerValue());
+      block.add(
+          "        .fixedDelay($L)\n",
+          DurationSupport.toCodeBlock(Objects.requireNonNull(spec.triggerDuration())));
     } else {
-      block.add("        .cron($S, $T.of($S))\n", spec.triggerValue(), ZONE_ID_CLASS, spec.zone());
+      block.add(
+          "        .cron($S, $T.of($S))\n", spec.cronExpression(), ZONE_ID_CLASS, spec.zone());
     }
   }
 
@@ -148,23 +144,22 @@ public class ScheduledAotExtension implements KestrelAotExtension {
     if (!(method.getEnclosingElement() instanceof TypeElement owner)) {
       return;
     }
-    String methodKey = owner.getQualifiedName() + "#" + method.getSimpleName();
+    String methodKey = ElementSupport.methodSignatureKey(method, requireEnv().getTypeUtils());
     if (!analyzedMethods.add(methodKey)) {
       return;
     }
     if (!validateOwner(owner, method) || !validateMethodSignature(method)) {
-      hasErrors = true;
+      markError();
       return;
     }
     Scheduled ann = method.getAnnotation(Scheduled.class);
     ScheduledSpec spec = validateAndBuildSpec(owner, method, ann);
     if (spec == null) {
-      hasErrors = true;
+      markError();
       return;
     }
     if (!taskNames.add(spec.name())) {
       reportError("Duplicate @Scheduled task name '" + spec.name() + "'", method);
-      hasErrors = true;
       return;
     }
     ScheduledLockSupport.LockSpec lock = ScheduledLockSupport.extractLockSpec(method);
@@ -237,32 +232,48 @@ public class ScheduledAotExtension implements KestrelAotExtension {
             ? owner.getSimpleName() + "." + method.getSimpleName()
             : explicitName;
     String methodName = method.getSimpleName().toString();
-    String initialDelay = ann.initialDelay().trim();
+    String initialDelayRaw = ann.initialDelay().trim();
     if (!cron.isEmpty()) {
-      return buildCronSpec(taskName, owner, methodName, cron, initialDelay, ann, method);
+      return buildCronSpec(taskName, owner, methodName, cron, initialDelayRaw, ann, method);
     }
-    if (!initialDelay.isEmpty()
-        && !parseNonNegativeDuration(initialDelay, "initialDelay", method)) {
-      return null;
+    Duration initialDelay = null;
+    if (!initialDelayRaw.isEmpty()) {
+      initialDelay = parseNonNegativeDuration(initialDelayRaw, "initialDelay", method);
+      if (initialDelay == null) {
+        return null;
+      }
     }
-    return buildIntervalSpec(taskName, owner, method, ann);
+    return buildIntervalSpec(taskName, owner, method, ann, initialDelay);
   }
 
   private @Nullable ScheduledSpec buildIntervalSpec(
-      String taskName, TypeElement owner, ExecutableElement method, Scheduled ann) {
+      String taskName,
+      TypeElement owner,
+      ExecutableElement method,
+      Scheduled ann,
+      @Nullable Duration initialDelay) {
     String every = ann.every().trim();
     String fixedDelay = ann.fixedDelay().trim();
-    String initialDelay = ann.initialDelay().trim();
     String methodName = method.getSimpleName().toString();
     String zone = ann.zone().trim();
     if (!every.isEmpty()) {
-      if (!parsePositiveDuration(every, "every", method)) {
+      Duration everyDuration = parsePositiveDuration(every, "every", method);
+      if (everyDuration == null) {
         return null;
       }
       return new ScheduledSpec(
-          taskName, owner, methodName, TriggerKind.EVERY, every, initialDelay, zone, ann.overlap());
+          taskName,
+          owner,
+          methodName,
+          TriggerKind.EVERY,
+          everyDuration,
+          "",
+          initialDelay,
+          zone,
+          ann.overlap());
     }
-    if (!parsePositiveDuration(fixedDelay, "fixedDelay", method)) {
+    Duration fixedDelayDuration = parsePositiveDuration(fixedDelay, "fixedDelay", method);
+    if (fixedDelayDuration == null) {
       return null;
     }
     if (ann.overlap() == Scheduled.Overlap.ALLOW_CONCURRENT) {
@@ -274,7 +285,8 @@ public class ScheduledAotExtension implements KestrelAotExtension {
         owner,
         methodName,
         TriggerKind.FIXED_DELAY,
-        fixedDelay,
+        fixedDelayDuration,
+        "",
         initialDelay,
         zone,
         ann.overlap());
@@ -297,34 +309,30 @@ public class ScheduledAotExtension implements KestrelAotExtension {
       return null;
     }
     return new ScheduledSpec(
-        taskName, owner, methodName, TriggerKind.CRON, cron, "", zone, ann.overlap());
+        taskName, owner, methodName, TriggerKind.CRON, null, cron, null, zone, ann.overlap());
   }
 
-  private boolean parsePositiveDuration(String raw, String attr, ExecutableElement method) {
+  private @Nullable Duration parsePositiveDuration(
+      String raw, String attr, ExecutableElement method) {
     try {
-      Duration d = Duration.parse(raw);
-      if (d.isZero() || d.isNegative()) {
-        reportError("@Scheduled " + attr + " must be positive: " + raw, method);
-        return false;
-      }
-      return true;
-    } catch (DateTimeParseException e) {
-      reportError("@Scheduled " + attr + " is not a valid ISO-8601 duration: " + raw, method);
-      return false;
+      return DurationSupport.parsePositive(raw, "@Scheduled " + attr);
+    } catch (IllegalArgumentException e) {
+      reportError(
+          Objects.requireNonNullElse(e.getMessage(), "@Scheduled " + attr + " is invalid: " + raw),
+          method);
+      return null;
     }
   }
 
-  private boolean parseNonNegativeDuration(String raw, String attr, ExecutableElement method) {
+  private @Nullable Duration parseNonNegativeDuration(
+      String raw, String attr, ExecutableElement method) {
     try {
-      Duration d = Duration.parse(raw);
-      if (d.isNegative()) {
-        reportError("@Scheduled " + attr + " must not be negative: " + raw, method);
-        return false;
-      }
-      return true;
-    } catch (DateTimeParseException e) {
-      reportError("@Scheduled " + attr + " is not a valid ISO-8601 duration: " + raw, method);
-      return false;
+      return DurationSupport.parseNonNegative(raw, "@Scheduled " + attr);
+    } catch (IllegalArgumentException e) {
+      reportError(
+          Objects.requireNonNullElse(e.getMessage(), "@Scheduled " + attr + " is invalid: " + raw),
+          method);
+      return null;
     }
   }
 
@@ -349,9 +357,7 @@ public class ScheduledAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    Objects.requireNonNull(processingEnv)
-        .getMessager()
-        .printMessage(Diagnostic.Kind.ERROR, message, element);
+    error(element, message);
   }
 
   private enum TriggerKind {
@@ -365,8 +371,9 @@ public class ScheduledAotExtension implements KestrelAotExtension {
       TypeElement owner,
       String methodName,
       TriggerKind triggerKind,
-      String triggerValue,
-      String initialDelay,
+      @Nullable Duration triggerDuration,
+      String cronExpression,
+      @Nullable Duration initialDelay,
       String zone,
       Scheduled.Overlap overlap) {}
 }

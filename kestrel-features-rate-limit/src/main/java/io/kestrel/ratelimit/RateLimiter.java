@@ -111,6 +111,27 @@ public final class RateLimiter {
   }
 
   /**
+   * Enforces this rate limiter on {@code request} and writes {@code X-RateLimit-*} headers,
+   * throwing {@link RateLimitExceededException} (with {@code Retry-After} header set) if rejected.
+   *
+   * @param request Incoming HTTP request.
+   * @param response HTTP response.
+   * @throws RateLimitExceededException If the request exceeds the rate limit.
+   */
+  public void enforceOrThrow(KestrelRequest request, KestrelResponse response) {
+    Objects.requireNonNull(request, "request must not be null");
+    Objects.requireNonNull(response, "response must not be null");
+    RateLimitDecision decision = tryAcquire(request);
+    writeRateLimitHeaders(response, decision);
+    if (!decision.allowed()) {
+      long retrySeconds = retryAfterSeconds(decision);
+      response.header(HttpHeaderNames.RETRY_AFTER, String.valueOf(retrySeconds));
+      throw new RateLimitExceededException(
+          "Rate limit exceeded. Retry after " + retrySeconds + "s", decision);
+    }
+  }
+
+  /**
    * Returns a {@link KestrelFilter} enforcing this rate limiter before invoking {@code
    * chain.next()}.
    *
@@ -225,8 +246,12 @@ public final class RateLimiter {
     response.header(HEADER_REMAINING, String.valueOf(decision.remaining()));
   }
 
+  private static long retryAfterSeconds(RateLimitDecision decision) {
+    return Math.max(1L, (long) Math.ceil(decision.retryAfter().toMillis() / 1000.0d));
+  }
+
   private static void writeTooManyRequests(KestrelResponse response, RateLimitDecision decision) {
-    long retrySeconds = Math.max(1L, (long) Math.ceil(decision.retryAfter().toMillis() / 1000.0d));
+    long retrySeconds = retryAfterSeconds(decision);
     response.header(HttpHeaderNames.RETRY_AFTER, String.valueOf(retrySeconds));
     response.problem(
         ProblemDetail.tooManyRequests("Rate limit exceeded. Retry after " + retrySeconds + "s"));

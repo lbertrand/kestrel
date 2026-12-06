@@ -6,15 +6,14 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.annotations.Filter;
 import io.kestrel.aot.api.BeanWiringContext;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -25,19 +24,12 @@ import com.palantir.javapoet.CodeBlock;
  * ordered {@code builder.filter(...)} registrations into {@code *_AotApplication}.
  */
 @AutoService(KestrelAotExtension.class)
-public class FilterAotExtension implements KestrelAotExtension {
+public class FilterAotExtension extends AbstractKestrelAotExtension {
 
   private static final String KESTREL_FILTER = "io.kestrel.KestrelFilter";
 
-  private @org.jspecify.annotations.Nullable ProcessingEnvironment processingEnv;
   private final Set<String> seenFilters = new HashSet<>();
   private final List<FilterDef> filters = new ArrayList<>();
-  private boolean hasErrors;
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -46,8 +38,7 @@ public class FilterAotExtension implements KestrelAotExtension {
 
   @Override
   public void analyze(RoundEnvironment roundEnv) {
-    var env = java.util.Objects.requireNonNull(this.processingEnv);
-    TypeElement filterInterface = env.getElementUtils().getTypeElement(KESTREL_FILTER);
+    TypeElement filterInterface = findTypeElement(KESTREL_FILTER);
     TypeMirror filterType = filterInterface != null ? filterInterface.asType() : null;
     for (Element element : roundEnv.getElementsAnnotatedWith(Filter.class)) {
       if (element instanceof TypeElement type
@@ -62,7 +53,7 @@ public class FilterAotExtension implements KestrelAotExtension {
 
   @Override
   public Set<TypeElement> requiredBeans() {
-    if (hasErrors || filters.isEmpty()) {
+    if (hasErrors() || filters.isEmpty()) {
       return Set.of();
     }
     Set<TypeElement> beans = new LinkedHashSet<>();
@@ -74,7 +65,7 @@ public class FilterAotExtension implements KestrelAotExtension {
 
   @Override
   public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
-    if (hasErrors || filters.isEmpty()) {
+    if (hasErrors() || filters.isEmpty()) {
       return List.of();
     }
     List<FilterDef> ordered =
@@ -102,29 +93,21 @@ public class FilterAotExtension implements KestrelAotExtension {
 
   private void analyzeFilter(
       TypeElement type, @org.jspecify.annotations.Nullable TypeMirror filterType) {
-    var env = java.util.Objects.requireNonNull(this.processingEnv);
+    var env = requireEnv();
     if (!BeanConstructorResolver.validateConcreteType(type, "@Filter", env)) {
-      hasErrors = true;
+      markError();
       return;
     }
     if (filterType != null && !env.getTypeUtils().isAssignable(type.asType(), filterType)) {
-      env.getMessager()
-          .printMessage(
-              Diagnostic.Kind.ERROR,
-              "@Filter class must implement io.kestrel.KestrelFilter: " + type.getQualifiedName(),
-              type);
-      hasErrors = true;
+      error(
+          type,
+          "@Filter class must implement io.kestrel.KestrelFilter: " + type.getQualifiedName());
       return;
     }
     Filter annotation = type.getAnnotation(Filter.class);
     String path = annotation.path();
     if (!path.isEmpty() && path.isBlank()) {
-      env.getMessager()
-          .printMessage(
-              Diagnostic.Kind.ERROR,
-              "@Filter(path) must not be blank when specified: " + type.getQualifiedName(),
-              type);
-      hasErrors = true;
+      error(type, "@Filter(path) must not be blank when specified: " + type.getQualifiedName());
       return;
     }
     filters.add(new FilterDef(type, path.trim(), annotation.order()));

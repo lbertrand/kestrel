@@ -19,11 +19,12 @@ import javax.tools.Diagnostic;
 import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.MediaMarker;
 import io.kestrel.aot.api.MediaGenerator;
+import io.kestrel.aot.support.ElementSupport;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
+import org.jspecify.annotations.Nullable;
 
 class MediaProcessor {
 
@@ -99,27 +100,47 @@ class MediaProcessor {
   static void generateResponseWrite(
       CodeBlock.Builder body,
       CodeBlock valueExpression,
+      ExecutableElement method,
       TypeMirror returnType,
-      MediaContext context) {
+      MediaContext context,
+      String resVar) {
+    generateResponseWrite(body, valueExpression, method, returnType, context, resVar, null);
+  }
+
+  static void generateResponseWrite(
+      CodeBlock.Builder body,
+      CodeBlock valueExpression,
+      ExecutableElement method,
+      TypeMirror returnType,
+      MediaContext context,
+      String resVar,
+      @Nullable String cacheHeader) {
     Optional<TypeMirror> bodyTypeOpt = unwrapResponseBodyType(returnType);
-    String typeKey = bodyTypeOpt.map(TypeMirror::toString).orElse(null);
-    MediaGenerator gen = typeKey == null ? null : context.typeToGenerator.get(typeKey);
+    MediaGenerator gen = bodyTypeOpt.map(bt -> context.returnGeneratorFor(method, bt)).orElse(null);
     if (gen != null) {
       body.addStatement("var response = $L", valueExpression);
     } else {
       body.addStatement("$T<?> response = $L", RESPONSE_CLASS, valueExpression);
     }
-    body.addStatement("res.status(response.status())");
-    body.addStatement("response.headers().forEach(res::header)");
-    String fieldName = typeKey == null ? null : context.typeToField.get(typeKey);
+    body.addStatement("$L.status(response.status())", resVar);
+    body.addStatement("response.headers().forEach($L::header)", resVar);
+    if (cacheHeader != null) {
+      body.beginControlFlow(
+          "if (response.status() >= 200 && response.status() < 300"
+              + " && !response.headers().containsKey($T.CACHE_CONTROL))",
+          HttpCachingCodegen.HTTP_HEADER_NAMES);
+      HttpCachingCodegen.emitCacheControlHeader(body, cacheHeader, resVar);
+      body.endControlFlow();
+    }
+    String fieldName = bodyTypeOpt.map(bt -> context.returnFieldFor(method, bt)).orElse(null);
     if (gen != null && fieldName != null) {
       body.beginControlFlow("if (response.body() != null)");
-      body.add(gen.generateWrite(fieldName, "res", CodeBlock.of("response.body()")));
+      body.add(gen.generateWrite(fieldName, resVar, CodeBlock.of("response.body()")));
       body.nextControlFlow("else");
-      body.addStatement("res.send()");
+      body.addStatement("$L.send()", resVar);
       body.endControlFlow();
     } else {
-      body.addStatement("res.send()");
+      body.addStatement("$L.send()", resVar);
     }
   }
 
@@ -127,34 +148,24 @@ class MediaProcessor {
       TypeSpec.Builder typeBuilder,
       MediaContext context,
       TypeMirror type,
-      @org.jspecify.annotations.Nullable VariableElement param,
+      @Nullable VariableElement param,
       ExecutableElement method,
       TypeElement controller) {
-    String typeKey = type.toString();
-    if (!context.typeToField.containsKey(typeKey)) {
-      List<AnnotationMirror> aggregated = getPrioritizedMediaAnnotations(param, method, controller);
-      MediaGenerator gen = findGenerator(type, aggregated);
-      if (gen != null) {
-        String fieldName = getAdapterName(type);
-        context.typeToField.put(typeKey, fieldName);
-        context.typeToGenerator.put(typeKey, gen);
-        gen.generateStaticField(fieldName, type).ifPresent(typeBuilder::addField);
-      }
+    List<AnnotationMirror> aggregated = getPrioritizedMediaAnnotations(param, method, controller);
+    Element errorTarget = param != null ? param : method;
+    MediaGenerator gen = findGenerator(type, aggregated, errorTarget);
+    if (gen != null) {
+      context.register(type, gen, getAdapterName(type), param, method, typeBuilder);
     }
   }
 
   private TypeMirror unwrapOptional(TypeMirror type) {
-    if (type.toString().startsWith("java.util.Optional")) {
-      if (type instanceof DeclaredType dt && !dt.getTypeArguments().isEmpty()) {
-        return dt.getTypeArguments().get(0);
-      }
-    }
-    return type;
+    return ElementSupport.unwrapOptional(type);
   }
 
   private boolean hasKestrelResponseParam(ExecutableElement method) {
     return method.getParameters().stream()
-        .anyMatch(p -> TypeName.get(p.asType()).toString().contains("KestrelResponse"));
+        .anyMatch(p -> ElementSupport.isType(p.asType(), "io.kestrel.KestrelResponse"));
   }
 
   private List<AnnotationMirror> getPrioritizedMediaAnnotations(
@@ -187,8 +198,8 @@ class MediaProcessor {
     return List.of();
   }
 
-  private @org.jspecify.annotations.Nullable MediaGenerator findGenerator(
-      TypeMirror type, List<? extends AnnotationMirror> annotations) {
+  private @Nullable MediaGenerator findGenerator(
+      TypeMirror type, List<? extends AnnotationMirror> annotations, Element errorTarget) {
     List<MediaGenerator> supported =
         mediaGenerators.stream().filter(g -> g.supports(type, annotations)).toList();
 
@@ -199,7 +210,8 @@ class MediaProcessor {
               Diagnostic.Kind.ERROR,
               "No media support found for "
                   + type
-                  + ". Did you forget a media annotation (e.g. @Json) or a dependency?");
+                  + ". Did you forget a media annotation (e.g. @Json) or a dependency?",
+              errorTarget);
       return null;
     }
     if (supported.size() > 1) {
@@ -212,7 +224,8 @@ class MediaProcessor {
                   + ". Multiple generators claimed support: "
                   + supported.stream()
                       .map(g -> g.getClass().getSimpleName())
-                      .collect(Collectors.joining(", ")));
+                      .collect(Collectors.joining(", ")),
+              errorTarget);
       return null;
     }
     return supported.get(0);

@@ -26,6 +26,7 @@ import io.kestrel.aot.features.mapping.MapperModels.MethodPlan;
 import io.kestrel.aot.features.mapping.MapperModels.ParamSpec;
 import io.kestrel.aot.features.mapping.MapperModels.RecordMethodPlan;
 import io.kestrel.aot.features.mapping.MapperModels.SelfCallElement;
+import io.kestrel.aot.support.ElementSupport;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -55,6 +56,7 @@ final class MapperClassGenerator {
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(implClass.simpleName())
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addAnnotation(SINGLETON_ANN)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(TypeName.get(iface.asType()));

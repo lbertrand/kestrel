@@ -10,13 +10,10 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 
 import io.kestrel.Config;
 import io.kestrel.aot.KestrelAotExtension;
@@ -24,6 +21,8 @@ import io.kestrel.aot.annotations.Kestrel;
 import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.config.ConfigSource;
 import io.kestrel.aot.config.ConfigSources;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.DurationSupport;
 import io.kestrel.exception.ConfigException;
 
 import com.google.auto.service.AutoService;
@@ -37,22 +36,15 @@ import org.jspecify.annotations.Nullable;
  * bootstrap, avoiding runtime {@link java.util.ServiceLoader} lookups.
  */
 @AutoService(KestrelAotExtension.class)
-public class ConfigAotExtension implements KestrelAotExtension {
+public class ConfigAotExtension extends AbstractKestrelAotExtension {
 
   private static final ClassName DYNAMIC_CONFIG =
       ClassName.get("io.kestrel.config", "DynamicConfig");
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final List<SourceEntry> entries = new ArrayList<>();
   private final Set<String> analyzedTypes = new HashSet<>();
   private @Nullable Duration pollInterval;
   private boolean watchFiles;
-  private boolean hasErrors;
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -76,13 +68,13 @@ public class ConfigAotExtension implements KestrelAotExtension {
 
   @Override
   public @Nullable CodeBlock configExpression() {
-    if (entries.isEmpty() || hasErrors) {
+    if (entries.isEmpty() || hasErrors()) {
       return null;
     }
     CodeBlock.Builder call = CodeBlock.builder().add("$T.builder()", DYNAMIC_CONFIG);
     if (pollInterval != null) {
       call.add(".pollEvery(");
-      call.add(emitDurationLiteral(pollInterval));
+      call.add(DurationSupport.toCodeBlock(pollInterval));
       call.add(")");
     } else if (watchFiles) {
       call.add(".watchFiles()");
@@ -125,7 +117,6 @@ public class ConfigAotExtension implements KestrelAotExtension {
           "@ConfigSource must be declared on a class annotated with @Kestrel: "
               + typeElement.getQualifiedName(),
           typeElement);
-      hasErrors = true;
       return;
     }
     for (ConfigSource ann : typeElement.getAnnotationsByType(ConfigSource.class)) {
@@ -155,13 +146,11 @@ public class ConfigAotExtension implements KestrelAotExtension {
       reportError(
           "@ConfigSource must specify exactly one of file, directory, classpath, or url",
           typeElement);
-      hasErrors = true;
       return null;
     }
     SourceSpec spec = specs.getFirst();
     if (spec.kind() == SourceKind.URL && !isValidUrl(spec.location())) {
       reportError("@ConfigSource url is invalid: " + spec.location(), typeElement);
-      hasErrors = true;
       return null;
     }
     return spec;
@@ -182,19 +171,16 @@ public class ConfigAotExtension implements KestrelAotExtension {
     if (kind == SourceKind.CLASSPATH && (hasPoll || hasWatch)) {
       reportError(
           "@ConfigSource watch/pollInterval is not supported on classpath sources", typeElement);
-      hasErrors = true;
       return false;
     }
     if (kind == SourceKind.URL && hasWatch) {
       reportError(
           "@ConfigSource watch is not supported on url sources; use pollInterval instead",
           typeElement);
-      hasErrors = true;
       return false;
     }
     if (hasPoll && hasWatch) {
       reportError("@ConfigSource cannot combine watch = true with pollInterval", typeElement);
-      hasErrors = true;
       return false;
     }
     return applyRefreshSettings(typeElement, rawPoll, hasPoll, hasWatch);
@@ -205,7 +191,6 @@ public class ConfigAotExtension implements KestrelAotExtension {
     if (hasWatch) {
       if (this.pollInterval != null) {
         reportError("@ConfigSource cannot combine watch = true with pollInterval", typeElement);
-        hasErrors = true;
         return false;
       }
       this.watchFiles = true;
@@ -216,7 +201,6 @@ public class ConfigAotExtension implements KestrelAotExtension {
     }
     if (this.watchFiles) {
       reportError("@ConfigSource cannot combine watch = true with pollInterval", typeElement);
-      hasErrors = true;
       return false;
     }
     Duration parsed = parsePositiveDuration(rawPoll, typeElement);
@@ -227,7 +211,6 @@ public class ConfigAotExtension implements KestrelAotExtension {
       reportError(
           "Conflicting @ConfigSource pollInterval values on " + typeElement.getQualifiedName(),
           typeElement);
-      hasErrors = true;
       return false;
     }
     this.pollInterval = parsed;
@@ -240,14 +223,12 @@ public class ConfigAotExtension implements KestrelAotExtension {
       if (duration.isZero() || duration.isNegative()) {
         reportError(
             "@ConfigSource pollInterval must be a positive duration: " + rawPoll, typeElement);
-        hasErrors = true;
         return null;
       }
       return duration;
     } catch (ConfigException e) {
       reportError(
           "@ConfigSource pollInterval must be a positive duration: " + rawPoll, typeElement);
-      hasErrors = true;
       return null;
     }
   }
@@ -272,21 +253,8 @@ public class ConfigAotExtension implements KestrelAotExtension {
     }
   }
 
-  private static CodeBlock emitDurationLiteral(Duration duration) {
-    if (duration.toNanosPart() == 0) {
-      return CodeBlock.of("$T.ofSeconds($LL)", Duration.class, duration.toSeconds());
-    }
-    long nanos = duration.toNanos();
-    if (nanos % 1_000_000L == 0) {
-      return CodeBlock.of("$T.ofMillis($LL)", Duration.class, duration.toMillis());
-    }
-    return CodeBlock.of("$T.ofNanos($LL)", Duration.class, nanos);
-  }
-
   private void reportError(String message, Element element) {
-    Objects.requireNonNull(processingEnv)
-        .getMessager()
-        .printMessage(Diagnostic.Kind.ERROR, message, element);
+    error(element, message);
   }
 
   private enum SourceKind {

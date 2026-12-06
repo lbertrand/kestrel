@@ -69,7 +69,9 @@ class HttpClientResilienceAotTest {
     JavaFileObject paymentsImpl =
         compilation
             .generatedFile(
-                StandardLocation.SOURCE_OUTPUT, "com.example", "PaymentsClient_HttpClientImpl.java")
+                StandardLocation.SOURCE_OUTPUT,
+                "com.example",
+                "ResilientClients_PaymentsClient_HttpClientImpl.java")
             .orElseThrow();
     String src = paymentsImpl.getCharContent(false).toString();
     assertThat(src).contains("applyConfig(config, \"payments\")");

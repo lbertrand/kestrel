@@ -71,17 +71,28 @@ class IdempotencyAotTest {
         Compiler.javac().withProcessors(new KestrelAotProcessor()).compile(app, controller);
     assertThat(compilation).succeeded();
 
-    var source =
+    var appSource =
         assertThat(compilation)
             .generatedSourceFile("com.example.App_AotApplication")
             .contentsAsUtf8String();
-    source.contains("var kestrelIdempotencyStore = InMemoryIdempotencyStore.builder().build();");
-    source.contains(
-        "IdempotencyFilter.builder(kestrelIdempotencyStore).forRoute(\"POST\", \"/orders/{id}/pay\")");
-    source.contains(
-        "IdempotencyFilter.builder(kestrelIdempotencyStore).forRoute(\"PUT\", \"/orders/{id}\")");
-    source.contains(
-        "IdempotencyFilter.builder(kestrelIdempotencyStore).forRoute(\"PATCH\", \"/orders/{id}\")");
+    appSource.contains("InMemoryIdempotencyStore.builder().build()");
+
+    var providerSource =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.OrderRoutes_RouteProvider")
+            .contentsAsUtf8String();
+    providerSource.contains(
+        "IdempotencyFilter.builder(this.guardBean0)"
+            + ".ttl(Duration.ofSeconds(3600L)).required(true).headerName(\"X-Idem-Key\").build()"
+            + ".execute(req, res,");
+    providerSource.contains(
+        "IdempotencyFilter.builder(this.guardBean0)"
+            + ".ttl(Duration.ofSeconds(86400L)).required(false).headerName(\"Idempotency-Key\")"
+            + ".build().execute(req, res,");
+    providerSource.contains(
+        "IdempotencyFilter.builder(this.guardBean0)"
+            + ".ttl(Duration.ofSeconds(300L)).required(false).headerName(\"Idempotency-Key\")"
+            + ".build().execute(req, res,");
   }
 
   @Test
@@ -138,8 +149,14 @@ class IdempotencyAotTest {
         assertThat(compilation)
             .generatedSourceFile("com.example.App_AotApplication")
             .contentsAsUtf8String();
-    source.doesNotContain("var kestrelIdempotencyStore =");
-    source.contains("IdempotencyFilter.builder(bean1).forRoute(\"POST\", \"/pay\")");
+    source.doesNotContain("InMemoryIdempotencyStore");
+    source.contains("new PayRoutes_RouteProvider(bean2, bean1)");
+
+    var providerSource =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.PayRoutes_RouteProvider")
+            .contentsAsUtf8String();
+    providerSource.contains("IdempotencyFilter.builder(this.guardBean0)");
   }
 
   @Test
@@ -277,6 +294,42 @@ class IdempotencyAotTest {
     assertThat(bad).hadErrorContaining("must not be private or static");
     assertThat(bad).hadErrorContaining("positive ISO-8601 duration");
     assertThat(bad).hadErrorContaining("header must not be blank");
+
+    JavaFileObject multipartRoute =
+        JavaFileObjects.forSourceString(
+            "com.example.MultipartRoutes",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Multipart;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.aot.annotations.Text;
+            import io.kestrel.aot.idempotency.Idempotent;
+
+            @Path("/upload")
+            public class MultipartRoutes {
+              @Post("/")
+              @Multipart
+              @Text
+              @Idempotent
+              public String upload() {
+                return "ok";
+              }
+
+              @Post("/part")
+              @Text
+              @Idempotent
+              public String partUpload(@io.kestrel.aot.annotations.Part("file") byte[] file) {
+                return "ok";
+              }
+            }
+            """);
+    Compilation multipartBad =
+        Compiler.javac().withProcessors(new KestrelAotProcessor()).compile(multipartRoute);
+    assertThat(multipartBad).failed();
+    assertThat(multipartBad)
+        .hadErrorContaining("@Idempotent is not supported on @Multipart routes");
   }
 
   @Test
@@ -340,11 +393,85 @@ class IdempotencyAotTest {
     Compilation compilation =
         Compiler.javac().withProcessors(new KestrelAotProcessor()).compile(app, rootRoute);
     assertThat(compilation).succeeded();
-    var source =
+    var providerSource =
         assertThat(compilation)
-            .generatedSourceFile("com.example.App_AotApplication")
+            .generatedSourceFile("com.example.RootRoutes_RouteProvider")
             .contentsAsUtf8String();
-    source.contains("forRoute(\"POST\", \"/items\")");
-    source.contains("forRoute(\"POST\", \"/items/create\")");
+    providerSource.contains("router.post(\"/items\"");
+    providerSource.contains("router.post(\"/items/create\"");
+    providerSource.contains("IdempotencyFilter.builder(this.guardBean0)");
+  }
+
+  @Test
+  @SuppressWarnings("NullAway")
+  void scopesIdempotencyKeyByPrincipalSubjectWhenSecurityContextIsPresent() {
+    JavaFileObject principal =
+        JavaFileObjects.forSourceString(
+            "io.kestrel.security.Principal",
+            """
+            package io.kestrel.security;
+            public interface Principal {
+              String subject();
+            }
+            """);
+    JavaFileObject securityContext =
+        JavaFileObjects.forSourceString(
+            "io.kestrel.security.SecurityContext",
+            """
+            package io.kestrel.security;
+            import java.util.Optional;
+            public final class SecurityContext {
+              public static Optional<Principal> current() {
+                return Optional.empty();
+              }
+            }
+            """);
+    JavaFileObject controller =
+        JavaFileObjects.forSourceString(
+            "com.example.SecuredOrderRoutes",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Post;
+            import io.kestrel.aot.annotations.Text;
+            import io.kestrel.aot.idempotency.Idempotent;
+
+            @Path("/secured-orders")
+            public final class SecuredOrderRoutes {
+              @Post("/")
+              @Text
+              @Idempotent
+              public String create() {
+                return "ok";
+              }
+            }
+            """);
+
+    Compilation compilation =
+        Compiler.javac()
+            .withProcessors(new KestrelAotProcessor())
+            .compile(principal, securityContext, controller);
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.SecuredOrderRoutes_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("SecurityContext.current().map(Principal::subject).orElse(null)");
+
+    // Exercise RouteGuardGenerator defensive branches directly
+    var guard = new IdempotencyRouteGuardGenerator();
+    org.assertj.core.api.Assertions.assertThat(guard.order()).isZero();
+    org.assertj.core.api.Assertions.assertThat(
+            guard.optionalBeanFallbacks(null, java.util.List.of()))
+        .isEmpty();
+    var mockMethod =
+        (javax.lang.model.element.ExecutableElement)
+            java.lang.reflect.Proxy.newProxyInstance(
+                javax.lang.model.element.ExecutableElement.class.getClassLoader(),
+                new Class<?>[] {javax.lang.model.element.ExecutableElement.class},
+                (p, m, a) -> null);
+    org.assertj.core.api.Assertions.assertThat(
+            guard.generateRouteWrapper(null, mockMethod, null, java.util.Map.of(), "req", "res"))
+        .isEmpty();
   }
 }

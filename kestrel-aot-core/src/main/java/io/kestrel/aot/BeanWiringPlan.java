@@ -112,7 +112,12 @@ final class BeanWiringPlan {
 
     @Override
     public Optional<CodeBlock> resolveOptional(TypeElement type) {
-      String varName = varByQualifiedType.get(type.getQualifiedName().toString());
+      return resolveOptional(type.getQualifiedName().toString());
+    }
+
+    @Override
+    public Optional<CodeBlock> resolveOptional(String qualifiedTypeName) {
+      String varName = varByQualifiedType.get(qualifiedTypeName);
       return varName != null ? Optional.of(CodeBlock.of("$L", varName)) : Optional.empty();
     }
 

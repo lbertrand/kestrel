@@ -4,42 +4,29 @@ import java.io.IOException;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.features.mapping.MapperModels.MapperSpec;
 import io.kestrel.aot.mapping.Mapper;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.JavaFile;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Compile-time {@link KestrelAotExtension} generating {@code *_Impl} {@code @Singleton} classes for
  * {@link Mapper}-annotated interfaces.
  */
 @AutoService(KestrelAotExtension.class)
-public class MapperAotExtension implements KestrelAotExtension {
+public class MapperAotExtension extends AbstractKestrelAotExtension {
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Map<String, MapperSpec> pendingMappers = new LinkedHashMap<>();
   private final Set<String> generatedMappers = new HashSet<>();
-
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
-  }
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -58,12 +45,7 @@ public class MapperAotExtension implements KestrelAotExtension {
         continue;
       }
       if (typeElement.getKind() != ElementKind.INTERFACE) {
-        requireEnv()
-            .getMessager()
-            .printMessage(
-                Diagnostic.Kind.ERROR,
-                "@Mapper can only be applied to interfaces: " + fqcn,
-                typeElement);
+        error(typeElement, "@Mapper can only be applied to interfaces: " + fqcn);
         continue;
       }
       MapperSpec spec = analyzer.analyze(typeElement);

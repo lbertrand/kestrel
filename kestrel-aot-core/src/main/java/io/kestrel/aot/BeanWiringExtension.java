@@ -83,7 +83,8 @@ public class BeanWiringExtension implements KestrelAotExtension {
   @Override
   public void generate() throws IOException {}
 
-  boolean hasErrors() {
+  @Override
+  public boolean hasErrors() {
     return hasErrors;
   }
 

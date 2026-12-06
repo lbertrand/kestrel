@@ -1,12 +1,9 @@
 package io.kestrel.aot.features.validation;
 
 import java.io.IOException;
-import java.lang.annotation.Annotation;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -21,11 +18,9 @@ import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Body;
-import io.kestrel.aot.annotations.Delete;
-import io.kestrel.aot.annotations.Get;
-import io.kestrel.aot.annotations.Patch;
-import io.kestrel.aot.annotations.Post;
-import io.kestrel.aot.annotations.Put;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.ElementSupport;
+import io.kestrel.aot.support.RouteMetadata;
 import io.kestrel.aot.validation.Email;
 import io.kestrel.aot.validation.Max;
 import io.kestrel.aot.validation.Min;
@@ -39,14 +34,13 @@ import io.kestrel.aot.validation.Size;
 import io.kestrel.aot.validation.Valid;
 
 import com.google.auto.service.AutoService;
-import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that discovers {@link Valid}-annotated types and constrained DTOs/records and
  * generates zero-reflection {@code *_Validator} implementations at compile time.
  */
 @AutoService(KestrelAotExtension.class)
-public class ValidationAotExtension implements KestrelAotExtension {
+public class ValidationAotExtension extends AbstractKestrelAotExtension {
 
   private static final String GUARDRAILS_OPTION = "kestrel.guardrails";
 
@@ -78,19 +72,14 @@ public class ValidationAotExtension implements KestrelAotExtension {
           Pattern.class.getName(),
           Email.class.getName());
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Map<String, TypeElement> targets = new TreeMap<>();
   private final Set<String> checkedBodyParams = new HashSet<>();
   private Diagnostic.Kind guardrailSeverity = Diagnostic.Kind.ERROR;
   private boolean guardrailsEnabled = true;
 
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
-  }
-
   @Override
   public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
+    super.init(processingEnv);
     String mode = processingEnv.getOptions().getOrDefault(GUARDRAILS_OPTION, "strict").trim();
     if ("off".equalsIgnoreCase(mode)) {
       this.guardrailsEnabled = false;
@@ -105,6 +94,11 @@ public class ValidationAotExtension implements KestrelAotExtension {
   }
 
   @Override
+  public Set<String> getSupportedOptions() {
+    return Set.of(GUARDRAILS_OPTION);
+  }
+
+  @Override
   public Set<String> getSupportedAnnotationTypes() {
     return SUPPORTED_ANNOTATIONS;
   }
@@ -115,7 +109,7 @@ public class ValidationAotExtension implements KestrelAotExtension {
       collectValidElement(element);
     }
     for (String annoName : CONSTRAINT_ANNOTATIONS) {
-      TypeElement annoType = requireEnv().getElementUtils().getTypeElement(annoName);
+      TypeElement annoType = findTypeElement(annoName);
       if (annoType == null) {
         continue;
       }
@@ -137,11 +131,13 @@ public class ValidationAotExtension implements KestrelAotExtension {
       if (element instanceof VariableElement param
           && param.getAnnotation(Valid.class) == null
           && param.getEnclosingElement() instanceof ExecutableElement method
-          && isHttpRouteMethod(method)
+          && RouteMetadata.resolveVerb(method) != null
           && method.getEnclosingElement() instanceof TypeElement owner
           && owner.getKind() != ElementKind.INTERFACE) {
         String key =
-            owner.getQualifiedName() + "#" + method.getSimpleName() + ":" + param.getSimpleName();
+            ElementSupport.methodSignatureKey(method, requireEnv().getTypeUtils())
+                + ":"
+                + param.getSimpleName();
         if (checkedBodyParams.add(key)) {
           checkBodyParamConstraints(param);
         }
@@ -150,8 +146,18 @@ public class ValidationAotExtension implements KestrelAotExtension {
   }
 
   private void checkBodyParamConstraints(VariableElement param) {
-    TypeElement target = ValidatorClassGenerator.asCustomDeclaredType(param.asType());
+    TypeMirror type = param.asType();
+    if (ConstraintCodegen.isCollectionType(type, requireEnv())) {
+      TypeMirror elem = ConstraintCodegen.extractSingleTypeArg(type);
+      if (elem != null) {
+        type = elem;
+      }
+    }
+    TypeElement target = ValidatorClassGenerator.asCustomDeclaredType(type);
     if (target != null && hasValidationConstraints(target, new HashSet<>())) {
+      if (guardrailSeverity == Diagnostic.Kind.ERROR) {
+        markError();
+      }
       requireEnv()
           .getMessager()
           .printMessage(
@@ -163,18 +169,6 @@ public class ValidationAotExtension implements KestrelAotExtension {
                   + "' but is missing @Valid; add @Valid to enforce validation at runtime",
               param);
     }
-  }
-
-  private static final List<Class<? extends Annotation>> ROUTE_VERBS =
-      List.of(Get.class, Post.class, Put.class, Delete.class, Patch.class);
-
-  private static boolean isHttpRouteMethod(ExecutableElement method) {
-    for (Class<? extends Annotation> verb : ROUTE_VERBS) {
-      if (method.getAnnotation(verb) != null) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private static boolean hasValidationConstraints(TypeElement type, Set<String> visited) {
@@ -245,7 +239,7 @@ public class ValidationAotExtension implements KestrelAotExtension {
 
   @Override
   public void generate() throws IOException {
-    if (targets.isEmpty()) {
+    if (targets.isEmpty() || hasErrors()) {
       return;
     }
     Map<String, TypeElement> snapshot = new LinkedHashMap<>(targets);

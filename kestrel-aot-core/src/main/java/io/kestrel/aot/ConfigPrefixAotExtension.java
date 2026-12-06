@@ -172,6 +172,7 @@ public class ConfigPrefixAotExtension implements KestrelAotExtension {
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(readerClass.simpleName())
+            .addAnnotation(io.kestrel.aot.support.ElementSupport.generatedAnnotation())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(CONFIG_READER_CLASS, recordTypeName))
             .addField(

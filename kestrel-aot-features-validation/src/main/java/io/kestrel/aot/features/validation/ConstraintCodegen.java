@@ -8,7 +8,6 @@ import java.util.regex.PatternSyntaxException;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.Modifier;
-import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -18,6 +17,7 @@ import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 
+import io.kestrel.aot.support.ElementSupport;
 import io.kestrel.aot.validation.Email;
 import io.kestrel.aot.validation.Max;
 import io.kestrel.aot.validation.Min;
@@ -63,19 +63,14 @@ final class ConstraintCodegen {
       CodeBlock.Builder body,
       TypeSpec.Builder ownerBuilder,
       String patternFieldName,
-      ProcessingEnvironment env) {}
+      ProcessingEnvironment env,
+      @Nullable String directViolationsVar) {}
 
   private ConstraintCodegen() {}
 
   static ClassName validatorClassName(ProcessingEnvironment env, TypeElement targetType) {
     String pkg = env.getElementUtils().getPackageOf(targetType).getQualifiedName().toString();
-    java.util.ArrayList<String> names = new java.util.ArrayList<>();
-    Element current = targetType;
-    while (current != null && !(current instanceof PackageElement)) {
-      names.addFirst(current.getSimpleName().toString());
-      current = current.getEnclosingElement();
-    }
-    return ClassName.get(pkg, String.join("_", names) + "_Validator");
+    return ClassName.get(pkg, ElementSupport.enclosingSafeName(targetType, "_Validator"));
   }
 
   static boolean hasAnyConstraint(Element element) {
@@ -317,10 +312,31 @@ final class ConstraintCodegen {
 
   private static void emitCheck(EmitContext ctx, CodeBlock condition, String message, String rule) {
     ctx.body().beginControlFlow("if ($L)", condition);
-    ctx.body()
-        .addStatement(
-            "violations = addViolation(violations, $L, $S, $S)", ctx.fieldExpr(), message, rule);
+    emitAddViolation(ctx.body(), ctx.directViolationsVar(), ctx.fieldExpr(), message, rule);
     ctx.body().endControlFlow();
+  }
+
+  static void emitAddViolation(
+      CodeBlock.Builder body,
+      @Nullable String directViolationsVar,
+      CodeBlock fieldExpr,
+      String message,
+      String rule) {
+    if (directViolationsVar == null) {
+      body.addStatement(
+          "violations = addViolation(violations, $L, $S, $S)", fieldExpr, message, rule);
+      return;
+    }
+    body.beginControlFlow("if ($L == null)", directViolationsVar);
+    body.addStatement("$L = new $T<>()", directViolationsVar, java.util.ArrayList.class);
+    body.endControlFlow();
+    body.addStatement(
+        "$L.add(new $T($L, $S, $S))",
+        directViolationsVar,
+        VIOLATION_CLASS,
+        fieldExpr,
+        message,
+        rule);
   }
 
   static @Nullable CodeBlock resolveSizeExpression(

@@ -75,7 +75,18 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
   private @org.jspecify.annotations.Nullable Types types;
   private Diagnostic.Kind severity = Diagnostic.Kind.ERROR;
   private boolean enabled;
+  private boolean hasErrors;
   private final Set<String> checkedTypes = new HashSet<>();
+
+  @Override
+  public Set<String> getSupportedOptions() {
+    return Set.of(GUARDRAILS_OPTION);
+  }
+
+  @Override
+  public boolean hasErrors() {
+    return hasErrors;
+  }
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
@@ -130,7 +141,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
 
     for (TypeElement type : beanCandidates) {
       String fqcn = type.getQualifiedName().toString();
-      if (checkedTypes.add(fqcn) && !isGeneratedType(fqcn)) {
+      if (checkedTypes.add(fqcn) && !isGeneratedType(type)) {
         inspectType(type);
       }
     }
@@ -154,7 +165,7 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
     }
     for (TypeElement dto : dtoCandidates) {
       String fqcn = dto.getQualifiedName().toString();
-      if (checkedTypes.add("dto:" + fqcn) && !isGeneratedType(fqcn)) {
+      if (checkedTypes.add("dto:" + fqcn) && !isGeneratedType(dto)) {
         boolean allowOptionalFields = !hasAnnotation(dto, JSON_ANN);
         inspectDto(dto, allowOptionalFields);
       }
@@ -376,18 +387,15 @@ public class AppHygieneAotExtension implements KestrelAotExtension {
     return false;
   }
 
-  private static boolean isGeneratedType(String fqcn) {
-    return fqcn.startsWith("io.kestrel.generated.")
-        || fqcn.endsWith("_RouteProvider")
-        || fqcn.endsWith("_Impl")
-        || fqcn.endsWith("_AotApplication")
-        || fqcn.endsWith("_RowMapper")
-        || fqcn.endsWith("_Validator")
-        || fqcn.endsWith("_ConfigReader")
-        || fqcn.endsWith("_HttpClientImpl");
+  private static boolean isGeneratedType(TypeElement type) {
+    return type.getAnnotation(javax.annotation.processing.Generated.class) != null
+        || type.getQualifiedName().toString().startsWith("io.kestrel.generated.");
   }
 
   private void report(Element element, String message) {
+    if (severity == Diagnostic.Kind.ERROR) {
+      hasErrors = true;
+    }
     requireEnv().getMessager().printMessage(severity, message, element);
   }
 }

@@ -73,6 +73,9 @@ final class JdbcBoundaryValidator {
 
   static boolean validateRowMapperDeclarations(
       RoundEnvironment roundEnv, Set<String> checkedTypes, ProcessingEnvironment env) {
+    if (env.getElementUtils().getTypeElement(ROW_MAPPER_FQN) == null) {
+      return true;
+    }
     boolean ok = true;
     for (Element root : roundEnv.getRootElements()) {
       if (root instanceof TypeElement te && !checkTypeDeclarations(te, checkedTypes, env)) {

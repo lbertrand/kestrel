@@ -66,7 +66,7 @@ class CacheAotExtensionTest {
         .generatedSourceFile("com.example.App_CacheFactory")
         .contentsAsUtf8String()
         .contains(
-            "Cache.<String, String>builder(\"users\").maxSize(500).ttl(Duration.parse(\"PT10M\")).build()");
+            "Cache.<String, String>builder(\"users\").maxSize(500).ttl(Duration.ofSeconds(600L)).build()");
 
     var appSource =
         assertThat(compilation)

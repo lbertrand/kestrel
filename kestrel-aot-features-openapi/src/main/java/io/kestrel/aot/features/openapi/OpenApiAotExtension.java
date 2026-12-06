@@ -7,15 +7,11 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
-import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 import javax.tools.FileObject;
 import javax.tools.StandardLocation;
 
@@ -34,6 +30,8 @@ import io.kestrel.aot.openapi.OpenApiUiMode;
 import io.kestrel.aot.openapi.Operation;
 import io.kestrel.aot.openapi.Schema;
 import io.kestrel.aot.openapi.Tag;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.AnnotationMirrors;
 import io.kestrel.openapi.OpenApiDocument;
 
 import com.google.auto.service.AutoService;
@@ -47,7 +45,7 @@ import org.jspecify.annotations.Nullable;
  * resources at build time, and contributes direct {@code io.kestrel.openapi.OpenApi} route wiring.
  */
 @AutoService(KestrelAotExtension.class)
-public class OpenApiAotExtension implements KestrelAotExtension {
+public class OpenApiAotExtension extends AbstractKestrelAotExtension {
 
   static final String JSON_RESOURCE = "META-INF/kestrel/openapi.json";
   static final String YAML_RESOURCE = "META-INF/kestrel/openapi.yaml";
@@ -56,15 +54,8 @@ public class OpenApiAotExtension implements KestrelAotExtension {
   private static final ClassName RUNTIME_OPENAPI = ClassName.get("io.kestrel.openapi", "OpenApi");
   private static final ClassName RUNTIME_UI = ClassName.get("io.kestrel.openapi", "OpenApiUi");
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private @Nullable OpenApiSpec openApiSpec;
-  private boolean hasErrors;
   private final Map<String, TypeElement> controllersByFqn = new LinkedHashMap<>();
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -91,7 +82,7 @@ public class OpenApiAotExtension implements KestrelAotExtension {
 
   @Override
   public void generate() throws IOException {
-    if (openApiSpec == null || hasErrors) {
+    if (openApiSpec == null || hasErrors()) {
       return;
     }
     List<TypeElement> sortedControllers = new ArrayList<>(controllersByFqn.values());
@@ -104,7 +95,7 @@ public class OpenApiAotExtension implements KestrelAotExtension {
 
   @Override
   public List<CodeBlock> contributeToApplication(String builderVar) {
-    if (openApiSpec == null || hasErrors) {
+    if (openApiSpec == null || hasErrors()) {
       return List.of();
     }
     CodeBlock.Builder stmt =
@@ -142,20 +133,20 @@ public class OpenApiAotExtension implements KestrelAotExtension {
 
   private void analyzeOpenApiType(TypeElement typeElement) {
     if (typeElement.getAnnotation(Kestrel.class) == null) {
-      error("@OpenApi must be declared on a class annotated with @Kestrel", typeElement);
+      error(typeElement, "@OpenApi must be declared on a class annotated with @Kestrel");
       return;
     }
     if (openApiSpec != null) {
-      error("Duplicate @OpenApi declaration on " + typeElement.getQualifiedName(), typeElement);
+      error(typeElement, "Duplicate @OpenApi declaration on " + typeElement.getQualifiedName());
       return;
     }
     OpenApi ann = typeElement.getAnnotation(OpenApi.class);
     if (ann.title().isBlank() || ann.version().isBlank()) {
       error(
+          typeElement,
           ann.title().isBlank()
               ? "@OpenApi title must not be blank"
-              : "@OpenApi version must not be blank",
-          typeElement);
+              : "@OpenApi version must not be blank");
       return;
     }
     buildSpecIfValid(ann, typeElement);
@@ -169,11 +160,11 @@ public class OpenApiAotExtension implements KestrelAotExtension {
       return;
     }
     if (jsonPath.equals(yamlPath)) {
-      error("@OpenApi jsonPath and yamlPath must be distinct: " + jsonPath, typeElement);
+      error(typeElement, "@OpenApi jsonPath and yamlPath must be distinct: " + jsonPath);
       return;
     }
     if (ann.ui() != OpenApiUiMode.NONE && (uiPath.equals(jsonPath) || uiPath.equals(yamlPath))) {
-      error("@OpenApi uiPath must be distinct from jsonPath and yamlPath: " + uiPath, typeElement);
+      error(typeElement, "@OpenApi uiPath must be distinct from jsonPath and yamlPath: " + uiPath);
       return;
     }
     List<String> servers = normalizeServers(ann.servers(), typeElement);
@@ -194,7 +185,7 @@ public class OpenApiAotExtension implements KestrelAotExtension {
   private @Nullable String validateRoutePath(String name, String value, Element target) {
     String trimmed = value.trim();
     if (trimmed.isEmpty() || !trimmed.startsWith("/")) {
-      error(name + " must start with '/': " + value, target);
+      error(target, name + " must start with '/': " + value);
       return null;
     }
     return trimmed;
@@ -204,7 +195,7 @@ public class OpenApiAotExtension implements KestrelAotExtension {
     List<String> servers = new ArrayList<>(rawServers.length);
     for (String server : rawServers) {
       if (server == null || server.isBlank()) {
-        error("@OpenApi servers must not contain blank entries", target);
+        error(target, "@OpenApi servers must not contain blank entries");
         return null;
       }
       servers.add(server.trim());
@@ -230,20 +221,10 @@ public class OpenApiAotExtension implements KestrelAotExtension {
 
   private void registerController(TypeElement controller) {
     if (controller.getKind() != ElementKind.CLASS
-        || hasAnnotationFqn(controller, HTTP_CLIENT_ANN)) {
+        || AnnotationMirrors.hasAnnotation(controller, HTTP_CLIENT_ANN)) {
       return;
     }
     controllersByFqn.putIfAbsent(controller.getQualifiedName().toString(), controller);
-  }
-
-  private static boolean hasAnnotationFqn(Element element, String fqn) {
-    for (AnnotationMirror mirror : element.getAnnotationMirrors()) {
-      if (mirror.getAnnotationType().asElement() instanceof TypeElement annType
-          && annType.getQualifiedName().toString().equals(fqn)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private void writeResource(String path, String content) throws IOException {
@@ -252,15 +233,6 @@ public class OpenApiAotExtension implements KestrelAotExtension {
     try (Writer writer = fileObject.openWriter()) {
       writer.write(content);
     }
-  }
-
-  private void error(String message, Element element) {
-    hasErrors = true;
-    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
-  }
-
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv);
   }
 
   record OpenApiSpec(

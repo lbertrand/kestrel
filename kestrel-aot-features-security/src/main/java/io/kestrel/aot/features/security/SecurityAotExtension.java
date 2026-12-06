@@ -4,16 +4,14 @@ import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
+import javax.lang.model.element.VariableElement;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Delete;
@@ -28,27 +26,30 @@ import io.kestrel.aot.security.Authenticated;
 import io.kestrel.aot.security.Authorize;
 import io.kestrel.aot.security.RequiresPermission;
 import io.kestrel.aot.security.RolesAllowed;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.ElementSupport;
 
 import com.google.auto.service.AutoService;
-import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Compile-time {@link KestrelAotExtension} generating {@code KestrelSecurityFilter} and registering
- * {@code Security.exceptionMapper()} when security annotations are active in a {@code @Kestrel}
- * application.
+ * it at canonical order {@code -1000} alongside {@code Security.exceptionMapper()} when security
+ * annotations or {@code Principal} parameters are active in a {@code @Kestrel} application.
  */
 @AutoService(KestrelAotExtension.class)
-public class SecurityAotExtension implements KestrelAotExtension {
+public class SecurityAotExtension extends AbstractKestrelAotExtension {
 
   private static final String GENERATED_PACKAGE = "io.kestrel.generated";
   private static final String GENERATED_FILTER = "KestrelSecurityFilter";
-  private static final ClassName FILTER_ANN = ClassName.get("io.kestrel.aot.annotations", "Filter");
+  private static final String GENERATED_FILTER_FQN = GENERATED_PACKAGE + "." + GENERATED_FILTER;
+  private static final String PRINCIPAL_FQN = "io.kestrel.security.Principal";
+  private static final ClassName SINGLETON_ANN =
+      ClassName.get("io.kestrel.aot.annotations", "Singleton");
   private static final ClassName INJECT_ANN = ClassName.get("io.kestrel.aot.annotations", "Inject");
   private static final ClassName KESTREL_FILTER = ClassName.get("io.kestrel", "KestrelFilter");
   private static final ClassName KESTREL_REQ = ClassName.get("io.kestrel", "KestrelRequest");
@@ -63,19 +64,13 @@ public class SecurityAotExtension implements KestrelAotExtension {
   private static final List<Class<? extends Annotation>> ROUTE_VERBS =
       List.of(Get.class, Post.class, Put.class, Delete.class, Patch.class);
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> validatedElements = new HashSet<>();
-  private boolean hasKestrelApp;
   private boolean securityActive;
   private boolean filterGenerated;
 
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
-  }
-
   @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
+  public int order() {
+    return -1000;
   }
 
   @Override
@@ -85,24 +80,46 @@ public class SecurityAotExtension implements KestrelAotExtension {
         RolesAllowed.class.getName(),
         RequiresPermission.class.getName(),
         Authorize.class.getName(),
+        Get.class.getName(),
+        Post.class.getName(),
+        Put.class.getName(),
+        Delete.class.getName(),
+        Patch.class.getName(),
         Kestrel.class.getName());
   }
 
   @Override
   public void analyze(RoundEnvironment roundEnv) {
-    for (Element el : roundEnv.getElementsAnnotatedWith(Kestrel.class)) {
-      if (el.getKind() == ElementKind.CLASS) {
-        hasKestrelApp = true;
-      }
-    }
+    trackApplication(roundEnv);
     if (!securityActive) {
       securityActive =
           !roundEnv.getElementsAnnotatedWith(Authenticated.class).isEmpty()
               || !roundEnv.getElementsAnnotatedWith(RolesAllowed.class).isEmpty()
               || !roundEnv.getElementsAnnotatedWith(RequiresPermission.class).isEmpty()
-              || !roundEnv.getElementsAnnotatedWith(Authorize.class).isEmpty();
+              || !roundEnv.getElementsAnnotatedWith(Authorize.class).isEmpty()
+              || hasPrincipalRouteParam(roundEnv);
     }
     validateSecurityTargets(roundEnv);
+  }
+
+  private boolean hasPrincipalRouteParam(RoundEnvironment roundEnv) {
+    for (Class<? extends Annotation> verb : ROUTE_VERBS) {
+      for (Element el : roundEnv.getElementsAnnotatedWith(verb)) {
+        if (el instanceof ExecutableElement method && declaresPrincipalParam(method)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean declaresPrincipalParam(ExecutableElement method) {
+    for (VariableElement param : method.getParameters()) {
+      if (ElementSupport.isType(ElementSupport.unwrapOptional(param.asType()), PRINCIPAL_FQN)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void validateSecurityTargets(RoundEnvironment roundEnv) {
@@ -147,7 +164,7 @@ public class SecurityAotExtension implements KestrelAotExtension {
     }
   }
 
-  private static boolean isControllerClass(@Nullable Element enclosing) {
+  private static boolean isControllerClass(@org.jspecify.annotations.Nullable Element enclosing) {
     return enclosing instanceof TypeElement te && te.getKind() == ElementKind.CLASS;
   }
 
@@ -169,44 +186,51 @@ public class SecurityAotExtension implements KestrelAotExtension {
     return false;
   }
 
-  private static String elementKey(Element el) {
+  private String elementKey(Element el) {
     if (el instanceof TypeElement te) {
       return "T:" + te.getQualifiedName();
     }
-    Element enclosing = el.getEnclosingElement();
-    String owner = enclosing instanceof TypeElement te ? te.getQualifiedName().toString() : "";
-    return "M:" + owner + "#" + el;
-  }
-
-  private void error(Element element, String message) {
-    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+    return "M:"
+        + ElementSupport.methodSignatureKey((ExecutableElement) el, requireEnv().getTypeUtils());
   }
 
   @Override
   public void generateInitial() throws IOException {
-    if (!hasKestrelApp || !securityActive || filterGenerated) {
+    if (!hasApplication() || !securityActive || hasErrors() || filterGenerated) {
       return;
     }
     filterGenerated = true;
-    generateSecurityFilter().writeTo(Objects.requireNonNull(processingEnv).getFiler());
+    generateSecurityFilter().writeTo(requireEnv().getFiler());
   }
 
   @Override
   public void generate() {}
 
   @Override
+  public Set<TypeElement> requiredBeans() {
+    if (!hasApplication() || !securityActive || hasErrors()) {
+      return Set.of();
+    }
+    TypeElement filterType = findTypeElement(GENERATED_FILTER_FQN);
+    return filterType != null ? Set.of(filterType) : Set.of();
+  }
+
+  @Override
   public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
-    if (!hasKestrelApp || !securityActive) {
+    if (!hasApplication() || !securityActive || hasErrors()) {
       return List.of();
+    }
+    TypeElement filterType = findTypeElement(GENERATED_FILTER_FQN);
+    if (filterType != null) {
+      return List.of(
+          CodeBlock.of("$L.filter($L);\n", builderVar, wiring.resolve(filterType)),
+          CodeBlock.of("$L.exceptionMapper($T.exceptionMapper());\n", builderVar, SECURITY));
     }
     return List.of(
         CodeBlock.of("$L.exceptionMapper($T.exceptionMapper());\n", builderVar, SECURITY));
   }
 
   private JavaFile generateSecurityFilter() {
-    AnnotationSpec filterAnnotation =
-        AnnotationSpec.builder(FILTER_ANN).addMember("order", "$L", -1000).build();
-
     MethodSpec ctor =
         MethodSpec.constructorBuilder()
             .addAnnotation(INJECT_ANN)
@@ -227,7 +251,8 @@ public class SecurityAotExtension implements KestrelAotExtension {
 
     TypeSpec type =
         TypeSpec.classBuilder(GENERATED_FILTER)
-            .addAnnotation(filterAnnotation)
+            .addAnnotation(ElementSupport.generatedAnnotation())
+            .addAnnotation(SINGLETON_ANN)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(KESTREL_FILTER)
             .addField(KESTREL_FILTER, "delegate", Modifier.PRIVATE, Modifier.FINAL)

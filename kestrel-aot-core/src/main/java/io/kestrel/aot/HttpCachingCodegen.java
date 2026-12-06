@@ -8,11 +8,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
 import io.kestrel.aot.annotations.CacheControl;
-import io.kestrel.aot.annotations.Delete;
-import io.kestrel.aot.annotations.Get;
-import io.kestrel.aot.annotations.Patch;
-import io.kestrel.aot.annotations.Post;
-import io.kestrel.aot.annotations.Put;
+import io.kestrel.aot.support.RouteMetadata;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -24,23 +20,27 @@ import org.jspecify.annotations.Nullable;
  */
 final class HttpCachingCodegen {
 
-  private static final ClassName HTTP_HEADER_NAMES =
-      ClassName.get("io.kestrel.http", "HttpHeaderNames");
+  static final ClassName HTTP_HEADER_NAMES = ClassName.get("io.kestrel.http", "HttpHeaderNames");
 
   private HttpCachingCodegen() {}
 
-  static void emitCacheControlHeader(
-      CodeBlock.Builder lambdaBody, TypeElement controller, ExecutableElement method) {
+  static @Nullable String resolveHeaderValue(TypeElement controller, ExecutableElement method) {
     CacheControl ann = method.getAnnotation(CacheControl.class);
     if (ann == null) {
       ann = controller.getAnnotation(CacheControl.class);
     }
     if (ann == null || ann.etag() || validateAndFormat(ann) != null) {
-      return;
+      return null;
     }
     String header = formatHeader(ann);
-    if (!header.isEmpty()) {
-      lambdaBody.addStatement("res.header($T.CACHE_CONTROL, $S)", HTTP_HEADER_NAMES, header);
+    return header.isEmpty() ? null : header;
+  }
+
+  static void emitCacheControlHeader(
+      CodeBlock.Builder lambdaBody, @Nullable String headerValue, String resVar) {
+    if (headerValue != null) {
+      lambdaBody.addStatement(
+          "$L.header($T.CACHE_CONTROL, $S)", resVar, HTTP_HEADER_NAMES, headerValue);
     }
   }
 
@@ -92,50 +92,11 @@ final class HttpCachingCodegen {
   }
 
   static @Nullable RouteTarget resolveRouteTarget(String basePath, ExecutableElement method) {
-    String normBase = normalizeBase(basePath);
-    Get get = method.getAnnotation(Get.class);
-    if (get != null) {
-      return new RouteTarget("GET", joinPaths(normBase, get.value()));
+    RouteMetadata.RouteVerb rv = RouteMetadata.resolveVerb(method);
+    if (rv == null) {
+      return null;
     }
-    Post post = method.getAnnotation(Post.class);
-    if (post != null) {
-      return new RouteTarget("POST", joinPaths(normBase, post.value()));
-    }
-    Put put = method.getAnnotation(Put.class);
-    if (put != null) {
-      return new RouteTarget("PUT", joinPaths(normBase, put.value()));
-    }
-    Delete delete = method.getAnnotation(Delete.class);
-    if (delete != null) {
-      return new RouteTarget("DELETE", joinPaths(normBase, delete.value()));
-    }
-    Patch patch = method.getAnnotation(Patch.class);
-    if (patch != null) {
-      return new RouteTarget("PATCH", joinPaths(normBase, patch.value()));
-    }
-    return null;
-  }
-
-  static String normalizeBase(String raw) {
-    String trimmed = raw.trim();
-    if (!trimmed.isEmpty() && !trimmed.startsWith("/")) {
-      trimmed = "/" + trimmed;
-    }
-    while (trimmed.endsWith("/") && trimmed.length() > 1) {
-      trimmed = trimmed.substring(0, trimmed.length() - 1);
-    }
-    return trimmed;
-  }
-
-  private static String joinPaths(String base, String sub) {
-    String s = sub.trim();
-    if (s.isEmpty() || "/".equals(s)) {
-      return base.isEmpty() ? "/" : base;
-    }
-    if (!s.startsWith("/")) {
-      s = "/" + s;
-    }
-    return "/".equals(base) ? s : base + s;
+    return new RouteTarget(rv.httpMethod(), RouteMetadata.joinPaths(basePath, rv.subPath()));
   }
 
   record RouteTarget(String verb, String fullPath) {}

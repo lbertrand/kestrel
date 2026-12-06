@@ -37,15 +37,7 @@ public class JsonMediaGenerator implements MediaGenerator {
   }
 
   private boolean isJsonMarker(AnnotationMirror ann) {
-    String name = ann.getAnnotationType().toString();
-    if ("io.kestrel.aot.annotations.Text".equals(name)) {
-      return false;
-    }
-    if ("io.kestrel.json.Json".equals(name) || name.endsWith(".Json")) {
-      return true;
-    }
-    return ann.getAnnotationType().asElement().getAnnotationMirrors().stream()
-        .anyMatch(m -> m.getAnnotationType().toString().endsWith(".MediaMarker"));
+    return "io.kestrel.json.Json".equals(ann.getAnnotationType().toString());
   }
 
   @Override

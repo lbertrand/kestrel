@@ -277,7 +277,8 @@ final class ExceptionHandlerCodegen {
     CodeBlock.Builder body = CodeBlock.builder();
     TypeMirror returnType = meta.method().getReturnType();
     if (MediaProcessor.isResponseType(returnType)) {
-      MediaProcessor.generateResponseWrite(body, call, returnType, mediaContext);
+      MediaProcessor.generateResponseWrite(
+          body, call, meta.method(), returnType, mediaContext, "res");
       return body.build();
     }
     if (returnType.getKind() == TypeKind.VOID) {
@@ -298,8 +299,8 @@ final class ExceptionHandlerCodegen {
       body.addStatement("res.problem($L)", call);
       return body.build();
     }
-    MediaGenerator gen = mediaContext.typeToGenerator.get(typeKey);
-    String fieldName = mediaContext.typeToField.get(typeKey);
+    MediaGenerator gen = mediaContext.returnGeneratorFor(meta.method(), returnType);
+    String fieldName = mediaContext.returnFieldFor(meta.method(), returnType);
     if (gen != null && fieldName != null) {
       body.addStatement("res.status($L)", meta.status());
       body.add(gen.generateWrite(fieldName, "res", call));

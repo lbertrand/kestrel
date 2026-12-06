@@ -62,7 +62,7 @@ class JsonMediaGeneratorExtraTest {
   }
 
   @Test
-  void shouldSupportCustomMetaAnnotation() {
+  void shouldNotClaimArbitraryCustomMediaMarkerAnnotation() {
     JavaFileObject customAnno =
         JavaFileObjects.forSourceLines(
             "com.example.CustomJson",
@@ -89,15 +89,51 @@ class JsonMediaGeneratorExtraTest {
             .withClasspath(getTestClasspath())
             .compile(customAnno, controller);
 
+    assertThat(compilation).failed();
+    assertThat(compilation).hadErrorContaining("No media support found");
+  }
+
+  @Test
+  void shouldUnwrapArrayPageCursorPageAndCustomGenericWrappers() {
+    JavaFileObject item =
+        JavaFileObjects.forSourceLines(
+            "com.example.ItemDto", "package com.example;", "public record ItemDto(String name) {}");
+    JavaFileObject envelope =
+        JavaFileObjects.forSourceLines(
+            "com.example.Envelope",
+            "package com.example;",
+            "public record Envelope<T>(T payload) {}");
+    JavaFileObject controller =
+        JavaFileObjects.forSourceLines(
+            "com.example.WrapperController",
+            "package com.example;",
+            "import io.kestrel.CursorPage;",
+            "import io.kestrel.Page;",
+            "import io.kestrel.aot.annotations.*;",
+            "import io.kestrel.json.Json;",
+            "@Path(\"/wrappers\")",
+            "@Json",
+            "public class WrapperController {",
+            "  @Get(\"/arr\") public ItemDto[] arr() { return new ItemDto[0]; }",
+            "  @Get(\"/page\") public Page<ItemDto> page() { return null; }",
+            "  @Get(\"/cursor\") public CursorPage<ItemDto> cursor() { return null; }",
+            "  @Get(\"/env\") public Envelope<ItemDto> env() { return null; }",
+            "}");
+
+    Compilation compilation =
+        javac()
+            .withProcessors(new KestrelAotProcessor())
+            .withClasspath(getTestClasspath())
+            .compile(item, envelope, controller);
+
     assertThat(compilation).succeeded();
-    assertThat(compilation)
-        .generatedSourceFile("com.example.CustomController_RouteProvider")
-        .contentsAsUtf8String()
-        .contains("JsonCodec.of(String.class)");
-    assertThat(compilation)
-        .generatedSourceFile("com.example.CustomController_RouteProvider")
-        .contentsAsUtf8String()
-        .contains("res.send(controller.get(), STRING_ADAPTER)");
+    var importsSource =
+        assertThat(compilation)
+            .generatedSourceFile("io.kestrel.generated.AvajeJsonImports")
+            .contentsAsUtf8String();
+    importsSource.contains("com.example.ItemDto.class");
+    importsSource.contains("com.example.Envelope.class");
+    importsSource.contains("@Generated(\"io.kestrel.aot\")");
   }
 
   @Test

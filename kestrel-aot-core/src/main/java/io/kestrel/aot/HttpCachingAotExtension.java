@@ -3,26 +3,35 @@ package io.kestrel.aot;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.HttpCachingCodegen.RouteTarget;
 import io.kestrel.aot.annotations.CacheControl;
 import io.kestrel.aot.annotations.Compress;
+import io.kestrel.aot.annotations.Delete;
+import io.kestrel.aot.annotations.Get;
 import io.kestrel.aot.annotations.Kestrel;
+import io.kestrel.aot.annotations.Patch;
 import io.kestrel.aot.annotations.Path;
+import io.kestrel.aot.annotations.Post;
+import io.kestrel.aot.annotations.Put;
 import io.kestrel.aot.annotations.Sse;
 import io.kestrel.aot.api.BeanWiringContext;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.DurationSupport;
+import io.kestrel.aot.support.ElementSupport;
+import io.kestrel.aot.support.RouteMetadata;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -31,42 +40,56 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Compile-time {@link KestrelAotExtension} validating {@link Compress} and {@link CacheControl}
- * annotations and wiring {@code CompressionFilter} / {@code ConditionalGetFilter} into {@code
- * *_AotApplication}.
+ * annotations and wiring non-stacking {@code CompressionFilter} / {@code ConditionalGetFilter} into
+ * {@code *_AotApplication} using effective per-route precedence ({@code method > controller >
+ * app}).
  */
 @AutoService(KestrelAotExtension.class)
-public class HttpCachingAotExtension implements KestrelAotExtension {
+public class HttpCachingAotExtension extends AbstractKestrelAotExtension {
 
   private static final ClassName COMPRESSION_FILTER =
       ClassName.get("io.kestrel.http", "CompressionFilter");
   private static final ClassName CONDITIONAL_GET_FILTER =
       ClassName.get("io.kestrel.http", "ConditionalGetFilter");
   private static final ClassName CACHE_CONTROL = ClassName.get("io.kestrel.http", "CacheControl");
-  private static final ClassName DURATION = ClassName.get(Duration.class);
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedCompress = new HashSet<>();
   private final Set<String> analyzedCacheControl = new HashSet<>();
-  private final List<CompressSpec> compressSpecs = new ArrayList<>();
-  private final List<ConditionalSpec> conditionalSpecs = new ArrayList<>();
-  private boolean hasKestrelApp;
-  private boolean hasErrors;
+  private final Set<String> seenControllers = new HashSet<>();
+  private final Map<TypeElement, List<ExecutableElement>> controllerRoutes = new HashMap<>();
+  private final Map<TypeElement, Compress> controllerCompress = new HashMap<>();
+  private final Map<ExecutableElement, Compress> methodCompress = new HashMap<>();
+  private final Map<TypeElement, CacheControl> controllerCacheControl = new HashMap<>();
+  private final Map<ExecutableElement, CacheControl> methodCacheControl = new HashMap<>();
+  private @Nullable Compress appCompress;
 
   @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
+  public int order() {
+    return -500;
   }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
-    return Set.of(Compress.class.getName(), CacheControl.class.getName(), Kestrel.class.getName());
+    return Set.of(
+        Compress.class.getName(),
+        CacheControl.class.getName(),
+        Kestrel.class.getName(),
+        Path.class.getName(),
+        Get.class.getName(),
+        Post.class.getName(),
+        Put.class.getName(),
+        Delete.class.getName(),
+        Patch.class.getName());
   }
 
   @Override
   public void analyze(RoundEnvironment roundEnv) {
-    for (Element el : roundEnv.getElementsAnnotatedWith(Kestrel.class)) {
-      if (el.getKind() == ElementKind.CLASS) {
-        hasKestrelApp = true;
+    trackApplication(roundEnv);
+    for (Element el : roundEnv.getElementsAnnotatedWith(Path.class)) {
+      if (el instanceof TypeElement controller
+          && controller.getKind() != ElementKind.INTERFACE
+          && seenControllers.add(controller.getQualifiedName().toString())) {
+        collectControllerRoutes(controller);
       }
     }
     for (Element el : roundEnv.getElementsAnnotatedWith(Compress.class)) {
@@ -82,20 +105,160 @@ public class HttpCachingAotExtension implements KestrelAotExtension {
 
   @Override
   public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
-    if (!hasKestrelApp || hasErrors || (compressSpecs.isEmpty() && conditionalSpecs.isEmpty())) {
+    if (!hasApplication() || hasErrors()) {
       return List.of();
     }
     List<CodeBlock> blocks = new ArrayList<>();
-    compressSpecs.stream()
+    buildCompressionSpecs().stream()
         .sorted(
             Comparator.comparingInt(CompressSpec::scopeOrder).thenComparing(CompressSpec::sortKey))
         .forEach(spec -> blocks.add(emitCompressionFilter(builderVar, spec)));
-    conditionalSpecs.stream()
+    buildConditionalSpecs().stream()
         .sorted(
             Comparator.comparingInt(ConditionalSpec::scopeOrder)
                 .thenComparing(ConditionalSpec::sortKey))
         .forEach(spec -> blocks.add(emitConditionalFilter(builderVar, spec)));
     return blocks;
+  }
+
+  private void collectControllerRoutes(TypeElement controller) {
+    List<ExecutableElement> routes = new ArrayList<>();
+    for (Element enclosed : controller.getEnclosedElements()) {
+      if (enclosed instanceof ExecutableElement method
+          && RouteMetadata.resolveVerb(method) != null) {
+        routes.add(method);
+      }
+    }
+    controllerRoutes.put(controller, routes);
+  }
+
+  private List<CompressSpec> buildCompressionSpecs() {
+    List<CompressSpec> specs = new ArrayList<>();
+    boolean hasOverrides = !controllerCompress.isEmpty() || !methodCompress.isEmpty();
+    if (appCompress != null && !hasOverrides) {
+      specs.add(new CompressSpec(0, "*", null, null, null, appCompress.minBytes()));
+      return specs;
+    }
+    if (appCompress == null) {
+      addControllerPrefixSpecs(specs);
+    }
+    for (Map.Entry<TypeElement, List<ExecutableElement>> entry : controllerRoutes.entrySet()) {
+      addExpandedRouteCompressSpecs(specs, entry.getKey(), entry.getValue(), hasOverrides);
+    }
+    return specs;
+  }
+
+  private void addControllerPrefixSpecs(List<CompressSpec> specs) {
+    for (Map.Entry<TypeElement, Compress> entry : controllerCompress.entrySet()) {
+      TypeElement controller = entry.getKey();
+      if (!hasMethodCompressOverride(controller)) {
+        String prefix =
+            RouteMetadata.normalizeBase(
+                Objects.requireNonNull(controller.getAnnotation(Path.class)).value());
+        String effectivePrefix = prefix.isEmpty() ? "/" : prefix;
+        specs.add(
+            new CompressSpec(
+                1, effectivePrefix, null, null, effectivePrefix, entry.getValue().minBytes()));
+      }
+    }
+  }
+
+  private void addExpandedRouteCompressSpecs(
+      List<CompressSpec> specs,
+      TypeElement controller,
+      List<ExecutableElement> routes,
+      boolean hasOverrides) {
+    Compress ctrlAnn = controllerCompress.get(controller);
+    boolean expandRoutes =
+        (appCompress != null && hasOverrides)
+            || (ctrlAnn != null && hasMethodCompressOverride(controller));
+    if (!expandRoutes && ctrlAnn != null) {
+      return;
+    }
+    String base = Objects.requireNonNull(controller.getAnnotation(Path.class)).value();
+    for (ExecutableElement method : routes) {
+      if (method.getAnnotation(Sse.class) != null) {
+        continue;
+      }
+      Compress effective = resolveEffectiveCompress(method, ctrlAnn, expandRoutes);
+      if (effective != null) {
+        RouteTarget target =
+            Objects.requireNonNull(HttpCachingCodegen.resolveRouteTarget(base, method));
+        specs.add(
+            new CompressSpec(
+                2,
+                target.verb() + ":" + target.fullPath(),
+                target.verb(),
+                target.fullPath(),
+                null,
+                effective.minBytes()));
+      }
+    }
+  }
+
+  private @Nullable Compress resolveEffectiveCompress(
+      ExecutableElement method, @Nullable Compress ctrlAnn, boolean expandRoutes) {
+    Compress methodAnn = methodCompress.get(method);
+    if (methodAnn != null) {
+      return methodAnn;
+    }
+    if (!expandRoutes) {
+      return null;
+    }
+    return ctrlAnn != null ? ctrlAnn : appCompress;
+  }
+
+  private boolean hasMethodCompressOverride(TypeElement controller) {
+    for (ExecutableElement method : controllerRoutes.getOrDefault(controller, List.of())) {
+      if (methodCompress.containsKey(method)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private List<ConditionalSpec> buildConditionalSpecs() {
+    List<ConditionalSpec> specs = new ArrayList<>();
+    for (Map.Entry<TypeElement, List<ExecutableElement>> entry : controllerRoutes.entrySet()) {
+      TypeElement controller = entry.getKey();
+      CacheControl ctrlAnn = controllerCacheControl.get(controller);
+      boolean hasMethodOverrides = hasMethodCacheOverride(controller);
+      String base = Objects.requireNonNull(controller.getAnnotation(Path.class)).value();
+      if (ctrlAnn != null && ctrlAnn.etag() && !hasMethodOverrides) {
+        String prefix = RouteMetadata.normalizeBase(base);
+        String effectivePrefix = prefix.isEmpty() ? "/" : prefix;
+        specs.add(new ConditionalSpec(1, effectivePrefix, null, null, effectivePrefix, ctrlAnn));
+        continue;
+      }
+      for (ExecutableElement method : entry.getValue()) {
+        if (method.getAnnotation(Sse.class) != null) {
+          continue;
+        }
+        CacheControl effective = methodCacheControl.getOrDefault(method, ctrlAnn);
+        if (effective != null && effective.etag()) {
+          RouteTarget target =
+              Objects.requireNonNull(HttpCachingCodegen.resolveRouteTarget(base, method));
+          specs.add(
+              new ConditionalSpec(
+                  2,
+                  target.verb() + ":" + target.fullPath(),
+                  target.verb(),
+                  target.fullPath(),
+                  null,
+                  effective));
+        }
+      }
+    }
+    return specs;
+  }
+
+  private boolean hasMethodCacheOverride(TypeElement controller) {
+    for (ExecutableElement method : controllerRoutes.getOrDefault(controller, List.of())) {
+      if (methodCacheControl.containsKey(method)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void analyzeCompressElement(Element el) {
@@ -107,19 +270,21 @@ public class HttpCachingAotExtension implements KestrelAotExtension {
         return;
       }
       if (typeEl.getAnnotation(Kestrel.class) != null) {
-        compressSpecs.add(new CompressSpec(0, "*", null, null, null, ann.minBytes()));
+        appCompress = ann;
         return;
       }
-      Path path = typeEl.getAnnotation(Path.class);
-      if (path != null) {
-        String prefix = HttpCachingCodegen.normalizeBase(path.value());
-        compressSpecs.add(new CompressSpec(1, prefix, null, null, prefix, ann.minBytes()));
+      if (typeEl.getAnnotation(Path.class) != null) {
+        controllerCompress.put(typeEl, ann);
         return;
       }
       error(typeEl, "@Compress on a class requires @Kestrel or @Path");
       return;
     }
-    if (el instanceof ExecutableElement method && analyzedCompress.add(methodKey(method))) {
+    String key =
+        el instanceof ExecutableElement method
+            ? ElementSupport.methodSignatureKey(method, requireEnv().getTypeUtils())
+            : "";
+    if (el instanceof ExecutableElement method && analyzedCompress.add(key)) {
       analyzeCompressMethod(method);
     }
   }
@@ -151,14 +316,7 @@ public class HttpCachingAotExtension implements KestrelAotExtension {
       error(method, "@Compress minBytes must be >= 0");
       return;
     }
-    compressSpecs.add(
-        new CompressSpec(
-            2,
-            target.verb() + ":" + target.fullPath(),
-            target.verb(),
-            target.fullPath(),
-            null,
-            ann.minBytes()));
+    methodCompress.put(method, ann);
   }
 
   private void analyzeCacheControlElement(Element el) {
@@ -175,13 +333,14 @@ public class HttpCachingAotExtension implements KestrelAotExtension {
         error(typeEl, validationError);
         return;
       }
-      if (ann.etag()) {
-        String prefix = HttpCachingCodegen.normalizeBase(path.value());
-        conditionalSpecs.add(new ConditionalSpec(1, prefix, null, null, prefix, ann));
-      }
+      controllerCacheControl.put(typeEl, ann);
       return;
     }
-    if (el instanceof ExecutableElement method && analyzedCacheControl.add(methodKey(method))) {
+    String key =
+        el instanceof ExecutableElement method
+            ? ElementSupport.methodSignatureKey(method, requireEnv().getTypeUtils())
+            : "";
+    if (el instanceof ExecutableElement method && analyzedCacheControl.add(key)) {
       analyzeCacheControlMethod(method);
     }
   }
@@ -214,16 +373,7 @@ public class HttpCachingAotExtension implements KestrelAotExtension {
       error(method, "@CacheControl(etag = true) is not supported on @Sse routes");
       return;
     }
-    if (ann.etag()) {
-      conditionalSpecs.add(
-          new ConditionalSpec(
-              2,
-              target.verb() + ":" + target.fullPath(),
-              target.verb(),
-              target.fullPath(),
-              null,
-              ann));
-    }
+    methodCacheControl.put(method, ann);
   }
 
   private static CodeBlock emitCompressionFilter(String builderVar, CompressSpec spec) {
@@ -283,7 +433,8 @@ public class HttpCachingAotExtension implements KestrelAotExtension {
       b.add(".isPublic()");
     }
     if (!ann.maxAge().isBlank()) {
-      b.add(".maxAge($T.parse($S))", DURATION, ann.maxAge().trim());
+      Duration maxAge = Duration.parse(ann.maxAge().trim());
+      b.add(".maxAge(").add(DurationSupport.toCodeBlock(maxAge)).add(")");
     }
     if (ann.mustRevalidate()) {
       b.add(".mustRevalidate()");
@@ -295,19 +446,6 @@ public class HttpCachingAotExtension implements KestrelAotExtension {
   private static boolean isPrivateOrStatic(ExecutableElement method) {
     return method.getModifiers().contains(Modifier.PRIVATE)
         || method.getModifiers().contains(Modifier.STATIC);
-  }
-
-  private static String methodKey(ExecutableElement method) {
-    return method.getEnclosingElement() + "#" + method.getSimpleName();
-  }
-
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
-  }
-
-  private void error(Element el, String message) {
-    hasErrors = true;
-    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, el);
   }
 
   private record CompressSpec(

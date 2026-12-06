@@ -11,6 +11,8 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeMirror;
 
+import io.kestrel.aot.support.ElementSupport;
+
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.FieldSpec;
 import com.palantir.javapoet.JavaFile;
@@ -46,7 +48,7 @@ final class WebSocketEndpointCodegen {
     if (pkg.isEmpty()) {
       pkg = GENERATED_DEFAULT_PACKAGE;
     }
-    return ClassName.get(pkg, owner.getSimpleName() + "_WebSocketEndpoint");
+    return ClassName.get(pkg, ElementSupport.enclosingSafeName(owner, "_WebSocketEndpoint"));
   }
 
   static void generate(ProcessingEnvironment env, EndpointModel model) throws IOException {
@@ -55,6 +57,7 @@ final class WebSocketEndpointCodegen {
 
     TypeSpec.Builder type =
         TypeSpec.classBuilder(generated.simpleName())
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(WS_ENDPOINT)
             .addField(ownerClass, "delegate", Modifier.PRIVATE, Modifier.FINAL)

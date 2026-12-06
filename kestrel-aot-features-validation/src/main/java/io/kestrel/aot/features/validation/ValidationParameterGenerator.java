@@ -1,5 +1,6 @@
 package io.kestrel.aot.features.validation;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,16 +53,9 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
     boolean generated = false;
 
     if (param.getAnnotation(Valid.class) != null) {
-      TypeElement target = ValidatorClassGenerator.asCustomDeclaredType(param.asType());
-      if (target == null) {
-        ConstraintCodegen.reportError(
-            requireEnv(),
-            "@Valid parameter must be a non-JDK class or record: " + param.asType(),
-            param);
+      if (!emitValidParamCheck(param, argName, out)) {
         return Optional.empty();
       }
-      ClassName validatorClass = ConstraintCodegen.validatorClassName(requireEnv(), target);
-      out.addStatement("$T.INSTANCE.validateOrThrow($L)", validatorClass, argName);
       generated = true;
     }
 
@@ -71,6 +65,70 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
     }
 
     return generated ? Optional.of(out.build()) : Optional.empty();
+  }
+
+  private boolean emitValidParamCheck(
+      VariableElement param, String argName, CodeBlock.Builder out) {
+    if (isListOrSet(param.asType())) {
+      TypeMirror elemType = ConstraintCodegen.extractSingleTypeArg(param.asType());
+      TypeElement elemEl =
+          elemType != null ? ValidatorClassGenerator.asCustomDeclaredType(elemType) : null;
+      if (elemEl == null) {
+        ConstraintCodegen.reportError(
+            requireEnv(),
+            "@Valid collection parameter element must be a non-JDK class or record: "
+                + param.asType(),
+            param);
+        return false;
+      }
+      ClassName validatorClass = ConstraintCodegen.validatorClassName(requireEnv(), elemEl);
+      String listViolations = argName + "ItemsViolations";
+      String idxVar = argName + "Idx";
+      out.beginControlFlow("if ($L != null)", argName);
+      out.addStatement("$T $L = null", VIOLATION_LIST_TYPE, listViolations);
+      out.addStatement("int $L = 0", idxVar);
+      out.beginControlFlow("for (var kestrelItem : $L)", argName);
+      out.beginControlFlow("if (kestrelItem != null)");
+      out.beginControlFlow(
+          "for (var kestrelV : $T.INSTANCE.validate(kestrelItem))", validatorClass);
+      out.beginControlFlow("if ($L == null)", listViolations);
+      out.addStatement("$L = new $T<>()", listViolations, ArrayList.class);
+      out.endControlFlow();
+      out.addStatement(
+          "$L.add(new $T($S + $L + $S + kestrelV.field(), kestrelV.message(), kestrelV.rule()))",
+          listViolations,
+          ConstraintCodegen.VIOLATION_CLASS,
+          "[",
+          idxVar,
+          "].");
+      out.endControlFlow();
+      out.endControlFlow();
+      out.addStatement("$L++", idxVar);
+      out.endControlFlow();
+      out.beginControlFlow("if ($L != null)", listViolations);
+      out.addStatement(
+          "throw new $T($L)", ConstraintCodegen.CONSTRAINT_EXCEPTION_CLASS, listViolations);
+      out.endControlFlow();
+      out.endControlFlow();
+      return true;
+    }
+
+    TypeElement target = ValidatorClassGenerator.asCustomDeclaredType(param.asType());
+    if (target == null) {
+      ConstraintCodegen.reportError(
+          requireEnv(),
+          "@Valid parameter must be a non-JDK class or record: " + param.asType(),
+          param);
+      return false;
+    }
+    ClassName validatorClass = ConstraintCodegen.validatorClassName(requireEnv(), target);
+    out.addStatement("$T.INSTANCE.validateOrThrow($L)", validatorClass, argName);
+    return true;
+  }
+
+  private boolean isListOrSet(TypeMirror type) {
+    return ConstraintCodegen.isSubtypeOf(type, "java.util.List", requireEnv())
+        || ConstraintCodegen.isSubtypeOf(type, "java.util.Set", requireEnv());
   }
 
   private void emitDirectParameterChecks(
@@ -91,9 +149,9 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
       return;
     }
 
-    CodeBlock.Builder checks = newHelperScopedBlock(violationsVar);
     if (isOptional) {
-      emitOptionalParameterChecks(param, argName, paramName, valueType, providerBuilder, checks);
+      emitOptionalParameterChecks(
+          param, argName, paramName, valueType, providerBuilder, out, violationsVar);
     } else {
       String patternField = nextPatternFieldName(providerBuilder, paramName);
       ConstraintCodegen.validateAndEmitConstraints(
@@ -102,12 +160,12 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
               valueType,
               argName,
               CodeBlock.of("$S", paramName),
-              checks,
+              out,
               providerBuilder,
               patternField,
-              requireEnv()));
+              requireEnv(),
+              violationsVar));
     }
-    out.add(rewriteViolationsHelperCalls(checks.build(), violationsVar));
     out.beginControlFlow("if ($L != null)", violationsVar);
     out.addStatement(
         "throw new $T($L)", ConstraintCodegen.CONSTRAINT_EXCEPTION_CLASS, violationsVar);
@@ -120,15 +178,13 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
       String paramName,
       TypeMirror valueType,
       TypeSpec.Builder providerBuilder,
-      CodeBlock.Builder checks) {
+      CodeBlock.Builder checks,
+      String violationsVar) {
     NotNull notNull = param.getAnnotation(NotNull.class);
     if (notNull != null) {
       checks.beginControlFlow("if ($L.isEmpty())", argName);
-      checks.addStatement(
-          "violations = addViolation(violations, $S, $S, $S)",
-          paramName,
-          notNull.message(),
-          "NotNull");
+      ConstraintCodegen.emitAddViolation(
+          checks, violationsVar, CodeBlock.of("$S", paramName), notNull.message(), "NotNull");
       checks.endControlFlow();
     }
     String unwrappedVar = argName + "Val";
@@ -144,46 +200,9 @@ public class ValidationParameterGenerator implements ParameterValidatorGenerator
             checks,
             providerBuilder,
             patternField,
-            requireEnv()));
+            requireEnv(),
+            violationsVar));
     checks.endControlFlow();
-  }
-
-  private static CodeBlock.Builder newHelperScopedBlock(String ignored) {
-    return CodeBlock.builder();
-  }
-
-  private static CodeBlock rewriteViolationsHelperCalls(CodeBlock raw, String violationsVar) {
-    String code = raw.toString();
-    StringBuilder fixed = new StringBuilder();
-    for (String line : code.split("\n", -1)) {
-      if (line.contains("violations = addViolation(violations, ")) {
-        String indent = line.substring(0, line.indexOf("violations"));
-        String args =
-            line.substring(
-                line.indexOf("violations = addViolation(violations, ")
-                    + "violations = addViolation(violations, ".length(),
-                line.lastIndexOf(");"));
-        fixed
-            .append(indent)
-            .append("if (")
-            .append(violationsVar)
-            .append(" == null) {\n")
-            .append(indent)
-            .append("  ")
-            .append(violationsVar)
-            .append(" = new java.util.ArrayList<>();\n")
-            .append(indent)
-            .append("}\n")
-            .append(indent)
-            .append(violationsVar)
-            .append(".add(new io.kestrel.exception.ConstraintViolation(")
-            .append(args)
-            .append("));\n");
-      } else if (!line.isEmpty()) {
-        fixed.append(line).append("\n");
-      }
-    }
-    return CodeBlock.of("$L", fixed.toString());
   }
 
   private String nextPatternFieldName(TypeSpec.Builder providerBuilder, String paramName) {

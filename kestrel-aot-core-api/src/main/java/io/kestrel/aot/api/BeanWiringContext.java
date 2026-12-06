@@ -31,6 +31,17 @@ public interface BeanWiringContext {
   }
 
   /**
+   * Returns a JavaPoet expression evaluating to the wired instance for {@code qualifiedTypeName} if
+   * one is registered in the bean graph.
+   *
+   * @param qualifiedTypeName Fully qualified bean type name.
+   * @return Wired bean expression, or empty if no matching bean is registered.
+   */
+  default Optional<CodeBlock> resolveOptional(String qualifiedTypeName) {
+    return Optional.empty();
+  }
+
+  /**
    * Returns the local variable name holding startup {@code io.kestrel.Config}, or {@code null} if
    * not bound.
    */

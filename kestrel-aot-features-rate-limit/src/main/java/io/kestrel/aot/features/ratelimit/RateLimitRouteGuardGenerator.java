@@ -12,6 +12,7 @@ import javax.lang.model.element.TypeElement;
 
 import io.kestrel.aot.api.RouteGuardGenerator;
 import io.kestrel.aot.ratelimit.RateLimit;
+import io.kestrel.aot.support.DurationSupport;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -30,10 +31,14 @@ public class RateLimitRouteGuardGenerator implements RouteGuardGenerator {
       ClassName.get("io.kestrel.ratelimit", "RateLimiter");
   private static final ClassName RATE_LIMIT_KEY =
       ClassName.get("io.kestrel.ratelimit", "RateLimitKey");
-  private static final ClassName DURATION = ClassName.get(Duration.class);
 
   private final Set<TypeSpec.Builder> classFieldsAdded = new HashSet<>();
   private final Map<TypeSpec.Builder, Integer> methodCounters = new HashMap<>();
+
+  @Override
+  public int order() {
+    return -500;
+  }
 
   @Override
   public Optional<CodeBlock> generateRouteGuard(
@@ -60,24 +65,19 @@ public class RateLimitRouteGuardGenerator implements RouteGuardGenerator {
       }
     }
 
-    CodeBlock guard =
-        CodeBlock.builder()
-            .beginControlFlow("if (!this.$L.enforce(req, res))", fieldName)
-            .addStatement("return")
-            .endControlFlow()
-            .build();
+    CodeBlock guard = CodeBlock.of("this.$L.enforceOrThrow(req, res);\n", fieldName);
     return Optional.of(guard);
   }
 
   private static FieldSpec buildLimiterField(String fieldName, RateLimit ann) {
+    Duration period = DurationSupport.parsePositiveMillis(ann.per(), "@RateLimit per");
     CodeBlock.Builder init =
         CodeBlock.builder()
             .add(
-                "$T.builder().permits($L).period($T.parse($S))",
+                "$T.builder().permits($L).period($L)",
                 RATE_LIMITER,
                 ann.requests(),
-                DURATION,
-                ann.per().trim());
+                DurationSupport.toCodeBlock(period));
     if (ann.burst() > 0) {
       init.add(".burst($L)", ann.burst());
     }

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
@@ -26,6 +27,14 @@ public interface RouteGuardGenerator {
   default void init(ProcessingEnvironment processingEnv) {}
 
   /**
+   * Returns deterministic ordering priority for route guard emission (lower values execute
+   * outermost; default {@code 0}).
+   */
+  default int order() {
+    return 0;
+  }
+
+  /**
    * Returns any collaborator bean types (for example policy beans) required by {@code controller}
    * guards so they are wired into {@code *_RouteProvider} via {@code BeanGraphPlanner}.
    *
@@ -35,6 +44,15 @@ public interface RouteGuardGenerator {
    */
   default Set<TypeElement> requiredBeans(TypeElement controller, List<ExecutableElement> methods) {
     return Set.of();
+  }
+
+  /**
+   * Returns optional collaborator bean types mapped to default fallback expressions when no user
+   * bean of that type is registered in {@code BeanGraphPlanner}.
+   */
+  default Map<TypeElement, CodeBlock> optionalBeanFallbacks(
+      TypeElement controller, List<ExecutableElement> methods) {
+    return Map.of();
   }
 
   /**
@@ -53,6 +71,21 @@ public interface RouteGuardGenerator {
       ExecutableElement method,
       TypeSpec.Builder providerBuilder,
       Map<String, String> collaboratorFields) {
+    return Optional.empty();
+  }
+
+  /**
+   * Generates an optional wrapping transform around the inner route body (after prefix guards,
+   * before {@code @Bulkhead}/{@code @Multipart}/binding), receiving {@code innerReqVar} and {@code
+   * innerResVar} names for the wrapped inner handler lambda.
+   */
+  default Optional<UnaryOperator<CodeBlock>> generateRouteWrapper(
+      TypeElement controller,
+      ExecutableElement method,
+      TypeSpec.Builder providerBuilder,
+      Map<String, String> collaboratorFields,
+      String innerReqVar,
+      String innerResVar) {
     return Optional.empty();
   }
 

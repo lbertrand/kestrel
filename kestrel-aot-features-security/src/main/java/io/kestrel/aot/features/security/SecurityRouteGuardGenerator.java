@@ -53,6 +53,7 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
   private static final String POLICY_FQN = "io.kestrel.security.AuthorizationPolicy";
   private static final String AUTHORIZE_FQN = Authorize.class.getName();
 
+  private final Set<String> validatedClassTargets = new HashSet<>();
   private @Nullable ProcessingEnvironment env;
 
   private ProcessingEnvironment requireEnv() {
@@ -62,6 +63,11 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
   @Override
   public void init(ProcessingEnvironment processingEnv) {
     this.env = processingEnv;
+  }
+
+  @Override
+  public int order() {
+    return -1000;
   }
 
   @Override
@@ -100,6 +106,11 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
       VariableElement param, String argName, TypeSpec.Builder providerBuilder) {
     String typeStr = param.asType().toString();
     if (PRINCIPAL_FQN.equals(typeStr)) {
+      if (param.getEnclosingElement() instanceof ExecutableElement method
+          && method.getEnclosingElement() instanceof TypeElement controller
+          && (hasAnySecurityAnnotation(controller) || hasAnySecurityAnnotation(method))) {
+        return Optional.of(CodeBlock.of("var $L = kestrelPrincipal;\n", argName));
+      }
       return Optional.of(CodeBlock.of("var $L = $T.require();\n", argName, SECURITY_CONTEXT));
     }
     if (OPTIONAL_PRINCIPAL_FQN.equals(typeStr)) {
@@ -152,22 +163,29 @@ public class SecurityRouteGuardGenerator implements RouteGuardGenerator {
   private String @Nullable [] validateNonBlankValues(
       String[] values, String annName, Element anchor) {
     if (values.length == 0) {
-      error(anchor, annName + " must specify at least one value");
+      reportOnce(anchor, annName, annName + " must specify at least one value");
       return null;
     }
     Set<String> seen = new HashSet<>();
     for (String value : values) {
       if (value == null || value.isBlank()) {
-        error(anchor, annName + " values must not be blank");
+        reportOnce(anchor, annName, annName + " values must not be blank");
         return null;
       }
       String trimmed = value.trim();
       if (!seen.add(trimmed)) {
-        error(anchor, annName + " contains duplicate value '" + trimmed + "'");
+        reportOnce(anchor, annName, annName + " contains duplicate value '" + trimmed + "'");
         return null;
       }
     }
     return values;
+  }
+
+  private void reportOnce(Element anchor, String annName, String message) {
+    if (!(anchor instanceof TypeElement te)
+        || validatedClassTargets.add(annName + ":" + te.getQualifiedName())) {
+      error(anchor, message);
+    }
   }
 
   private void emitPolicyCheck(

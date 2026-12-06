@@ -64,16 +64,20 @@ class ScheduledAotExtensionTest {
     assertThat(source)
         .contains("Scheduler.builder()")
         .contains(".task(\"App.heartbeat\"")
-        .contains(".every(Duration.parse(\"PT10S\"))")
-        .contains(".initialDelay(Duration.parse(\"PT2S\"))")
+        .contains(".every(Duration.ofSeconds(10L))")
+        .contains(".initialDelay(Duration.ofSeconds(2L))")
         .contains(".task(\"MaintenanceJobs.drainOutbox\"")
-        .contains(".fixedDelay(Duration.parse(\"PT30S\"))")
+        .contains(".fixedDelay(Duration.ofSeconds(30L))")
         .contains(".task(\"nightly-cleanup\"")
         .contains(".cron(\"0 2 * * *\", ZoneId.of(\"Europe/Paris\"))")
         .contains(".overlap(OverlapPolicy.SKIP_IF_RUNNING)")
         .contains("builder.addComponent(")
         .doesNotContain("java.lang.reflect")
         .doesNotContain("ServiceLoader");
+
+    ScheduledAotExtension empty = new ScheduledAotExtension();
+    assertThat(empty.requiredBeans()).isEmpty();
+    assertThat(empty.contributeToApplication("builder")).isEmpty();
   }
 
   @Test
@@ -127,6 +131,19 @@ class ScheduledAotExtensionTest {
         import io.kestrel.aot.scheduling.Scheduled;
         @Kestrel
         public class BadApp {
+          @Scheduled(fixedDelay = "PT0S")
+          void zeroFixedDelay() {}
+        }
+        """,
+        "must be positive");
+
+    assertFailsWith(
+        """
+        package com.example;
+        import io.kestrel.aot.annotations.Kestrel;
+        import io.kestrel.aot.scheduling.Scheduled;
+        @Kestrel
+        public class BadApp {
           @Scheduled(every = "PT0S")
           void zeroDuration() {}
         }
@@ -144,7 +161,7 @@ class ScheduledAotExtensionTest {
           void negDelay() {}
         }
         """,
-        "must not be negative");
+        "must be non-negative");
 
     assertFailsWith(
         """

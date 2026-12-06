@@ -5,23 +5,20 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Kestrel;
 import io.kestrel.aot.staticfiles.StaticFiles;
 import io.kestrel.aot.staticfiles.StaticFilesMappings;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import org.jspecify.annotations.Nullable;
 
 /**
  * AOT extension that validates {@link StaticFiles} declarations on {@code @Kestrel} classes and
@@ -29,20 +26,13 @@ import org.jspecify.annotations.Nullable;
  * application bootstrap.
  */
 @AutoService(KestrelAotExtension.class)
-public class StaticFilesAotExtension implements KestrelAotExtension {
+public class StaticFilesAotExtension extends AbstractKestrelAotExtension {
 
   private static final ClassName STATIC_FILES =
       ClassName.get("io.kestrel.staticfiles", "StaticFiles");
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final List<Mapping> mappings = new ArrayList<>();
   private final Set<String> analyzedTypes = new HashSet<>();
-  private boolean hasErrors;
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -75,18 +65,15 @@ public class StaticFilesAotExtension implements KestrelAotExtension {
           "@StaticFiles must be declared on a class annotated with @Kestrel: "
               + typeElement.getQualifiedName(),
           typeElement);
-      hasErrors = true;
       return;
     }
     for (StaticFiles ann : typeElement.getAnnotationsByType(StaticFiles.class)) {
       if (ann.location().isBlank()) {
         reportError("@StaticFiles location must not be blank", typeElement);
-        hasErrors = true;
         continue;
       }
       if (ann.context().isBlank() || !ann.context().startsWith("/")) {
         reportError("@StaticFiles context must start with '/': " + ann.context(), typeElement);
-        hasErrors = true;
         continue;
       }
       mappings.add(new Mapping(ann.location(), ann.context()));
@@ -98,7 +85,7 @@ public class StaticFilesAotExtension implements KestrelAotExtension {
 
   @Override
   public List<CodeBlock> contributeToApplication(String builderVar) {
-    if (mappings.isEmpty() || hasErrors) {
+    if (mappings.isEmpty() || hasErrors()) {
       return List.of();
     }
     Mapping first = mappings.getFirst();
@@ -119,9 +106,7 @@ public class StaticFilesAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    Objects.requireNonNull(processingEnv)
-        .getMessager()
-        .printMessage(Diagnostic.Kind.ERROR, message, element);
+    error(element, message);
   }
 
   private record Mapping(String location, String context) {}

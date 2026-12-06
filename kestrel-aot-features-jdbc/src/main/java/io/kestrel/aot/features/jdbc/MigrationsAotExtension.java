@@ -21,7 +21,6 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 import javax.tools.FileObject;
 import javax.tools.StandardLocation;
 
@@ -35,6 +34,8 @@ import io.kestrel.aot.annotations.Singleton;
 import io.kestrel.aot.features.jdbc.MigrationFileParser.ParseResult;
 import io.kestrel.aot.features.jdbc.MigrationFileParser.ParsedMigration;
 import io.kestrel.aot.jdbc.Migrations;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.ElementSupport;
 import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.DatabaseMigrations;
 import io.kestrel.jdbc.Migration;
@@ -56,19 +57,13 @@ import org.jspecify.annotations.Nullable;
  * LifecycleComponent} executing {@link DatabaseMigrations} on startup.
  */
 @AutoService(KestrelAotExtension.class)
-public class MigrationsAotExtension implements KestrelAotExtension {
+public class MigrationsAotExtension extends AbstractKestrelAotExtension {
 
   static final String MIGRATIONS_DIR_OPTION = "kestrel.migrations.dir";
   private static final String GENERATED_DEFAULT_PACKAGE = "io.kestrel.generated";
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedTypes = new HashSet<>();
   private final List<MigrationUnit> pendingUnits = new ArrayList<>();
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -92,6 +87,9 @@ public class MigrationsAotExtension implements KestrelAotExtension {
 
   @Override
   public void generateInitial() throws IOException {
+    if (hasErrors()) {
+      return;
+    }
     for (MigrationUnit unit : pendingUnits) {
       if (!unit.generated) {
         unit.generated = true;
@@ -186,29 +184,28 @@ public class MigrationsAotExtension implements KestrelAotExtension {
     if (overrideDir != null && !overrideDir.isBlank()) {
       return new ResolvedDirectory(Path.of(overrideDir.trim()).resolve(normalizedLocation), null);
     }
+    String manifestPath = "META-INF/kestrel/migrations-" + owner.getSimpleName() + ".manifest";
     try {
-      String manifestPath = "META-INF/kestrel/migrations-" + owner.getSimpleName() + ".manifest";
-      FileObject manifest =
+      FileObject manifestFile =
           env.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "", manifestPath, owner);
-      URI uri = manifest.toUri();
+      URI uri = manifestFile.toUri();
       if ("file".equals(uri.getScheme())) {
         Path classOutputRoot = ancestor(Path.of(uri), 3);
         if (classOutputRoot != null) {
           Path compiledDir = classOutputRoot.resolve(normalizedLocation);
           if (Files.isDirectory(compiledDir)) {
-            return new ResolvedDirectory(compiledDir, manifest);
+            return new ResolvedDirectory(compiledDir, manifestFile);
           }
           Path projectRoot = ancestor(classOutputRoot, 2);
           if (projectRoot != null) {
             Path resourcesDir =
                 projectRoot.resolve("src/main/resources").resolve(normalizedLocation);
-            return new ResolvedDirectory(resourcesDir, manifest);
+            return new ResolvedDirectory(resourcesDir, manifestFile);
           }
         }
       }
-      return new ResolvedDirectory(null, manifest);
-    } catch (IOException e) {
-      error(owner, "Failed to resolve @Migrations directory: " + e.getMessage());
+      return new ResolvedDirectory(null, manifestFile);
+    } catch (IOException ignored) {
       return new ResolvedDirectory(null, null);
     }
   }
@@ -267,6 +264,7 @@ public class MigrationsAotExtension implements KestrelAotExtension {
 
     TypeSpec type =
         TypeSpec.classBuilder(className)
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addAnnotation(Singleton.class)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(LifecycleComponent.class)
@@ -327,14 +325,6 @@ public class MigrationsAotExtension implements KestrelAotExtension {
       current = current.getParent();
     }
     return current;
-  }
-
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
-  }
-
-  private void error(Element element, String message) {
-    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private record ResolvedDirectory(@Nullable Path directory, @Nullable FileObject manifestFile) {}

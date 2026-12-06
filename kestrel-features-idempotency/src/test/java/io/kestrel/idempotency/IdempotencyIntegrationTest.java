@@ -208,4 +208,97 @@ class IdempotencyIntegrationTest {
     assertThatThrownBy(() -> IdempotencyFilter.builder(store).forRoute("POST", " "))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void executeSupportsOptionalKeyScopeIsolationAndUnscopedReplay() {
+    InMemoryIdempotencyStore store = InMemoryIdempotencyStore.builder().build();
+    IdempotencyFilter filter = IdempotencyFilter.builder(store).build();
+    AtomicInteger executions = new AtomicInteger();
+
+    Kestrel server =
+        Kestrel.create()
+            .port(0)
+            .routes(
+                r -> {
+                  r.post(
+                      "/scoped",
+                      (req, res) -> {
+                        String scope = req.header("X-User").orElse(null);
+                        filter.execute(
+                            req,
+                            res,
+                            scope,
+                            (innerReq, innerRes) -> {
+                              int n = executions.incrementAndGet();
+                              innerRes.status(201).send(scope + ":" + n);
+                            });
+                      });
+                  r.post(
+                      "/unscoped",
+                      (req, res) ->
+                          filter.execute(
+                              req,
+                              res,
+                              (innerReq, innerRes) ->
+                                  innerRes
+                                      .status(200)
+                                      .send("run:" + executions.incrementAndGet())));
+                })
+            .build();
+    server.start();
+    try {
+      KestrelClient client = new KestrelClient(server.actualPort());
+      // Alice's first request executes
+      client
+          .post("/scoped")
+          .header(IdempotencyFilter.DEFAULT_HEADER, "k1")
+          .header("X-User", "alice")
+          .body("{}")
+          .exchange()
+          .expectStatus(201)
+          .expectBody()
+          .isEqualTo("alice:1");
+      // Bob with the same key executes separately because keyScope differs
+      client
+          .post("/scoped")
+          .header(IdempotencyFilter.DEFAULT_HEADER, "k1")
+          .header("X-User", "bob")
+          .body("{}")
+          .exchange()
+          .expectStatus(201)
+          .expectBody()
+          .isEqualTo("bob:2");
+      // Alice's retry replays alice:1
+      client
+          .post("/scoped")
+          .header(IdempotencyFilter.DEFAULT_HEADER, "k1")
+          .header("X-User", "alice")
+          .body("{}")
+          .exchange()
+          .expectStatus(201)
+          .expectHeader(IdempotencyFilter.HEADER_REPLAYED, "true")
+          .expectBody()
+          .isEqualTo("alice:1");
+      // Unscoped 3-arg execute replays
+      client
+          .post("/unscoped")
+          .header(IdempotencyFilter.DEFAULT_HEADER, "u1")
+          .body("{}")
+          .exchange()
+          .expectStatus(200)
+          .expectBody()
+          .isEqualTo("run:3");
+      client
+          .post("/unscoped")
+          .header(IdempotencyFilter.DEFAULT_HEADER, "u1")
+          .body("{}")
+          .exchange()
+          .expectStatus(200)
+          .expectHeader(IdempotencyFilter.HEADER_REPLAYED, "true")
+          .expectBody()
+          .isEqualTo("run:3");
+    } finally {
+      server.stop();
+    }
+  }
 }

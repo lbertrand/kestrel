@@ -127,7 +127,7 @@ class SecurityAotExtensionTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.SecRoutes_RouteProvider")
         .contentsAsUtf8String()
-        .contains("var principal = SecurityContext.require()");
+        .contains("var principal = kestrelPrincipal");
     assertThat(compilation)
         .generatedSourceFile("com.example.SecRoutes_RouteProvider")
         .contentsAsUtf8String()
@@ -395,6 +395,97 @@ class SecurityAotExtensionTest {
                     }
                     """));
     assertThat(validControllerWithoutPath).succeeded();
+
+    assertFails(
+        """
+        package com.example;
+        import io.kestrel.aot.annotations.Get;
+        import io.kestrel.aot.annotations.Kestrel;
+        import io.kestrel.aot.annotations.Path;
+        import io.kestrel.aot.annotations.Text;
+        import io.kestrel.aot.security.RolesAllowed;
+        @Kestrel
+        @Path("/dup")
+        @RolesAllowed({" "})
+        public class TestUnit {
+          @Get("/a") @Text public String a() { return "a"; }
+          @Get("/b") @Text public String b() { return "b"; }
+          @Get("/c") @Text @RolesAllowed({"x", "x"}) public String c() { return "c"; }
+        }
+        """,
+        "values must not be blank");
+  }
+
+  @Test
+  void activatesSecurityFilterWhenPrincipalParameterUsedWithoutSecurityAnnotations() {
+    JavaFileObject app =
+        JavaFileObjects.forSourceString(
+            "com.example.ParamSecApp",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Bean;
+            import io.kestrel.aot.annotations.Factory;
+            import io.kestrel.aot.annotations.Kestrel;
+            import io.kestrel.security.Authenticator;
+            import java.util.Optional;
+
+            @Kestrel
+            @Factory
+            public class ParamSecApp {
+              @Bean
+              public Authenticator authenticator() {
+                return req -> Optional.empty();
+              }
+            }
+            """);
+
+    JavaFileObject controller =
+        JavaFileObjects.forSourceString(
+            "com.example.OpenRoutes",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Get;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Text;
+            import io.kestrel.security.Principal;
+            import java.util.Optional;
+
+            @Path("/open")
+            public class OpenRoutes {
+              @Get("/whoami")
+              @Text
+              public String whoami(Optional<Principal> principal) {
+                return principal.map(Principal::subject).orElse("anon");
+              }
+
+              @Get("/me-direct")
+              @Text
+              public String meDirect(Principal principal) {
+                return principal.subject();
+              }
+            }
+            """);
+
+    Compilation compilation =
+        Compiler.javac().withProcessors(new KestrelAotProcessor()).compile(app, controller);
+    assertThat(compilation).succeeded();
+    var filterSource =
+        assertThat(compilation)
+            .generatedSourceFile("io.kestrel.generated.KestrelSecurityFilter")
+            .contentsAsUtf8String();
+    filterSource.contains("@Singleton");
+    filterSource.doesNotContain("@Filter");
+    var appSource =
+        assertThat(compilation)
+            .generatedSourceFile("com.example.ParamSecApp_AotApplication")
+            .contentsAsUtf8String();
+    appSource.contains("builder.filter(");
+    appSource.contains("Security.exceptionMapper()");
+    org.assertj.core.api.Assertions.assertThat(new SecurityAotExtension().order()).isEqualTo(-1000);
+    org.assertj.core.api.Assertions.assertThat(new SecurityRouteGuardGenerator().order())
+        .isEqualTo(-1000);
   }
 
   private void assertFails(String source, String expectedError) {

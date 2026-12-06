@@ -1,8 +1,6 @@
 package io.kestrel.aot.features.websocket;
 
 import java.io.IOException;
-import java.time.Duration;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -14,24 +12,24 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
-import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
-import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Kestrel;
 import io.kestrel.aot.annotations.Singleton;
 import io.kestrel.aot.api.BeanWiringContext;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.DurationSupport;
+import io.kestrel.aot.support.ElementSupport;
+import io.kestrel.aot.support.MediaSupport;
 import io.kestrel.aot.websocket.OnClose;
 import io.kestrel.aot.websocket.OnError;
 import io.kestrel.aot.websocket.OnMessage;
@@ -49,28 +47,18 @@ import org.jspecify.annotations.Nullable;
  * *_AotApplication}.
  */
 @AutoService(KestrelAotExtension.class)
-public class WebSocketAotExtension implements KestrelAotExtension {
+public class WebSocketAotExtension extends AbstractKestrelAotExtension {
 
   private static final Pattern PARAM_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
-  private static final String JSON_ANN_FQN = "io.kestrel.json.Json";
   private static final String UPGRADE_HANDLER_FQN = "io.kestrel.websocket.WebSocketUpgradeHandler";
   private static final ClassName WEBSOCKETS_CLASS =
       ClassName.get("io.kestrel.websocket", "WebSockets");
-  private static final ClassName DURATION_CLASS = ClassName.get(Duration.class);
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedTypes = new HashSet<>();
   private final Set<String> analyzedLifecycle = new HashSet<>();
   private final Map<String, WebSocketEndpointCodegen.EndpointModel> endpointsByKey =
       new HashMap<>();
   private final Set<TypeElement> generatedOwners = new HashSet<>();
-  private boolean hasKestrelApp;
-  private boolean hasErrors;
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -85,11 +73,7 @@ public class WebSocketAotExtension implements KestrelAotExtension {
 
   @Override
   public void analyze(RoundEnvironment roundEnv) {
-    for (Element el : roundEnv.getElementsAnnotatedWith(Kestrel.class)) {
-      if (el.getKind() == ElementKind.CLASS) {
-        hasKestrelApp = true;
-      }
-    }
+    trackApplication(roundEnv);
     for (Element el : roundEnv.getElementsAnnotatedWith(WebSocket.class)) {
       if (el instanceof TypeElement type && analyzedTypes.add(type.getQualifiedName().toString())) {
         analyzeEndpoint(type);
@@ -102,8 +86,8 @@ public class WebSocketAotExtension implements KestrelAotExtension {
   }
 
   @Override
-  public void generateInitial() throws IOException {
-    if (hasErrors) {
+  public void generate() throws IOException {
+    if (hasErrors()) {
       return;
     }
     for (WebSocketEndpointCodegen.EndpointModel model : endpointsByKey.values()) {
@@ -114,11 +98,8 @@ public class WebSocketAotExtension implements KestrelAotExtension {
   }
 
   @Override
-  public void generate() {}
-
-  @Override
   public Set<TypeElement> requiredBeans() {
-    if (hasErrors || endpointsByKey.isEmpty()) {
+    if (hasErrors() || endpointsByKey.isEmpty()) {
       return Set.of();
     }
     Set<TypeElement> required = new LinkedHashSet<>();
@@ -130,7 +111,7 @@ public class WebSocketAotExtension implements KestrelAotExtension {
 
   @Override
   public List<CodeBlock> contributeToApplication(String builderVar, BeanWiringContext wiring) {
-    if (!hasKestrelApp || hasErrors || endpointsByKey.isEmpty()) {
+    if (!hasApplication() || hasErrors() || endpointsByKey.isEmpty()) {
       return List.of();
     }
     List<WebSocketEndpointCodegen.EndpointModel> sorted =
@@ -140,22 +121,20 @@ public class WebSocketAotExtension implements KestrelAotExtension {
 
     CodeBlock.Builder call =
         CodeBlock.builder().add("$L.feature($T.builder()\n", builderVar, WEBSOCKETS_CLASS);
-    TypeElement handlerType = requireEnv().getElementUtils().getTypeElement(UPGRADE_HANDLER_FQN);
-    Optional<CodeBlock> wiredHandler =
-        handlerType != null ? wiring.resolveOptional(handlerType) : Optional.empty();
+    Optional<CodeBlock> wiredHandler = wiring.resolveOptional(UPGRADE_HANDLER_FQN);
     wiredHandler.ifPresent(handler -> call.add("    .upgradeHandler($L)\n", handler));
 
     for (WebSocketEndpointCodegen.EndpointModel model : sorted) {
       ClassName adapterClass =
           WebSocketEndpointCodegen.generatedClassName(requireEnv(), model.owner());
       call.add(
-          "    .endpoint($S, new $T($L), $L, $T.parse($S))\n",
+          "    .endpoint($S, new $T($L), $L, $L)\n",
           model.path(),
           adapterClass,
           wiring.resolve(model.owner()),
           model.maxFrameBytes(),
-          DURATION_CLASS,
-          model.idleTimeout());
+          DurationSupport.toCodeBlock(
+              DurationSupport.parsePositive(model.idleTimeout(), "@WebSocket idleTimeout")));
     }
     call.add("    .build());\n");
     return List.of(call.build());
@@ -171,7 +150,9 @@ public class WebSocketAotExtension implements KestrelAotExtension {
         continue;
       }
       String key =
-          ann.getSimpleName() + ":" + owner.getQualifiedName() + "#" + method.getSimpleName();
+          ann.getSimpleName()
+              + ":"
+              + ElementSupport.methodSignatureKey(method, requireEnv().getTypeUtils());
       if (analyzedLifecycle.add(key) && owner.getAnnotation(WebSocket.class) == null) {
         error(method, "@" + ann.getSimpleName() + " must be declared inside a @WebSocket class");
       }
@@ -214,14 +195,10 @@ public class WebSocketAotExtension implements KestrelAotExtension {
       ok = false;
     }
     try {
-      Duration idle = Duration.parse(ann.idleTimeout().trim());
-      if (idle.isZero() || idle.isNegative()) {
-        error(owner, "@WebSocket idleTimeout must be positive");
-        ok = false;
-      }
-    } catch (DateTimeParseException ex) {
+      DurationSupport.parsePositiveMillis(ann.idleTimeout(), "@WebSocket idleTimeout");
+    } catch (IllegalArgumentException ex) {
       error(
-          owner, "@WebSocket idleTimeout must be a valid ISO-8601 duration: " + ann.idleTimeout());
+          owner, Objects.requireNonNullElse(ex.getMessage(), "@WebSocket idleTimeout is invalid"));
       ok = false;
     }
     return ok;
@@ -443,7 +420,7 @@ public class WebSocketAotExtension implements KestrelAotExtension {
     if (String.class.getName().equals(payloadType)) {
       return new MessageKind(false, null);
     }
-    if (isJsonAnnotated(payloadParam.asType())) {
+    if (MediaSupport.isJsonAnnotated(payloadParam.asType())) {
       return new MessageKind(false, payloadParam.asType());
     }
     error(
@@ -463,28 +440,6 @@ public class WebSocketAotExtension implements KestrelAotExtension {
       return false;
     }
     return true;
-  }
-
-  private static boolean isJsonAnnotated(TypeMirror mirror) {
-    if (!(mirror instanceof DeclaredType dt) || !(dt.asElement() instanceof TypeElement te)) {
-      return false;
-    }
-    for (AnnotationMirror am : te.getAnnotationMirrors()) {
-      if (am.getAnnotationType().asElement() instanceof TypeElement annEl
-          && JSON_ANN_FQN.equals(annEl.getQualifiedName().toString())) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
-  }
-
-  private void error(Element element, String message) {
-    hasErrors = true;
-    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
   }
 
   private record MessageKind(boolean isBinary, @Nullable TypeMirror jsonType) {}

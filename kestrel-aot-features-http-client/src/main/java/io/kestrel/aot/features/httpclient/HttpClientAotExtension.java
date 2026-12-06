@@ -7,8 +7,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,9 +18,9 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
+import io.kestrel.aot.annotations.Body;
 import io.kestrel.aot.annotations.Bulkhead;
 import io.kestrel.aot.annotations.Delete;
 import io.kestrel.aot.annotations.Get;
@@ -38,6 +36,8 @@ import io.kestrel.aot.httpclient.CircuitBreaker;
 import io.kestrel.aot.httpclient.HttpClient;
 import io.kestrel.aot.httpclient.Retry;
 import io.kestrel.aot.httpclient.Timeout;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
+import io.kestrel.aot.support.MediaSupport;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.JavaFile;
@@ -48,32 +48,18 @@ import org.jspecify.annotations.Nullable;
  * {@link HttpClient}-annotated interfaces.
  */
 @AutoService(KestrelAotExtension.class)
-public class HttpClientAotExtension implements KestrelAotExtension {
+public class HttpClientAotExtension extends AbstractKestrelAotExtension {
 
   private static final Pattern PATH_PLACEHOLDER = Pattern.compile("\\{([^}]+)\\}");
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Map<String, ClientSpec> pendingClients = new LinkedHashMap<>();
   private final Set<String> generatedClients = new HashSet<>();
-  private @Nullable List<MediaGenerator> mediaGenerators;
-
-  private ProcessingEnvironment requireEnv() {
-    return Objects.requireNonNull(processingEnv, "ProcessingEnvironment not initialized");
-  }
-
-  private List<MediaGenerator> requireMediaGenerators() {
-    return Objects.requireNonNull(mediaGenerators, "MediaGenerators not initialized");
-  }
+  private List<MediaGenerator> mediaGenerators = List.of();
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-    this.mediaGenerators = new ArrayList<>();
-    for (MediaGenerator generator :
-        ServiceLoader.load(MediaGenerator.class, getClass().getClassLoader())) {
-      generator.init(processingEnv);
-      mediaGenerators.add(generator);
-    }
+    super.init(processingEnv);
+    this.mediaGenerators = MediaSupport.loadMediaGenerators(processingEnv);
   }
 
   @Override
@@ -102,11 +88,11 @@ public class HttpClientAotExtension implements KestrelAotExtension {
 
   @Override
   public void generateInitial() throws IOException {
-    if (pendingClients.isEmpty()) {
+    if (pendingClients.isEmpty() || hasErrors()) {
       return;
     }
     HttpClientClassGenerator generator =
-        new HttpClientClassGenerator(requireMediaGenerators(), requireEnv());
+        new HttpClientClassGenerator(mediaGenerators, requireEnv());
     for (Map.Entry<String, ClientSpec> entry : pendingClients.entrySet()) {
       String fqcn = entry.getKey();
       if (generatedClients.add(fqcn)) {
@@ -192,7 +178,7 @@ public class HttpClientAotExtension implements KestrelAotExtension {
       if (verb == null) {
         return null;
       }
-      if (!validatePathParams(verb.path(), exec)) {
+      if (!validatePathParams(verb.path(), exec) || !validateBodyParams(verb.verb(), exec)) {
         return null;
       }
       RetrySpec methodRetry =
@@ -272,8 +258,18 @@ public class HttpClientAotExtension implements KestrelAotExtension {
     return true;
   }
 
-  private void error(Element element, String message) {
-    requireEnv().getMessager().printMessage(Diagnostic.Kind.ERROR, message, element);
+  private boolean validateBodyParams(String verb, ExecutableElement method) {
+    long bodyCount =
+        method.getParameters().stream().filter(p -> p.getAnnotation(Body.class) != null).count();
+    if (bodyCount > 0 && "get".equals(verb)) {
+      error(method, "@Body is not supported on @Get @HttpClient methods");
+      return false;
+    }
+    if (bodyCount > 1) {
+      error(method, "@HttpClient method may declare at most one @Body parameter");
+      return false;
+    }
+    return true;
   }
 
   private record VerbInfo(String verb, String path) {}

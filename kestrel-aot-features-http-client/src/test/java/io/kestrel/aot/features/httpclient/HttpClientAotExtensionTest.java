@@ -160,5 +160,48 @@ class HttpClientAotExtensionTest {
             "@HttpClient(baseUrl = \"https://api.example.com\")",
             "public interface MismatchClient { @Get(\"/items/{id}\") String get(); }");
     assertThat(compileSources(pathMismatch)).failed();
+
+    JavaFileObject getWithBody =
+        JavaFileObjects.forSourceLines(
+            "com.example.GetBodyClient",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Body;",
+            "import io.kestrel.aot.annotations.Get;",
+            "import io.kestrel.aot.httpclient.HttpClient;",
+            "@HttpClient(baseUrl = \"https://api.example.com\")",
+            "public interface GetBodyClient { @Get(\"/items\") String get(@Body String body); }");
+    Compilation getBodyComp = compileSources(getWithBody);
+    assertThat(getBodyComp).failed();
+    assertThat(getBodyComp).hadErrorContaining("@Body is not supported on @Get @HttpClient");
+
+    JavaFileObject multiBody =
+        JavaFileObjects.forSourceLines(
+            "com.example.MultiBodyClient",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Body;",
+            "import io.kestrel.aot.annotations.Post;",
+            "import io.kestrel.aot.httpclient.HttpClient;",
+            "@HttpClient(baseUrl = \"https://api.example.com\")",
+            "public interface MultiBodyClient { @Post(\"/items\") String post(@Body String a, @Body String b); }");
+    Compilation multiBodyComp = compileSources(multiBody);
+    assertThat(multiBodyComp).failed();
+    assertThat(multiBodyComp).hadErrorContaining("at most one @Body");
+
+    JavaFileObject nested =
+        JavaFileObjects.forSourceLines(
+            "com.example.Outer",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Get;",
+            "import io.kestrel.aot.httpclient.HttpClient;",
+            "public class Outer {",
+            "  @HttpClient(baseUrl = \"https://api.example.com\")",
+            "  public interface InnerClient { @Get(\"/ping\") String ping(); }",
+            "}");
+    Compilation nestedComp = compileSources(nested);
+    assertThat(nestedComp).succeeded();
+    assertThat(nestedComp)
+        .generatedSourceFile("com.example.Outer_InnerClient_HttpClientImpl")
+        .contentsAsUtf8String()
+        .contains("@Generated(\"io.kestrel.aot\")");
   }
 }

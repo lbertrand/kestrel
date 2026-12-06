@@ -26,6 +26,7 @@ import io.kestrel.aot.annotations.QueryParam;
 import io.kestrel.aot.api.MediaGenerator;
 import io.kestrel.aot.features.httpclient.HttpClientAotExtension.ClientSpec;
 import io.kestrel.aot.features.httpclient.HttpClientAotExtension.MethodSpec;
+import io.kestrel.aot.support.ElementSupport;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -63,10 +64,11 @@ final class HttpClientClassGenerator {
 
   JavaFile generate(ClientSpec spec) {
     TypeElement iface = spec.interfaceType();
-    String implName = iface.getSimpleName() + "_HttpClientImpl";
+    String implName = ElementSupport.enclosingSafeName(iface, "_HttpClientImpl");
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(implName)
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addAnnotation(SINGLETON_ANN)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(TypeName.get(iface.asType()))
@@ -320,13 +322,14 @@ final class HttpClientClassGenerator {
 
   private @Nullable String resolveCodec(
       GenContext ctx, TypeMirror targetType, List<AnnotationMirror> markers) {
-    String key = targetType.toString();
-    String existing = ctx.codecFields().get(key);
-    if (existing != null) {
-      return existing;
-    }
+    String typeKey = targetType.toString();
     for (MediaGenerator gen : mediaGenerators) {
       if (gen.supports(targetType, markers)) {
+        CodecKey key = new CodecKey(typeKey, gen.getClass().getName());
+        String existing = ctx.codecFields().get(key);
+        if (existing != null) {
+          return existing;
+        }
         String fieldName = "CODEC_" + ctx.codecFields().size();
         Optional<FieldSpec> fieldOpt = gen.generateStaticField(fieldName, targetType);
         if (fieldOpt.isPresent()) {
@@ -368,6 +371,8 @@ final class HttpClientClassGenerator {
     return type;
   }
 
+  private record CodecKey(String typeKey, String generatorClass) {}
+
   private record GenContext(
-      TypeSpec.Builder typeBuilder, TypeElement iface, Map<String, String> codecFields) {}
+      TypeSpec.Builder typeBuilder, TypeElement iface, Map<CodecKey, String> codecFields) {}
 }

@@ -104,12 +104,12 @@ class RateLimitAotTest {
             .generatedSourceFile("com.example.ApiRoutes_RouteProvider")
             .contentsAsUtf8String();
     providerSource.contains(
-        "RateLimiter.builder().permits(100).period(Duration.parse(\"PT1M\")).key(RateLimitKey.IP).build()");
+        "RateLimiter.builder().permits(100).period(Duration.ofSeconds(60L)).key(RateLimitKey.IP).build()");
     providerSource.contains(
-        "RateLimiter.builder().permits(5).period(Duration.parse(\"PT10S\")).burst(10).keyHeader(\"X-Api-Key\").build()");
+        "RateLimiter.builder().permits(5).period(Duration.ofSeconds(10L)).burst(10).keyHeader(\"X-Api-Key\").build()");
     providerSource.contains(
-        "RateLimiter.builder().permits(20).period(Duration.parse(\"PT30S\")).key(RateLimitKey.PRINCIPAL).build()");
-    providerSource.contains("if (!this.kestrelRateLimiter_class.enforce(req, res))");
+        "RateLimiter.builder().permits(20).period(Duration.ofSeconds(30L)).key(RateLimitKey.PRINCIPAL).build()");
+    providerSource.contains("this.kestrelRateLimiter_class.enforceOrThrow(req, res);");
 
     assertThat(compilation)
         .generatedSourceFile("com.example.App_AotApplication")
@@ -242,5 +242,8 @@ class RateLimitAotTest {
         .generatedSourceFile("com.example.PlainApp_AotApplication")
         .contentsAsUtf8String()
         .doesNotContain("RateLimiter.exceptionMapper()");
+    org.assertj.core.api.Assertions.assertThat(new RateLimitRouteGuardGenerator().order())
+        .isEqualTo(-500);
+    org.assertj.core.api.Assertions.assertThat(new RateLimitAotExtension().hasErrors()).isFalse();
   }
 }

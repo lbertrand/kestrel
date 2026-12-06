@@ -214,4 +214,45 @@ class RateLimiterTest {
     var decision = RateLimitDecision.rejected(1, Duration.ofSeconds(1));
     assertThat(new RateLimitExceededException("boom", decision).decision()).isEqualTo(decision);
   }
+
+  @Test
+  void enforceOrThrowSetsHeadersAndThrowsWhenRejected() {
+    MutableClock clock = new MutableClock(1_000L);
+    RateLimiter limiter =
+        RateLimiter.builder().permits(1).period(Duration.ofSeconds(10)).clock(clock).build();
+    var server =
+        io.kestrel.Kestrel.create()
+            .port(0)
+            .exceptionMapper(RateLimiter.exceptionMapper())
+            .routes(
+                r ->
+                    r.get(
+                        "/limited",
+                        (req, res) -> {
+                          limiter.enforceOrThrow(req, res);
+                          res.ok("allowed");
+                        }))
+            .build();
+    server.start();
+    try {
+      var client = new io.kestrel.testing.KestrelClient(server.actualPort());
+      client
+          .get("/limited")
+          .exchange()
+          .expectStatus(200)
+          .expectHeader(RateLimiter.HEADER_LIMIT, "1")
+          .expectHeader(RateLimiter.HEADER_REMAINING, "0")
+          .expectBody()
+          .isEqualTo("allowed");
+
+      client
+          .get("/limited")
+          .exchange()
+          .expectStatus(429)
+          .expectHeader(io.kestrel.http.HttpHeaderNames.RETRY_AFTER, "10")
+          .expectProblemDetail(429);
+    } finally {
+      server.stop();
+    }
+  }
 }

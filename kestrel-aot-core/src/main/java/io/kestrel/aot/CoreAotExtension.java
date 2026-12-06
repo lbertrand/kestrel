@@ -19,6 +19,7 @@ import javax.tools.StandardLocation;
 import io.kestrel.aot.BeanWiringPlan.LifecycleKind;
 import io.kestrel.aot.BeanWiringPlan.WiredBean;
 import io.kestrel.aot.annotations.Kestrel;
+import io.kestrel.aot.support.ElementSupport;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.AnnotationSpec;
@@ -85,11 +86,14 @@ public class CoreAotExtension implements KestrelAotExtension {
         }
 
         this.kestrelAppElement = kestrelAppClass;
-        requireEnv()
-            .getMessager()
-            .printMessage(
-                Diagnostic.Kind.NOTE,
-                "CoreAotExtension: Found Kestrel app class: " + kestrelAppClass.getQualifiedName());
+        if (KestrelAotProcessor.isVerbose(requireEnv())) {
+          requireEnv()
+              .getMessager()
+              .printMessage(
+                  Diagnostic.Kind.NOTE,
+                  "CoreAotExtension: Found Kestrel app class: "
+                      + kestrelAppClass.getQualifiedName());
+        }
       }
     }
   }
@@ -116,11 +120,13 @@ public class CoreAotExtension implements KestrelAotExtension {
       return;
     }
     if (kestrelAppElement == null) {
-      requireEnv()
-          .getMessager()
-          .printMessage(
-              Diagnostic.Kind.NOTE,
-              "No @Kestrel application found, skipping main application generation.");
+      if (KestrelAotProcessor.isVerbose(requireEnv())) {
+        requireEnv()
+            .getMessager()
+            .printMessage(
+                Diagnostic.Kind.NOTE,
+                "No @Kestrel application found, skipping main application generation.");
+      }
       return;
     }
 
@@ -131,10 +137,33 @@ public class CoreAotExtension implements KestrelAotExtension {
             .getQualifiedName()
             .toString();
     var generatedClassName = kestrelAppElement.getSimpleName() + "_AotApplication";
+    TypeSpec appSpec =
+        buildApplicationTypeSpec(
+            packageName, generatedClassName, plan, prodContributions, testContributions);
 
+    JavaFile.builder(packageName, appSpec).build().writeTo(requireEnv().getFiler());
+    writeApplicationServiceFile(packageName + "." + generatedClassName);
+
+    if (KestrelAotProcessor.isVerbose(requireEnv())) {
+      requireEnv()
+          .getMessager()
+          .printMessage(
+              Diagnostic.Kind.NOTE,
+              "CoreAotExtension: Generated bootstrap class: "
+                  + packageName
+                  + "."
+                  + generatedClassName);
+    }
+  }
+
+  private TypeSpec buildApplicationTypeSpec(
+      String packageName,
+      String generatedClassName,
+      BeanWiringPlan plan,
+      List<CodeBlock> prodContributions,
+      List<CodeBlock> testContributions) {
     var kestrel = ClassName.get("io.kestrel", "Kestrel");
     var generatedType = ClassName.get(packageName, generatedClassName);
-
     var createAppMethod =
         MethodSpec.methodBuilder("createApp")
             .addAnnotation(Override.class)
@@ -142,9 +171,9 @@ public class CoreAotExtension implements KestrelAotExtension {
             .returns(kestrel)
             .addCode(buildProdBody(kestrel, plan, prodContributions))
             .build();
-
     var mainApplicationClass =
         TypeSpec.classBuilder(generatedClassName)
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ClassName.get("io.kestrel", "KestrelApplication"))
             .addMethod(createAppMethod)
@@ -155,25 +184,16 @@ public class CoreAotExtension implements KestrelAotExtension {
                     .addParameter(String[].class, "args")
                     .addStatement("new $T().createApp().start()", generatedType)
                     .build());
-
     if (plan.needsConfig() || !plan.orderedBeans().isEmpty()) {
       mainApplicationClass.addMethod(buildResolveOverrideHelper());
       mainApplicationClass.addMethod(buildHasOverrideHelper());
     }
+    return mainApplicationClass.build();
+  }
 
-    JavaFile.builder(packageName, mainApplicationClass.build())
-        .build()
-        .writeTo(requireEnv().getFiler());
-    writeApplicationServiceFile(packageName + "." + generatedClassName);
-
-    requireEnv()
-        .getMessager()
-        .printMessage(
-            Diagnostic.Kind.NOTE,
-            "CoreAotExtension: Generated bootstrap class: "
-                + packageName
-                + "."
-                + generatedClassName);
+  @Override
+  public boolean hasErrors() {
+    return hasErrors;
   }
 
   private CodeBlock buildProdBody(

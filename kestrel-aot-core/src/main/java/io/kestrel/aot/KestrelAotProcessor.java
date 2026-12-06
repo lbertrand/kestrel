@@ -31,6 +31,8 @@ import com.palantir.javapoet.CodeBlock;
 @AutoService(Processor.class)
 public class KestrelAotProcessor extends AbstractProcessor {
 
+  static final String VERBOSE_OPTION = "kestrel.aot.verbose";
+
   private final List<KestrelAotExtension> extensions = new ArrayList<>();
   private final Set<String> supportedAnnotations = new HashSet<>();
   private final Set<String> supportedOptions = new HashSet<>();
@@ -39,7 +41,8 @@ public class KestrelAotProcessor extends AbstractProcessor {
   @Override
   public synchronized void init(ProcessingEnvironment processingEnv) {
     super.init(processingEnv);
-    supportedOptions.add(AppHygieneAotExtension.GUARDRAILS_OPTION);
+    supportedOptions.add(VERBOSE_OPTION);
+    boolean verbose = isVerbose(processingEnv);
 
     // Load extensions using the Service Provider Interface (SPI)
     ServiceLoader.load(KestrelAotExtension.class, getClass().getClassLoader())
@@ -49,13 +52,21 @@ public class KestrelAotProcessor extends AbstractProcessor {
               extensions.add(ext);
               supportedAnnotations.addAll(ext.getSupportedAnnotationTypes());
               supportedOptions.addAll(ext.getSupportedOptions());
-              processingEnv
-                  .getMessager()
-                  .printMessage(
-                      Diagnostic.Kind.NOTE,
-                      "Kestrel AOT: Loaded extension [" + ext.getClass().getSimpleName() + "]");
+              if (verbose) {
+                processingEnv
+                    .getMessager()
+                    .printMessage(
+                        Diagnostic.Kind.NOTE,
+                        "Kestrel AOT: Loaded extension [" + ext.getClass().getSimpleName() + "]");
+              }
             });
-    extensions.sort(Comparator.comparing(ext -> ext.getClass().getName()));
+    extensions.sort(
+        Comparator.comparingInt(KestrelAotExtension::order)
+            .thenComparing(ext -> ext.getClass().getName()));
+  }
+
+  static boolean isVerbose(ProcessingEnvironment processingEnv) {
+    return "true".equalsIgnoreCase(processingEnv.getOptions().get(VERBOSE_OPTION));
   }
 
   @Override
@@ -71,15 +82,10 @@ public class KestrelAotProcessor extends AbstractProcessor {
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    // 1. Analysis Phase: Even if 'annotations' is empty,
-    // we should let extensions check the round if they need to.
-    for (KestrelAotExtension ext : extensions) {
-      ext.analyze(roundEnv);
-    }
-
-    // 2. Initial Generation Phase: Triggered each round except the last.
-    // This allows extensions to generate code that needs to be processed by other processors.
     if (!roundEnv.processingOver()) {
+      for (KestrelAotExtension ext : extensions) {
+        ext.analyze(roundEnv);
+      }
       for (KestrelAotExtension ext : extensions) {
         try {
           ext.generateInitial();
@@ -91,20 +97,23 @@ public class KestrelAotProcessor extends AbstractProcessor {
                   "Kestrel AOT: Initial generation failed: " + e.getMessage());
         }
       }
+      return false;
     }
 
-    // 3. Final Generation Phase: Always trigger on the final round.
-    if (roundEnv.processingOver()) {
+    if (isVerbose(processingEnv)) {
       processingEnv
           .getMessager()
           .printMessage(Diagnostic.Kind.NOTE, "Kestrel AOT: Processing Over reached");
-      runFinalGeneration();
     }
+    runFinalGeneration();
     return false;
   }
 
   private void runFinalGeneration() {
     CoreAotExtension coreExtension = findCoreAndGenerateOthers();
+    if (anyExtensionHasErrors()) {
+      return;
+    }
     BeanWiringExtension wiringExtension = findWiringExtension();
     BeanWiringPlan plan = buildWiringPlan(wiringExtension);
     if (coreExtension == null || plan.hasErrors()) {
@@ -122,12 +131,21 @@ public class KestrelAotProcessor extends AbstractProcessor {
     }
   }
 
+  private boolean anyExtensionHasErrors() {
+    for (KestrelAotExtension ext : extensions) {
+      if (ext.hasErrors()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private @org.jspecify.annotations.Nullable CoreAotExtension findCoreAndGenerateOthers() {
     CoreAotExtension coreExtension = null;
     for (KestrelAotExtension ext : extensions) {
       if (ext instanceof CoreAotExtension core) {
         coreExtension = core;
-      } else {
+      } else if (!ext.hasErrors()) {
         generateExtension(ext);
       }
     }

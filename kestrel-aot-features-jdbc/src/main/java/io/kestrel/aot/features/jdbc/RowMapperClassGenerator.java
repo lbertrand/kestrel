@@ -19,6 +19,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.tools.Diagnostic;
 
 import io.kestrel.aot.jdbc.Column;
+import io.kestrel.aot.support.ElementSupport;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -110,6 +111,7 @@ final class RowMapperClassGenerator {
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(mapperClass.simpleName())
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(ROW_MAPPER_CLASS, targetType))
             .addField(

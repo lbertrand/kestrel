@@ -212,6 +212,13 @@ class LocksAotTest {
               public int badPrimitive() {
                 return 1;
               }
+
+              @DistributedLock(
+                  name = "skip-with-wait",
+                  lease = "PT5S",
+                  waitTimeout = "PT2S",
+                  onBusy = BusyPolicy.SKIP)
+              public void skipWithNonZeroWait() {}
             }
             """);
     Compilation badComp =
@@ -222,5 +229,6 @@ class LocksAotTest {
     assertThat(badComp).hadErrorContaining("positive ISO-8601 duration");
     assertThat(badComp).hadErrorContaining("non-negative ISO-8601 duration");
     assertThat(badComp).hadErrorContaining("requires a void or Optional return type");
+    assertThat(badComp).hadErrorContaining("waitTimeout must be zero (PT0S)");
   }
 }

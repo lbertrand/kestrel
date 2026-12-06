@@ -5,17 +5,15 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
 
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.annotations.Kestrel;
 import io.kestrel.aot.cors.Cors;
+import io.kestrel.aot.support.AbstractKestrelAotExtension;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
@@ -28,19 +26,12 @@ import org.jspecify.annotations.Nullable;
  * bootstrap.
  */
 @AutoService(KestrelAotExtension.class)
-public class CorsAotExtension implements KestrelAotExtension {
+public class CorsAotExtension extends AbstractKestrelAotExtension {
 
   private static final ClassName CORS_CLASS = ClassName.get("io.kestrel.cors", "Cors");
 
-  private @Nullable ProcessingEnvironment processingEnv;
   private final Set<String> analyzedTypes = new HashSet<>();
   private @Nullable CorsSpec spec;
-  private boolean hasErrors;
-
-  @Override
-  public void init(ProcessingEnvironment processingEnv) {
-    this.processingEnv = processingEnv;
-  }
 
   @Override
   public Set<String> getSupportedAnnotationTypes() {
@@ -62,7 +53,7 @@ public class CorsAotExtension implements KestrelAotExtension {
 
   @Override
   public List<CodeBlock> contributeToApplication(String builderVar) {
-    if (spec == null || hasErrors) {
+    if (spec == null || hasErrors()) {
       return List.of();
     }
     if (spec.isPermissivePreset()) {
@@ -103,12 +94,10 @@ public class CorsAotExtension implements KestrelAotExtension {
           "@Cors must be declared on a class annotated with @Kestrel: "
               + typeElement.getQualifiedName(),
           typeElement);
-      hasErrors = true;
       return;
     }
     if (this.spec != null) {
       reportError("Duplicate @Cors declaration on " + typeElement.getQualifiedName(), typeElement);
-      hasErrors = true;
       return;
     }
 
@@ -124,12 +113,10 @@ public class CorsAotExtension implements KestrelAotExtension {
       reportError(
           "@Cors allowCredentials = true cannot be combined with wildcard '*' allowedOrigins",
           typeElement);
-      hasErrors = true;
       return;
     }
     if (ann.maxAgeSeconds() < -1L) {
       reportError("@Cors maxAgeSeconds must be >= -1: " + ann.maxAgeSeconds(), typeElement);
-      hasErrors = true;
       return;
     }
     this.spec =
@@ -141,14 +128,12 @@ public class CorsAotExtension implements KestrelAotExtension {
       String attrName, String[] rawValues, boolean requiredNonEmpty, TypeElement typeElement) {
     if (requiredNonEmpty && rawValues.length == 0) {
       reportError("@Cors " + attrName + " must not be empty", typeElement);
-      hasErrors = true;
       return null;
     }
     List<String> result = new ArrayList<>(rawValues.length);
     for (String value : rawValues) {
       if (value == null || value.isBlank()) {
         reportError("@Cors " + attrName + " must not contain blank entries", typeElement);
-        hasErrors = true;
         return null;
       }
       result.add(value.trim());
@@ -166,9 +151,7 @@ public class CorsAotExtension implements KestrelAotExtension {
   }
 
   private void reportError(String message, Element element) {
-    Objects.requireNonNull(processingEnv)
-        .getMessager()
-        .printMessage(Diagnostic.Kind.ERROR, message, element);
+    error(element, message);
   }
 
   private record CorsSpec(

@@ -137,7 +137,7 @@ class OutboxAotTest {
     appSource.contains("case \"order.audit\"");
     appSource.contains("case \"order.created\"");
     appSource.contains(".tableName(\"app_outbox\")");
-    appSource.contains(".pollInterval(Duration.parse(\"PT2S\"))");
+    appSource.contains(".pollInterval(Duration.ofSeconds(2L))");
     appSource.contains(".batchSize(25)");
     appSource.contains(".maxAttempts(5)");
   }
@@ -185,7 +185,7 @@ class OutboxAotTest {
             .generatedSourceFile("com.example.App_AotApplication")
             .contentsAsUtf8String();
     appSource.contains(".tableName(\"kestrel_outbox\")");
-    appSource.contains(".pollInterval(Duration.parse(\"PT1S\"))");
+    appSource.contains(".pollInterval(Duration.ofSeconds(1L))");
   }
 
   @Test

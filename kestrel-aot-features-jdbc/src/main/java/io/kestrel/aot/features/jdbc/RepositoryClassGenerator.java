@@ -16,6 +16,7 @@ import io.kestrel.aot.features.jdbc.RepositoryAotExtension.RepoMethodSpec;
 import io.kestrel.aot.features.jdbc.RepositoryAotExtension.RepoSpec;
 import io.kestrel.aot.features.jdbc.RepositoryAotExtension.ReturnSpec;
 import io.kestrel.aot.features.jdbc.RepositoryAotExtension.SqlKind;
+import io.kestrel.aot.support.ElementSupport;
 
 import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
@@ -54,6 +55,7 @@ final class RepositoryClassGenerator {
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(implClass.simpleName())
+            .addAnnotation(ElementSupport.generatedAnnotation())
             .addAnnotation(SINGLETON_ANN)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(TypeName.get(iface.asType()))
