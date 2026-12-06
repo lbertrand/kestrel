@@ -97,6 +97,36 @@ class CircuitBreakerTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @Test
+  void ignoresStaleGenerationsAndReleasesHalfOpenPermits() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-04-12T10:00:00Z"));
+    CircuitBreaker cb =
+        CircuitBreaker.builder("gen-test")
+            .failureThreshold(1)
+            .openDuration(Duration.ofSeconds(5))
+            .halfOpenMaxCalls(1)
+            .clock(clock)
+            .build();
+
+    long closedGen = cb.beforeCall();
+    cb.recordFailure(closedGen);
+    assertThat(cb.state()).isEqualTo(State.OPEN);
+
+    clock.advance(Duration.ofSeconds(5));
+    long halfOpenGen = cb.beforeCall();
+    assertThat(cb.state()).isEqualTo(State.HALF_OPEN);
+
+    // Stale CLOSED completion must not trip or reset HALF_OPEN
+    cb.recordFailure(closedGen);
+    assertThat(cb.state()).isEqualTo(State.HALF_OPEN);
+
+    // Releasing a half-open permit allows another probe without deadlock
+    cb.releaseHalfOpenPermit(halfOpenGen);
+    long probeGen = cb.beforeCall();
+    cb.recordSuccess(probeGen);
+    assertThat(cb.state()).isEqualTo(State.CLOSED);
+  }
+
   private static final class MutableClock extends Clock {
     private final AtomicReference<Instant> instant;
 

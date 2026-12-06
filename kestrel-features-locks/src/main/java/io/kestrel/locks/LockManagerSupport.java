@@ -1,14 +1,18 @@
 package io.kestrel.locks;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 /** Package-private validation, polling acquisition, and virtual-thread lease renewal helpers. */
 final class LockManagerSupport {
+
+  private static final System.Logger LOGGER = System.getLogger(LockManagerSupport.class.getName());
 
   private LockManagerSupport() {}
 
@@ -47,7 +51,6 @@ final class LockManagerSupport {
       String name,
       Duration lease,
       Duration waitTimeout,
-      Clock clock,
       Duration retryInterval) {
     String normalized = requireLockName(name);
     requirePositiveDuration(lease, "lease");
@@ -61,10 +64,14 @@ final class LockManagerSupport {
       throw new LockBusyException(normalized, waitTimeout);
     }
 
-    long deadlineMillis = clock.millis() + waitTimeout.toMillis();
-    while (clock.millis() < deadlineMillis) {
-      long remaining = deadlineMillis - clock.millis();
-      long sleepMillis = Math.min(retryInterval.toMillis(), Math.max(1L, remaining));
+    long deadlineNanos = System.nanoTime() + waitTimeout.toNanos();
+    while (true) {
+      long remainingNanos = deadlineNanos - System.nanoTime();
+      if (remainingNanos <= 0L) {
+        break;
+      }
+      long remainingMillis = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos));
+      long sleepMillis = Math.min(retryInterval.toMillis(), remainingMillis);
       try {
         Thread.sleep(sleepMillis);
       } catch (InterruptedException e) {
@@ -85,37 +92,79 @@ final class LockManagerSupport {
       Duration leaseDuration,
       boolean autoRenew,
       Function<LockLease, T> work) {
-    if (!autoRenew) {
-      try {
-        return work.apply(initialLease);
-      } finally {
-        manager.release(initialLease);
-      }
-    }
     AtomicBoolean done = new AtomicBoolean(false);
-    long intervalMillis = Math.max(1L, leaseDuration.toMillis() / 3L);
-    Thread renewer =
-        Thread.ofVirtual()
-            .name("kestrel-lock-renew-" + initialLease.name())
-            .start(
-                () -> {
-                  while (!done.get()) {
-                    try {
-                      Thread.sleep(intervalMillis);
-                    } catch (InterruptedException ignored) {
-                      break;
-                    }
-                    if (done.get() || !manager.renew(initialLease, leaseDuration)) {
-                      break;
-                    }
-                  }
-                });
+    Thread renewer = autoRenew ? startRenewer(manager, initialLease, leaseDuration, done) : null;
+    Throwable primaryFailure = null;
     try {
       return work.apply(initialLease);
+    } catch (Throwable failure) {
+      primaryFailure = failure;
+      throw failure;
     } finally {
-      done.set(true);
-      renewer.interrupt();
-      manager.release(initialLease);
+      if (renewer != null) {
+        stopRenewer(done, renewer);
+      }
+      releaseWithSuppression(manager, initialLease, primaryFailure);
+    }
+  }
+
+  private static Thread startRenewer(
+      LockManager manager, LockLease initialLease, Duration leaseDuration, AtomicBoolean done) {
+    long intervalMillis = Math.max(1L, leaseDuration.toMillis() / 3L);
+    return Thread.ofVirtual()
+        .name("kestrel-lock-renew-" + initialLease.name())
+        .start(
+            () -> {
+              while (!done.get()) {
+                try {
+                  Thread.sleep(intervalMillis);
+                } catch (InterruptedException ignored) {
+                  break;
+                }
+                if (done.get()) {
+                  break;
+                }
+                try {
+                  if (!manager.renew(initialLease, leaseDuration)) {
+                    break;
+                  }
+                } catch (RuntimeException e) {
+                  LOGGER.log(
+                      System.Logger.Level.WARNING,
+                      "Failed to renew lease '" + initialLease.name() + "'; will retry",
+                      e);
+                }
+              }
+            });
+  }
+
+  private static void stopRenewer(AtomicBoolean done, Thread renewer) {
+    done.set(true);
+    renewer.interrupt();
+    boolean interrupted = false;
+    while (true) {
+      try {
+        renewer.join();
+        break;
+      } catch (InterruptedException e) {
+        interrupted = true;
+      }
+    }
+    if (interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static void releaseWithSuppression(
+      LockManager manager, LockLease lease, @Nullable Throwable primaryFailure) {
+    try {
+      manager.release(lease);
+    } catch (RuntimeException releaseFailure) {
+      if (primaryFailure != null) {
+        primaryFailure.addSuppressed(releaseFailure);
+      } else {
+        throw releaseFailure;
+      }
     }
   }
 }

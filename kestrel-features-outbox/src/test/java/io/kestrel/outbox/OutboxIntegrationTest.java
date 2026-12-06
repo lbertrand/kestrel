@@ -103,6 +103,21 @@ class OutboxIntegrationTest {
 
         assertThat(relay.stats()).isEqualTo(new OutboxStats(0, 1, 0));
         assertThat(relay.pollOnce()).isZero();
+
+        clock.advanceMillis(60_000L);
+        assertThat(relay.purgePublishedOlderThan(Duration.ofSeconds(30))).isEqualTo(1);
+        assertThat(relay.stats()).isEqualTo(new OutboxStats(0, 0, 0));
+        assertThatThrownBy(() -> relay.purgePublishedOlderThan(Duration.ZERO))
+            .isInstanceOf(IllegalArgumentException.class);
+      }
+      // OutboxHealthCheck reports DOWN on missing table / DatabaseException instead of throwing
+      try (OutboxRelay brokenRelay =
+          OutboxRelay.builder(db, event -> {})
+              .tableName("missing_outbox_table")
+              .autoCreateTable(false)
+              .build()) {
+        assertThat(OutboxHealthCheck.of(brokenRelay, 0).check().status())
+            .isEqualTo(io.kestrel.observability.HealthStatus.DOWN);
       }
     }
   }

@@ -58,6 +58,7 @@ class RateLimiterIntegrationTest {
             .permits(2)
             .period(Duration.ofSeconds(10))
             .key(RateLimitKey.IP)
+            .trustForwardedFor(true)
             .clock(clock)
             .build();
     RateLimiter headerLimiter =

@@ -1,7 +1,6 @@
 package io.kestrel.websocket;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -35,12 +34,14 @@ final class HelidonWebSocketListener implements WsListener {
   private final Duration idleTimeout;
   private final WebSocketUpgradeHandler upgradeHandler;
 
+  private record TextAccumulator(StringBuilder buffer, int utf8Bytes) {}
+
   private volatile @Nullable WebSocketHandshake handshake;
   private volatile UnaryOperator<Runnable> scopeWrapper = UnaryOperator.identity();
   private volatile @Nullable HelidonWebSocketSession session;
-  private volatile @Nullable Thread idleWatcher;
+  private final AtomicReference<@Nullable Thread> idleWatcher = new AtomicReference<>();
 
-  private final AtomicReference<@Nullable StringBuilder> textBuffer = new AtomicReference<>();
+  private final AtomicReference<@Nullable TextAccumulator> textBuffer = new AtomicReference<>();
   private final AtomicReference<@Nullable ByteArrayOutputStream> binaryBuffer =
       new AtomicReference<>();
 
@@ -97,6 +98,13 @@ final class HelidonWebSocketListener implements WsListener {
   public void onMessage(WsSession wsSession, BufferData buffer, boolean last) {
     HelidonWebSocketSession active = resolveSession(wsSession);
     active.touch();
+    ByteArrayOutputStream existing = binaryBuffer.get();
+    long currentSize = existing != null ? existing.size() : 0L;
+    if (currentSize + buffer.available() > maxFrameBytes) {
+      binaryBuffer.set(null);
+      active.close(WebSocketCloseReason.MESSAGE_TOO_BIG, "Message exceeds maxFrameBytes");
+      return;
+    }
     byte[] complete = appendBinaryFragment(active, buffer.readBytes(), last);
     if (complete != null) {
       runScoped(active, () -> endpoint.onBinary(active, complete));
@@ -108,6 +116,8 @@ final class HelidonWebSocketListener implements WsListener {
     HelidonWebSocketSession active = resolveSession(wsSession);
     active.markClosed();
     stopIdleWatcher();
+    textBuffer.set(null);
+    binaryBuffer.set(null);
     int validCode =
         (status >= WebSocketCloseReason.NORMAL_CLOSURE && status <= 4999)
             ? status
@@ -118,15 +128,18 @@ final class HelidonWebSocketListener implements WsListener {
 
   @Override
   public void onError(WsSession wsSession, Throwable t) {
+    stopIdleWatcher();
+    textBuffer.set(null);
+    binaryBuffer.set(null);
     HelidonWebSocketSession active = resolveSession(wsSession);
     runScoped(active, () -> endpoint.onError(active, t));
   }
 
   private @Nullable String appendTextFragment(
       HelidonWebSocketSession active, String text, boolean last) {
-    StringBuilder buf = textBuffer.get();
-    int incomingBytes = text.getBytes(StandardCharsets.UTF_8).length;
-    if (buf == null) {
+    TextAccumulator acc = textBuffer.get();
+    int incomingBytes = utf8ByteLength(text);
+    if (acc == null) {
       if (incomingBytes > maxFrameBytes) {
         active.close(WebSocketCloseReason.MESSAGE_TOO_BIG, "Message exceeds maxFrameBytes");
         return null;
@@ -134,22 +147,42 @@ final class HelidonWebSocketListener implements WsListener {
       if (last) {
         return text;
       }
-      StringBuilder created = new StringBuilder(text);
-      textBuffer.set(created);
+      textBuffer.set(new TextAccumulator(new StringBuilder(text), incomingBytes));
       return null;
     }
-    int currentBytes = buf.toString().getBytes(StandardCharsets.UTF_8).length;
-    if (currentBytes + incomingBytes > maxFrameBytes) {
+    long totalBytes = (long) acc.utf8Bytes() + incomingBytes;
+    if (totalBytes > maxFrameBytes) {
       textBuffer.set(null);
       active.close(WebSocketCloseReason.MESSAGE_TOO_BIG, "Message exceeds maxFrameBytes");
       return null;
     }
-    buf.append(text);
+    acc.buffer().append(text);
     if (last) {
       textBuffer.set(null);
-      return buf.toString();
+      return acc.buffer().toString();
     }
+    textBuffer.set(new TextAccumulator(acc.buffer(), (int) totalBytes));
     return null;
+  }
+
+  private static int utf8ByteLength(CharSequence s) {
+    int count = 0;
+    for (int i = 0, len = s.length(); i < len; i++) {
+      char ch = s.charAt(i);
+      if (ch < 0x80) {
+        count++;
+      } else if (ch < 0x800) {
+        count += 2;
+      } else if (Character.isHighSurrogate(ch)
+          && i + 1 < len
+          && Character.isLowSurrogate(s.charAt(i + 1))) {
+        count += 4;
+        i++;
+      } else {
+        count += 3;
+      }
+    }
+    return count;
   }
 
   private byte @Nullable [] appendBinaryFragment(
@@ -230,12 +263,18 @@ final class HelidonWebSocketListener implements WsListener {
                     }
                   }
                 });
-    this.idleWatcher = watcher;
+    Thread previous = this.idleWatcher.getAndSet(watcher);
+    if (previous != null) {
+      previous.interrupt();
+    }
+    if (!active.isOpen()) {
+      stopIdleWatcher();
+    }
   }
 
   private void stopIdleWatcher() {
-    Thread watcher = this.idleWatcher;
-    if (watcher != null) {
+    Thread watcher = this.idleWatcher.getAndSet(null);
+    if (watcher != null && watcher != Thread.currentThread()) {
       watcher.interrupt();
     }
   }

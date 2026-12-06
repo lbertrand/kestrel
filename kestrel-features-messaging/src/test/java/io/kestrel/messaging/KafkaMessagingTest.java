@@ -181,7 +181,7 @@ class KafkaMessagingTest {
     assertThat(failingConsumer.isHealthy()).isFalse();
     assertThat(MessagingHealthCheck.of(failingConsumer).check().status())
         .isEqualTo(HealthStatus.DOWN);
-    failingConsumer.stop(Duration.ofSeconds(1));
+    failingConsumer.close();
 
     assertThatThrownBy(() -> KafkaMessageConsumer.builder(cfg).build())
         .isInstanceOf(IllegalStateException.class);

@@ -1,10 +1,12 @@
 package io.kestrel;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import io.kestrel.exception.MediaMappingException;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.http.MultipartForm;
 import io.kestrel.media.MediaReader;
@@ -205,7 +207,11 @@ public interface KestrelRequest {
    * @return Parsed {@link MultipartForm}.
    */
   default MultipartForm multipart(long maxTotalBytes, int maxParts) {
-    return MultipartForm.parse(
-        header(HttpHeaderNames.CONTENT_TYPE).orElse(null), inputStream(), maxTotalBytes, maxParts);
+    try (InputStream in = inputStream()) {
+      return MultipartForm.parse(
+          header(HttpHeaderNames.CONTENT_TYPE).orElse(null), in, maxTotalBytes, maxParts);
+    } catch (IOException e) {
+      throw new MediaMappingException("Failed to read multipart request stream", e);
+    }
   }
 }

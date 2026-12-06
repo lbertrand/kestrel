@@ -113,9 +113,13 @@ final class TaskScopeRunner {
     boolean interrupted = false;
     for (VirtualSubtask<?> subtask : snapshot) {
       Thread thread = subtask.thread();
-      if (thread != null) {
+      if (thread == null) {
+        continue;
+      }
+      while (true) {
         try {
           thread.join();
+          break;
         } catch (InterruptedException e) {
           interrupted = true;
         }

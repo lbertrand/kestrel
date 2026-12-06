@@ -144,6 +144,26 @@ class RouterTreeTest {
   }
 
   @Test
+  void shouldRecursivelyMergeOverlappingStaticAndDynamicSubtrees() {
+    RouterTree root = new RouterTree();
+
+    RouterTree groupA = new RouterTree();
+    groupA.addRoute(HttpMethod.GET, "/users/active", DUMMY_HANDLER);
+    groupA.addRoute(HttpMethod.GET, "/{id}/profile", DUMMY_HANDLER);
+    root.merge("/api", groupA);
+
+    RouterTree groupB = new RouterTree();
+    groupB.addRoute(HttpMethod.GET, "/users/archived", DUMMY_HANDLER);
+    groupB.addRoute(HttpMethod.GET, "/{id}/settings", DUMMY_HANDLER);
+    root.merge("/api", groupB);
+
+    List<String> paths = root.getOrderedRoutes().stream().map(Router.Route::path).toList();
+    assertThat(paths)
+        .containsExactlyInAnyOrder(
+            "/api/users/active", "/api/users/archived", "/api/{id}/profile", "/api/{id}/settings");
+  }
+
+  @Test
   void shouldPropagateFilters() {
     RouterTree tree = new RouterTree();
     KestrelFilter filter1 = (req, res, chain) -> chain.next();

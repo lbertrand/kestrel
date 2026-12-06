@@ -77,33 +77,39 @@ final class ResilientHttpExecutor {
       HttpRequest request,
       @Nullable CircuitBreaker circuitBreaker,
       @Nullable Bulkhead bulkhead) {
-    if (circuitBreaker != null) {
-      circuitBreaker.beforeCall();
+    if (bulkhead != null) {
+      return bulkhead.execute(() -> invokeWithCircuitBreaker(jdkClient, request, circuitBreaker));
     }
+    return invokeWithCircuitBreaker(jdkClient, request, circuitBreaker);
+  }
+
+  private static HttpResponse<byte[]> invokeWithCircuitBreaker(
+      HttpClient jdkClient, HttpRequest request, @Nullable CircuitBreaker circuitBreaker) {
+    long generation = circuitBreaker != null ? circuitBreaker.beforeCall() : -1L;
     try {
-      HttpResponse<byte[]> response =
-          bulkhead != null
-              ? bulkhead.execute(() -> sendRaw(jdkClient, request))
-              : sendRaw(jdkClient, request);
+      HttpResponse<byte[]> response = sendRaw(jdkClient, request);
       if (circuitBreaker != null) {
-        recordOutcome(circuitBreaker, response.statusCode());
+        recordOutcome(circuitBreaker, generation, response.statusCode());
       }
       return response;
-    } catch (BulkheadFullException ex) {
-      throw ex;
     } catch (RuntimeException ex) {
       if (circuitBreaker != null) {
-        circuitBreaker.recordFailure();
+        circuitBreaker.recordFailure(generation);
       }
       throw ex;
+    } catch (Error err) {
+      if (circuitBreaker != null) {
+        circuitBreaker.releaseHalfOpenPermit(generation);
+      }
+      throw err;
     }
   }
 
-  private static void recordOutcome(CircuitBreaker circuitBreaker, int status) {
+  private static void recordOutcome(CircuitBreaker circuitBreaker, long generation, int status) {
     if (status >= 500 || status == 429) {
-      circuitBreaker.recordFailure();
+      circuitBreaker.recordFailure(generation);
     } else {
-      circuitBreaker.recordSuccess();
+      circuitBreaker.recordSuccess(generation);
     }
   }
 

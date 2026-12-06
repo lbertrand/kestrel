@@ -97,6 +97,24 @@ public final class DatabaseMigrations {
    */
   public MigrationResult migrate(Database database) {
     Objects.requireNonNull(database, "database must not be null");
+    String lockTable = tableName + "_lock";
+    ensureLockTable(database, lockTable);
+    try (java.sql.Connection lockConn = acquireLockConnection(database, lockTable)) {
+      try {
+        return runMigrationsLocked(database);
+      } finally {
+        try {
+          lockConn.commit();
+        } catch (java.sql.SQLException ignored) {
+          // Connection closing on return to pool.
+        }
+      }
+    } catch (java.sql.SQLException e) {
+      throw new MigrationException("Failed to release migration lock on " + lockTable, e);
+    }
+  }
+
+  private MigrationResult runMigrationsLocked(Database database) {
     ensureHistoryTable(database);
     Map<Integer, AppliedRow> appliedRows = loadAppliedRows(database);
     if (baselineOnEmpty && appliedRows.isEmpty() && !migrations.isEmpty()) {
@@ -126,6 +144,37 @@ public final class DatabaseMigrations {
     }
     return new MigrationResult(
         newlyApplied.size(), alreadyAppliedCount, currentVersion, newlyApplied);
+  }
+
+  private static void ensureLockTable(Database database, String lockTable) {
+    database.execute("CREATE TABLE IF NOT EXISTS " + lockTable + " (id INTEGER PRIMARY KEY)");
+    try {
+      database.update("INSERT INTO " + lockTable + " (id) VALUES (1)");
+    } catch (DatabaseException ignored) {
+      // Another replica already seeded the single lock row.
+    }
+  }
+
+  private static java.sql.Connection acquireLockConnection(Database database, String lockTable) {
+    java.sql.Connection conn = database.acquireWriterConnection();
+    try {
+      conn.setAutoCommit(false);
+      JdbcSupport.queryOne(
+          conn,
+          "SELECT id FROM " + lockTable + " WHERE id = 1 FOR UPDATE",
+          row -> row.getInt("id"));
+      return conn;
+    } catch (RuntimeException | java.sql.SQLException ex) {
+      try {
+        conn.close();
+      } catch (java.sql.SQLException closeErr) {
+        ex.addSuppressed(closeErr);
+      }
+      if (ex instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      throw new MigrationException("Failed to acquire migration lock on " + lockTable, ex);
+    }
   }
 
   private void ensureHistoryTable(Database database) {

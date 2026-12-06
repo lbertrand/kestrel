@@ -117,6 +117,8 @@ class MessagingCoreTest {
         .containsEntry("group.id", "custom-grp")
         .containsEntry("enable.auto.commit", "false")
         .containsEntry("compression.type", "lz4");
+    assertThat(built.toConsumerProperties("custom-grp", "0"))
+        .containsEntry("client.id", "billing-svc-0");
 
     Config cfg =
         Config.fromMap(
@@ -248,5 +250,29 @@ class MessagingCoreTest {
     MessagePublisher minimalPub = (topic, key, payload, headers) -> {};
     assertThat(minimalPub.isHealthy()).isTrue();
     minimalPub.close();
+
+    InMemoryMessageBus bounded = InMemoryMessageBus.create(2);
+    bounded.publishText("t", "1", "a", Map.of());
+    bounded.publishText("t", "2", "b", Map.of());
+    bounded.publishText("t", "3", "c", Map.of());
+    assertThat(bounded.published()).hasSize(2);
+    assertThat(bounded.published().getFirst().key()).isEqualTo("2");
+    bounded.close();
+
+    // Async bus with maxHistory=0, concurrency=1, failing handler + graceful drain
+    InMemoryMessageBus asyncNoHistory = InMemoryMessageBus.async(0);
+    CountDownLatch handled = new CountDownLatch(1);
+    asyncNoHistory.subscribe(
+        "async.cap",
+        "grp",
+        1,
+        msg -> {
+          handled.countDown();
+          throw new IllegalStateException("async boom");
+        });
+    asyncNoHistory.publishText("async.cap", "k", "v", Map.of());
+    assertThat(handled.await(5, TimeUnit.SECONDS)).isTrue();
+    assertThat(asyncNoHistory.published()).isEmpty();
+    asyncNoHistory.stop(Duration.ofSeconds(1));
   }
 }

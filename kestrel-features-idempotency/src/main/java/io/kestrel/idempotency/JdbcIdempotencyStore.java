@@ -55,7 +55,7 @@ public final class JdbcIdempotencyStore implements IdempotencyStore {
         "UPDATE "
             + tableName
             + " SET state = ?, response_status = ?, response_headers = ?, response_body = ?,"
-            + " expires_at_millis = ? WHERE idempotency_key = ?";
+            + " expires_at_millis = ? WHERE idempotency_key = ? AND state = 'IN_PROGRESS'";
     this.abandonSql =
         "DELETE FROM " + tableName + " WHERE idempotency_key = ? AND state = 'IN_PROGRESS'";
     if (builder.createTableIfMissing) {
@@ -97,25 +97,23 @@ public final class JdbcIdempotencyStore implements IdempotencyStore {
     long expiresAtMillis = nowMillis + ttl.toMillis();
     database.writer().update(deleteExpiredSql, normalizedKey, nowMillis);
     try {
-      database
-          .writer()
-          .update(
-              insertSql,
-              normalizedKey,
-              requestHash,
-              IdempotencyRecord.State.IN_PROGRESS.name(),
-              0,
-              "",
-              "",
-              expiresAtMillis);
+      insertInProgress(normalizedKey, requestHash, expiresAtMillis);
       return ClaimResult.acquired();
     } catch (DatabaseException insertConflict) {
+      if (!isIntegrityViolation(insertConflict)) {
+        throw insertConflict;
+      }
       Optional<IdempotencyRecord> existing =
           database.writer().queryOne(selectSql, JdbcIdempotencyStore::mapRow, normalizedKey);
       if (existing.isEmpty()) {
         throw insertConflict;
       }
       IdempotencyRecord record = existing.get();
+      if (!Instant.ofEpochMilli(nowMillis).isBefore(record.expiresAt())) {
+        database.writer().update(deleteExpiredSql, normalizedKey, nowMillis);
+        insertInProgress(normalizedKey, requestHash, expiresAtMillis);
+        return ClaimResult.acquired();
+      }
       if (!record.requestHash().equals(requestHash)) {
         return ClaimResult.hashMismatch();
       }
@@ -126,9 +124,50 @@ public final class JdbcIdempotencyStore implements IdempotencyStore {
     }
   }
 
+  private void insertInProgress(String normalizedKey, String requestHash, long expiresAtMillis) {
+    database
+        .writer()
+        .update(
+            insertSql,
+            normalizedKey,
+            requestHash,
+            IdempotencyRecord.State.IN_PROGRESS.name(),
+            0,
+            "",
+            "",
+            expiresAtMillis);
+  }
+
+  private static boolean isIntegrityViolation(DatabaseException ex) {
+    String sqlState = ex.sqlState();
+    return sqlState != null && sqlState.startsWith("23");
+  }
+
   @Override
   public void complete(
       String key, int status, Map<String, String> headers, byte[] body, Duration ttl) {
+    completeInternal(key, null, status, headers, body, ttl);
+  }
+
+  @Override
+  public void complete(
+      String key,
+      String requestHash,
+      int status,
+      Map<String, String> headers,
+      byte[] body,
+      Duration ttl) {
+    Objects.requireNonNull(requestHash, "requestHash must not be null");
+    completeInternal(key, requestHash, status, headers, body, ttl);
+  }
+
+  private void completeInternal(
+      String key,
+      @org.jspecify.annotations.Nullable String expectedHash,
+      int status,
+      Map<String, String> headers,
+      byte[] body,
+      Duration ttl) {
     Objects.requireNonNull(key, "key must not be null");
     Objects.requireNonNull(headers, "headers must not be null");
     Objects.requireNonNull(body, "body must not be null");
@@ -137,22 +176,50 @@ public final class JdbcIdempotencyStore implements IdempotencyStore {
     long expiresAtMillis = clock.millis() + ttl.toMillis();
     String encodedHeaders = encodeHeaders(headers);
     String encodedBody = Base64.getEncoder().encodeToString(body);
-    database
-        .writer()
-        .update(
-            completeSql,
-            IdempotencyRecord.State.COMPLETED.name(),
-            status,
-            encodedHeaders,
-            encodedBody,
-            expiresAtMillis,
-            normalizedKey);
+    if (expectedHash == null) {
+      database
+          .writer()
+          .update(
+              completeSql,
+              IdempotencyRecord.State.COMPLETED.name(),
+              status,
+              encodedHeaders,
+              encodedBody,
+              expiresAtMillis,
+              normalizedKey);
+    } else {
+      database
+          .writer()
+          .update(
+              completeSql + " AND request_hash = ?",
+              IdempotencyRecord.State.COMPLETED.name(),
+              status,
+              encodedHeaders,
+              encodedBody,
+              expiresAtMillis,
+              normalizedKey,
+              expectedHash);
+    }
   }
 
   @Override
   public void abandon(String key) {
     Objects.requireNonNull(key, "key must not be null");
     database.writer().update(abandonSql, key.trim());
+  }
+
+  @Override
+  public void abandon(String key, String requestHash) {
+    Objects.requireNonNull(key, "key must not be null");
+    Objects.requireNonNull(requestHash, "requestHash must not be null");
+    database.writer().update(abandonSql + " AND request_hash = ?", key.trim(), requestHash);
+  }
+
+  /** Deletes all expired idempotency records and returns the number of removed rows. */
+  public int deleteExpired() {
+    return database
+        .writer()
+        .update("DELETE FROM " + tableName + " WHERE expires_at_millis <= ?", clock.millis());
   }
 
   /** Returns the configured table name. */
@@ -175,6 +242,14 @@ public final class JdbcIdempotencyStore implements IdempotencyStore {
                 + "response_body TEXT NOT NULL, "
                 + "expires_at_millis BIGINT NOT NULL"
                 + ")");
+    database
+        .writer()
+        .execute(
+            "CREATE INDEX IF NOT EXISTS idx_"
+                + tableName
+                + "_expires_at ON "
+                + tableName
+                + " (expires_at_millis)");
   }
 
   private static IdempotencyRecord mapRow(Row row) {

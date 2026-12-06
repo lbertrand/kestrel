@@ -48,7 +48,7 @@ public final class CircuitBreaker {
     this.openDuration = builder.openDuration;
     this.halfOpenMaxCalls = builder.halfOpenMaxCalls;
     this.clock = builder.clock;
-    this.stateRef = new AtomicReference<>(Snapshot.closed(0));
+    this.stateRef = new AtomicReference<>(Snapshot.closed(0L, 0));
   }
 
   /** Starts building a {@link CircuitBreaker} with the given non-blank name. */
@@ -90,15 +90,15 @@ public final class CircuitBreaker {
 
   /** Resets the circuit breaker to {@link State#CLOSED} with zero consecutive failures. */
   public void reset() {
-    stateRef.set(Snapshot.closed(0));
+    stateRef.updateAndGet(cur -> Snapshot.closed(cur.generation() + 1L, 0));
   }
 
-  void beforeCall() {
+  long beforeCall() {
     Instant now = clock.instant();
     while (true) {
       Snapshot current = stateRef.get();
       if (current.state() == State.CLOSED) {
-        return;
+        return current.generation();
       }
       if (current.state() == State.OPEN) {
         Instant reopenAt = Objects.requireNonNull(current.openedAt()).plus(openDuration);
@@ -106,30 +106,38 @@ public final class CircuitBreaker {
           rejectedCount.incrementAndGet();
           throw new CircuitOpenException(name, Duration.between(now, reopenAt));
         }
-        Snapshot halfOpen = Snapshot.halfOpen(1, 0);
-        if (stateRef.compareAndSet(current, halfOpen)) {
-          return;
+        long nextGen = current.generation() + 1L;
+        if (stateRef.compareAndSet(current, Snapshot.halfOpen(nextGen, 1, 0))) {
+          return nextGen;
         }
       } else {
-        if (current.halfOpenInFlight() >= halfOpenMaxCalls) {
+        if (current.halfOpenInFlight() + current.halfOpenSuccesses() >= halfOpenMaxCalls) {
           rejectedCount.incrementAndGet();
           throw new CircuitOpenException(name, Duration.ZERO);
         }
         Snapshot next =
-            Snapshot.halfOpen(current.halfOpenInFlight() + 1, current.halfOpenSuccesses());
+            Snapshot.halfOpen(
+                current.generation(), current.halfOpenInFlight() + 1, current.halfOpenSuccesses());
         if (stateRef.compareAndSet(current, next)) {
-          return;
+          return current.generation();
         }
       }
     }
   }
 
   void recordSuccess() {
+    recordSuccess(stateRef.get().generation());
+  }
+
+  void recordSuccess(long generation) {
     while (true) {
       Snapshot current = stateRef.get();
+      if (current.generation() != generation) {
+        return;
+      }
       if (current.state() == State.CLOSED) {
         if (current.consecutiveFailures() == 0
-            || stateRef.compareAndSet(current, Snapshot.closed(0))) {
+            || stateRef.compareAndSet(current, Snapshot.closed(current.generation(), 0))) {
           return;
         }
       } else if (current.state() == State.HALF_OPEN) {
@@ -137,8 +145,8 @@ public final class CircuitBreaker {
         int remainingInFlight = Math.max(0, current.halfOpenInFlight() - 1);
         Snapshot next =
             newSuccesses >= halfOpenMaxCalls
-                ? Snapshot.closed(0)
-                : Snapshot.halfOpen(remainingInFlight, newSuccesses);
+                ? Snapshot.closed(current.generation() + 1L, 0)
+                : Snapshot.halfOpen(current.generation(), remainingInFlight, newSuccesses);
         if (stateRef.compareAndSet(current, next)) {
           return;
         }
@@ -149,22 +157,48 @@ public final class CircuitBreaker {
   }
 
   void recordFailure() {
+    recordFailure(stateRef.get().generation());
+  }
+
+  void recordFailure(long generation) {
     totalFailures.incrementAndGet();
     Instant now = clock.instant();
     while (true) {
       Snapshot current = stateRef.get();
+      if (current.generation() != generation) {
+        return;
+      }
       if (current.state() == State.CLOSED) {
         int nextFailures = current.consecutiveFailures() + 1;
         Snapshot next =
-            nextFailures >= failureThreshold ? Snapshot.open(now) : Snapshot.closed(nextFailures);
+            nextFailures >= failureThreshold
+                ? Snapshot.open(current.generation() + 1L, now)
+                : Snapshot.closed(current.generation(), nextFailures);
         if (stateRef.compareAndSet(current, next)) {
           return;
         }
       } else if (current.state() == State.HALF_OPEN) {
-        if (stateRef.compareAndSet(current, Snapshot.open(now))) {
+        if (stateRef.compareAndSet(current, Snapshot.open(current.generation() + 1L, now))) {
           return;
         }
       } else {
+        return;
+      }
+    }
+  }
+
+  void releaseHalfOpenPermit(long generation) {
+    while (true) {
+      Snapshot current = stateRef.get();
+      if (current.generation() != generation
+          || current.state() != State.HALF_OPEN
+          || current.halfOpenInFlight() == 0) {
+        return;
+      }
+      Snapshot next =
+          Snapshot.halfOpen(
+              current.generation(), current.halfOpenInFlight() - 1, current.halfOpenSuccesses());
+      if (stateRef.compareAndSet(current, next)) {
         return;
       }
     }
@@ -181,7 +215,7 @@ public final class CircuitBreaker {
       if (now.isBefore(reopenAt)) {
         return current;
       }
-      Snapshot halfOpen = Snapshot.halfOpen(0, 0);
+      Snapshot halfOpen = Snapshot.halfOpen(current.generation() + 1L, 0, 0);
       if (stateRef.compareAndSet(current, halfOpen)) {
         return halfOpen;
       }
@@ -189,22 +223,23 @@ public final class CircuitBreaker {
   }
 
   private record Snapshot(
+      long generation,
       State state,
       int consecutiveFailures,
       @Nullable Instant openedAt,
       int halfOpenInFlight,
       int halfOpenSuccesses) {
 
-    static Snapshot closed(int consecutiveFailures) {
-      return new Snapshot(State.CLOSED, consecutiveFailures, null, 0, 0);
+    static Snapshot closed(long generation, int consecutiveFailures) {
+      return new Snapshot(generation, State.CLOSED, consecutiveFailures, null, 0, 0);
     }
 
-    static Snapshot open(Instant openedAt) {
-      return new Snapshot(State.OPEN, 0, openedAt, 0, 0);
+    static Snapshot open(long generation, Instant openedAt) {
+      return new Snapshot(generation, State.OPEN, 0, openedAt, 0, 0);
     }
 
-    static Snapshot halfOpen(int inFlight, int successes) {
-      return new Snapshot(State.HALF_OPEN, 0, null, inFlight, successes);
+    static Snapshot halfOpen(long generation, int inFlight, int successes) {
+      return new Snapshot(generation, State.HALF_OPEN, 0, null, inFlight, successes);
     }
   }
 

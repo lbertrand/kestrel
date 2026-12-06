@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.kestrel.CompositeExceptionMapper;
@@ -30,11 +29,19 @@ import org.jspecify.annotations.Nullable;
 /** Helidon-specific implementation of the Kestrel server. */
 public final class HelidonKestrel implements Kestrel {
 
+  private enum LifecycleState {
+    NEW,
+    STARTING,
+    RUNNING,
+    STOPPED
+  }
+
   private static final System.Logger LOGGER = System.getLogger(HelidonKestrel.class.getName());
 
   private final AtomicReference<@Nullable WebServer> server = new AtomicReference<>();
   private final AtomicReference<@Nullable Thread> shutdownHook = new AtomicReference<>();
-  private final AtomicBoolean stopped = new AtomicBoolean();
+  private final AtomicReference<LifecycleState> lifecycleState =
+      new AtomicReference<>(LifecycleState.NEW);
   private final List<LifecycleComponent> components;
   private final Config config;
   private final List<RouteProvider> routeProviders;
@@ -165,10 +172,7 @@ public final class HelidonKestrel implements Kestrel {
   private void buildAndStartServer() {
     KestrelLogging.configure(this.config);
 
-    // 1. Start lifecycle components
-    components.forEach(LifecycleComponent::start);
-
-    // 2. Create and configure the router from all providers
+    // 1. Create and configure the router from all providers
     final var router = new Router();
     boolean hasAccessLog = filters.stream().anyMatch(AccessLogFilter.class::isInstance);
     if (!hasAccessLog && KestrelLogging.isAccessLogEnabled(this.config)) {
@@ -177,15 +181,15 @@ public final class HelidonKestrel implements Kestrel {
     filters.forEach(router::filter);
     routeProviders.forEach(provider -> provider.configure(router, this.config));
 
-    // 3. Build Helidon routing from Kestrel's router
+    // 2. Build Helidon routing from Kestrel's router
     var helidonRouterBuilder = HttpRouting.builder();
     buildHelidonRouting(router, helidonRouterBuilder);
 
-    // 4. Build Helidon Server
+    // 3. Build Helidon Server
     var serverConfigBuilder =
         WebServerConfig.builder().port(port).host(host).routing(helidonRouterBuilder);
 
-    // 4.1 Process ServerFeatures and add them to the Helidon WebServer.Builder
+    // 3.1 Process ServerFeatures and add them to the Helidon WebServer.Builder
     for (ServerFeature serverFeature : serverFeatures) {
       if (serverFeature instanceof HelidonServerFeature helidonServerFeature) {
         serverConfigBuilder.addFeature(helidonServerFeature.helidonFeature());
@@ -231,9 +235,24 @@ public final class HelidonKestrel implements Kestrel {
 
   @Override
   public void start(int port) {
+    if (!lifecycleState.compareAndSet(LifecycleState.NEW, LifecycleState.STARTING)) {
+      throw new IllegalStateException("Kestrel server has already been started or stopped");
+    }
     this.port = port;
-    this.stopped.set(false);
-    buildAndStartServer();
+    int startedCount = 0;
+    try {
+      for (LifecycleComponent component : components) {
+        component.start();
+        startedCount++;
+      }
+      buildAndStartServer();
+      lifecycleState.set(LifecycleState.RUNNING);
+    } catch (Throwable failure) {
+      lifecycleState.set(LifecycleState.STOPPED);
+      stopServerQuietly(failure);
+      stopComponentsQuietly(startedCount - 1, failure);
+      throw failure;
+    }
     LOGGER.log(
         System.Logger.Level.INFO,
         "Kestrel server starting on host {0} and port {1}",
@@ -247,7 +266,8 @@ public final class HelidonKestrel implements Kestrel {
 
   @Override
   public void stop() {
-    if (!this.stopped.compareAndSet(false, true)) {
+    LifecycleState previous = lifecycleState.getAndSet(LifecycleState.STOPPED);
+    if (previous == LifecycleState.NEW || previous == LifecycleState.STOPPED) {
       return;
     }
     Thread hook = this.shutdownHook.getAndSet(null);
@@ -259,18 +279,42 @@ public final class HelidonKestrel implements Kestrel {
       }
     }
     LOGGER.log(System.Logger.Level.INFO, "Kestrel server shutting down...");
+    stopServerQuietly(null);
+    stopComponentsQuietly(components.size() - 1, null);
+    closeConfigQuietly();
+    LOGGER.log(System.Logger.Level.INFO, "Kestrel server shut down.");
+  }
+
+  private void stopServerQuietly(@Nullable Throwable primaryFailure) {
     WebServer activeServer = this.server.getAndSet(null);
     if (activeServer != null) {
-      activeServer.stop();
+      try {
+        activeServer.stop();
+      } catch (RuntimeException e) {
+        if (primaryFailure != null) {
+          primaryFailure.addSuppressed(e);
+        } else {
+          LOGGER.log(System.Logger.Level.ERROR, "Error stopping Helidon WebServer", e);
+        }
+      }
     }
+  }
 
-    // Define a default timeout for components
-    Duration componentShutdownTimeout = this.shutdownTimeout;
-
-    // Stop lifecycle components in reverse startup order
-    for (int i = components.size() - 1; i >= 0; i--) {
-      components.get(i).stop(componentShutdownTimeout);
+  private void stopComponentsQuietly(int lastIndex, @Nullable Throwable primaryFailure) {
+    for (int i = lastIndex; i >= 0; i--) {
+      try {
+        components.get(i).stop(this.shutdownTimeout);
+      } catch (RuntimeException e) {
+        if (primaryFailure != null) {
+          primaryFailure.addSuppressed(e);
+        } else {
+          LOGGER.log(System.Logger.Level.ERROR, "Error stopping Kestrel lifecycle component", e);
+        }
+      }
     }
+  }
+
+  private void closeConfigQuietly() {
     if (this.config instanceof AutoCloseable closeableConfig) {
       try {
         closeableConfig.close();
@@ -278,7 +322,6 @@ public final class HelidonKestrel implements Kestrel {
         LOGGER.log(System.Logger.Level.ERROR, "Error closing Kestrel config", e);
       }
     }
-    LOGGER.log(System.Logger.Level.INFO, "Kestrel server shut down.");
   }
 
   /**

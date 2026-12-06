@@ -304,6 +304,19 @@ class WebSocketsUnitTest {
     listener2.onMessage(fakeWs, "gh", true);
     assertThat(texts).containsExactly("1234", "ok", "abcd", "efgh");
 
+    // Multi-byte UTF-8 fragments exceeding maxFrameBytes (4) are rejected without O(F^2) copying
+    int beforeUtf8Closes = wsCloseCalls.get();
+    HelidonWebSocketListener utf8Listener =
+        new HelidonWebSocketListener(
+            WebSocketPathTemplate.parse("/ws/test"),
+            endpoint,
+            4,
+            Duration.ZERO,
+            WebSocketUpgradeHandler.passThrough());
+    utf8Listener.onMessage(fakeWs, "é", false); // 2 UTF-8 bytes
+    utf8Listener.onMessage(fakeWs, "éé", true); // +4 = 6 > 4 bytes
+    assertThat(wsCloseCalls.get()).isEqualTo(beforeUtf8Closes + 1);
+
     // onError and onClose with out-of-range status normalize to 1000
     RuntimeException boom = new RuntimeException("boom");
     listener2.onError(fakeWs, boom);

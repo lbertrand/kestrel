@@ -56,16 +56,12 @@ public final class ConditionalGetFilter implements KestrelFilter {
 
   private void applyCachingAndFlush(
       KestrelRequest request, KestrelResponse response, CapturingResponseWrapper captured) {
-    if (cacheControl != null && !captured.hasHeader(HttpHeaderNames.CACHE_CONTROL)) {
-      captured.header(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
-    }
+    int status = captured.statusCode();
+    applyCacheControl(captured, status);
     byte[] body = captured.capturedBody();
-    if (etagEnabled && captured.statusCode() == 200 && body.length > 0) {
-      Etag etag = Etag.fromBytes(body);
-      if (!captured.hasHeader(HttpHeaderNames.ETAG)) {
-        captured.header(HttpHeaderNames.ETAG, etag.value());
-      }
-      if (etag.matches(request)) {
+    if (etagEnabled && status == 200) {
+      Etag etag = resolveEtag(captured, body);
+      if (etag != null && etag.matches(request)) {
         captured.removeHeader(HttpHeaderNames.CONTENT_TYPE);
         captured.removeHeader(HttpHeaderNames.CONTENT_LENGTH);
         captured.status(304);
@@ -74,6 +70,28 @@ public final class ConditionalGetFilter implements KestrelFilter {
       }
     }
     captured.flushBytesTo(response, body);
+  }
+
+  private void applyCacheControl(CapturingResponseWrapper captured, int status) {
+    boolean cacheableStatus = (status >= 200 && status < 300) || status == 304;
+    if (cacheControl != null
+        && cacheableStatus
+        && !captured.hasHeader(HttpHeaderNames.CACHE_CONTROL)) {
+      captured.header(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+    }
+  }
+
+  private static @Nullable Etag resolveEtag(CapturingResponseWrapper captured, byte[] body) {
+    String existingHeader = captured.headerValue(HttpHeaderNames.ETAG);
+    if (existingHeader != null) {
+      return Etag.tryParse(existingHeader);
+    }
+    if (body.length == 0) {
+      return null;
+    }
+    Etag etag = Etag.fromBytes(body);
+    captured.header(HttpHeaderNames.ETAG, etag.value());
+    return etag;
   }
 
   private boolean matchesScope(KestrelRequest request) {

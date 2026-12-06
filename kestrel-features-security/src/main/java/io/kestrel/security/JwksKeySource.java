@@ -22,17 +22,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.ReentrantLock;
 
+import io.kestrel.httpclient.HttpClientException;
 import io.kestrel.httpclient.HttpClientResponse;
 import io.kestrel.httpclient.KestrelHttpClient;
 
 import org.jspecify.annotations.Nullable;
 
 /**
- * Virtual-thread-safe JWKS key fetcher and cache backed by {@link KestrelHttpClient} and {@link
- * ReentrantLock} (zero {@code synchronized} pinning).
+ * Virtual-thread-safe JWKS key fetcher and cache backed by {@link KestrelHttpClient} with
+ * singleflight request coalescing (zero {@code synchronized} pinning).
  */
 final class JwksKeySource implements AutoCloseable {
 
@@ -40,11 +42,13 @@ final class JwksKeySource implements AutoCloseable {
 
   private final String jwksUri;
   private final KestrelHttpClient httpClient;
+  private final boolean ownsHttpClient;
   private final Duration cacheTtl;
   private final Duration refreshCooldown;
   private final Clock clock;
-  private final ReentrantLock lock = new ReentrantLock();
   private final AtomicReference<CachedKeys> cache = new AtomicReference<>(CachedKeys.EMPTY);
+  private final AtomicReference<@Nullable CompletableFuture<CachedKeys>> inFlight =
+      new AtomicReference<>();
 
   JwksKeySource(
       String jwksUri,
@@ -52,8 +56,19 @@ final class JwksKeySource implements AutoCloseable {
       Duration cacheTtl,
       Duration refreshCooldown,
       Clock clock) {
+    this(jwksUri, httpClient, true, cacheTtl, refreshCooldown, clock);
+  }
+
+  JwksKeySource(
+      String jwksUri,
+      KestrelHttpClient httpClient,
+      boolean ownsHttpClient,
+      Duration cacheTtl,
+      Duration refreshCooldown,
+      Clock clock) {
     this.jwksUri = Objects.requireNonNull(jwksUri, "jwksUri must not be null");
     this.httpClient = Objects.requireNonNull(httpClient, "httpClient must not be null");
+    this.ownsHttpClient = ownsHttpClient;
     this.cacheTtl = cacheTtl;
     this.refreshCooldown = refreshCooldown;
     this.clock = clock;
@@ -71,28 +86,74 @@ final class JwksKeySource implements AutoCloseable {
         return Optional.empty();
       }
     }
-    CachedKeys refreshed = refreshKeys(now);
+    CachedKeys refreshed = refreshKeys(kid);
     return findKey(refreshed.keys(), kid);
   }
 
-  private CachedKeys refreshKeys(Instant now) {
-    lock.lock();
-    try {
+  private CachedKeys refreshKeys(@Nullable String kid) {
+    while (true) {
       CachedKeys current = cache.get();
-      if (!current.isExpired(now) && !current.canRefreshUnknownKid(now, refreshCooldown)) {
+      Instant now = clock.instant();
+      if (!current.isExpired(now)
+          && (findKey(current.keys(), kid).isPresent()
+              || !current.canRefreshUnknownKid(now, refreshCooldown))) {
         return current;
       }
+      CompletableFuture<CachedKeys> existing = inFlight.get();
+      if (existing != null) {
+        return awaitInFlight(existing);
+      }
+      CompletableFuture<CachedKeys> created = new CompletableFuture<>();
+      if (inFlight.compareAndSet(null, created)) {
+        return executeFetch(created);
+      }
+    }
+  }
+
+  private CachedKeys executeFetch(CompletableFuture<CachedKeys> created) {
+    try {
       HttpClientResponse<String> response = httpClient.get(jwksUri).exchange();
       if (!response.isSuccessful() || response.body() == null) {
         throw new UnauthorizedException("JWKS endpoint returned HTTP " + response.status());
       }
       Map<String, @Nullable Object> doc = JwtJsonParser.parseObject(response.body());
       Map<String, PublicKey> parsed = parseKeys(doc);
-      CachedKeys updated = new CachedKeys(parsed, now.plus(cacheTtl), now);
+      Instant fetchedAt = clock.instant();
+      CachedKeys updated = new CachedKeys(parsed, fetchedAt.plus(cacheTtl), fetchedAt);
       cache.set(updated);
+      created.complete(updated);
       return updated;
+    } catch (UnauthorizedException ex) {
+      created.completeExceptionally(ex);
+      throw ex;
+    } catch (HttpClientException | IllegalArgumentException ex) {
+      UnauthorizedException wrapped =
+          new UnauthorizedException("Failed to fetch or parse JWKS keys", ex);
+      created.completeExceptionally(wrapped);
+      throw wrapped;
+    } catch (Throwable ex) {
+      created.completeExceptionally(ex);
+      throw ex;
     } finally {
-      lock.unlock();
+      inFlight.compareAndSet(created, null);
+    }
+  }
+
+  private static CachedKeys awaitInFlight(CompletableFuture<CachedKeys> future) {
+    try {
+      return future.get();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new UnauthorizedException("Interrupted while waiting for JWKS refresh", e);
+    } catch (ExecutionException e) {
+      Throwable cause = e.getCause();
+      if (cause instanceof UnauthorizedException unauthorized) {
+        throw unauthorized;
+      }
+      if (cause instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      throw new UnauthorizedException("JWKS refresh failed", cause != null ? cause : e);
     }
   }
 
@@ -131,6 +192,10 @@ final class JwksKeySource implements AutoCloseable {
   }
 
   private static Optional<PublicKey> toPublicKey(Map<String, @Nullable Object> jwk) {
+    Object use = jwk.get("use");
+    if (use != null && !"sig".equals(use)) {
+      return Optional.empty();
+    }
     if (!(jwk.get("kty") instanceof String kty)) {
       return Optional.empty();
     }
@@ -199,7 +264,9 @@ final class JwksKeySource implements AutoCloseable {
 
   @Override
   public void close() {
-    httpClient.close();
+    if (ownsHttpClient) {
+      httpClient.close();
+    }
   }
 
   private record CachedKeys(Map<String, PublicKey> keys, Instant expiresAt, Instant fetchedAt) {

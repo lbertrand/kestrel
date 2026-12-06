@@ -106,7 +106,7 @@ public final class ValidationContext {
 
   /** Records a minimum floating-point value check. */
   public ValidationContext min(String field, double value, double min) {
-    if (value < min) {
+    if (!(value >= min)) {
       add(field, "must be greater than or equal to " + min, "Min");
     }
     return this;
@@ -122,7 +122,7 @@ public final class ValidationContext {
 
   /** Records a maximum floating-point value check. */
   public ValidationContext max(String field, double value, double max) {
-    if (value > max) {
+    if (!(value <= max)) {
       add(field, "must be less than or equal to " + max, "Max");
     }
     return this;
@@ -138,7 +138,7 @@ public final class ValidationContext {
 
   /** Records a strictly positive floating-point check ({@code > 0}). */
   public ValidationContext positive(String field, double value) {
-    if (value <= 0.0d) {
+    if (!(value > 0.0d)) {
       add(field, "must be greater than 0", "Positive");
     }
     return this;
@@ -154,7 +154,7 @@ public final class ValidationContext {
 
   /** Records a non-negative floating-point check ({@code >= 0}). */
   public ValidationContext positiveOrZero(String field, double value) {
-    if (value < 0.0d) {
+    if (!(value >= 0.0d)) {
       add(field, "must be greater than or equal to 0", "PositiveOrZero");
     }
     return this;

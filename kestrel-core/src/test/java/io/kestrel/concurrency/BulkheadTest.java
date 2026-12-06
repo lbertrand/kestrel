@@ -138,4 +138,38 @@ class BulkheadTest {
     assertThat(res.statusCode()).isEqualTo(503);
     assertThat(res.outputStream().toString()).contains("Service Unavailable");
   }
+
+  @Test
+  void interruptedWaitThrowsScopeExceptionWithoutCountingRejection() throws Exception {
+    Bulkhead bulkhead = Bulkhead.of("interrupt-test", 1, Duration.ofSeconds(5));
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread holder =
+        Thread.ofVirtual()
+            .start(
+                () ->
+                    bulkhead.executeVoid(
+                        () -> {
+                          held.countDown();
+                          try {
+                            release.await();
+                          } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                          }
+                        }));
+    held.await();
+
+    Thread.currentThread().interrupt();
+    try {
+      assertThatThrownBy(() -> bulkhead.executeVoid(() -> {}))
+          .isInstanceOf(ScopeException.class)
+          .hasMessageContaining("Interrupted");
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      assertThat(bulkhead.rejectedCount()).isZero();
+    } finally {
+      Thread.interrupted();
+      release.countDown();
+      holder.join(5000);
+    }
+  }
 }

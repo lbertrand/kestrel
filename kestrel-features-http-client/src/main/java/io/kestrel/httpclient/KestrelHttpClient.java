@@ -116,14 +116,31 @@ public final class KestrelHttpClient implements LifecycleComponent, AutoCloseabl
 
   @Override
   public void stop(Duration timeout) {
-    close();
+    Objects.requireNonNull(timeout, "timeout must not be null");
+    if (!closed.compareAndSet(false, true)) {
+      return;
+    }
+    try {
+      jdkClient.shutdown();
+      if (!timeout.isZero() && !timeout.isNegative()) {
+        try {
+          if (!jdkClient.awaitTermination(timeout)) {
+            jdkClient.shutdownNow();
+          }
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          jdkClient.shutdownNow();
+        }
+      } else {
+        jdkClient.shutdownNow();
+      }
+    } finally {
+      executor.close();
+    }
   }
 
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) {
-      jdkClient.close();
-      executor.close();
-    }
+    stop(Duration.ofSeconds(5));
   }
 }

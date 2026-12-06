@@ -86,12 +86,12 @@ final class JdbcTransaction implements Transaction {
       throws SQLException {
     boolean previousAutoCommit = conn.getAutoCommit();
     boolean previousReadOnly = conn.isReadOnly();
-    conn.setAutoCommit(false);
-    if (readOnly) {
-      conn.setReadOnly(true);
-    }
     JdbcTransaction tx = new JdbcTransaction(conn, forbidSelectStar, readOnly);
     try {
+      conn.setAutoCommit(false);
+      if (readOnly) {
+        conn.setReadOnly(true);
+      }
       T result = TransactionContext.runBound(owner, tx, readOnly, () -> work.apply(tx));
       if (tx.isRollbackOnly()) {
         conn.rollback();
@@ -104,6 +104,27 @@ final class JdbcTransaction implements Transaction {
       throw rethrow(thrown);
     } finally {
       restoreConnectionFlags(conn, previousAutoCommit, previousReadOnly);
+    }
+  }
+
+  static <T> T runNested(
+      Database owner,
+      TransactionContext.ActiveTx active,
+      boolean readOnly,
+      Function<Transaction, T> work) {
+    if (!readOnly && active.readOnly()) {
+      throw new DatabaseException(
+          "Cannot start a write transaction inside a read-only transaction");
+    }
+    Transaction nestedTx =
+        (readOnly && !active.readOnly())
+            ? new ReadOnlyTransaction(active.transaction())
+            : active.transaction();
+    try {
+      return TransactionContext.runBound(owner, nestedTx, readOnly, () -> work.apply(nestedTx));
+    } catch (Throwable thrown) {
+      active.transaction().setRollbackOnly();
+      throw rethrow(thrown);
     }
   }
 
@@ -142,6 +163,10 @@ final class JdbcTransaction implements Transaction {
       Connection conn, boolean previousAutoCommit, boolean previousReadOnly) {
     try {
       conn.setAutoCommit(previousAutoCommit);
+    } catch (SQLException ignored) {
+      // Connection is returning to pool or closing after failure.
+    }
+    try {
       conn.setReadOnly(previousReadOnly);
     } catch (SQLException ignored) {
       // Connection is returning to pool or closing after failure.
@@ -156,5 +181,58 @@ final class JdbcTransaction implements Transaction {
       throw err;
     }
     return new DatabaseException("Transaction failed: " + thrown.getMessage(), thrown);
+  }
+
+  private static final class ReadOnlyTransaction implements Transaction {
+
+    private final Transaction delegate;
+
+    private ReadOnlyTransaction(Transaction delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public <T> List<T> query(String sql, RowMapper<T> mapper, Object... params) {
+      return delegate.query(sql, mapper, params);
+    }
+
+    @Override
+    public <T> Optional<T> queryOne(String sql, RowMapper<T> mapper, Object... params) {
+      return delegate.queryOne(sql, mapper, params);
+    }
+
+    @Override
+    public int update(String sql, Object... params) {
+      throw new DatabaseException(
+          "Write operations are not permitted inside a read-only transaction");
+    }
+
+    @Override
+    public OptionalLong insertAndReturnKey(String sql, Object... params) {
+      throw new DatabaseException(
+          "Write operations are not permitted inside a read-only transaction");
+    }
+
+    @Override
+    public int[] batchUpdate(String sql, List<Object[]> batchParams) {
+      throw new DatabaseException(
+          "Write operations are not permitted inside a read-only transaction");
+    }
+
+    @Override
+    public void execute(String sql) {
+      throw new DatabaseException(
+          "Write operations are not permitted inside a read-only transaction");
+    }
+
+    @Override
+    public void setRollbackOnly() {
+      delegate.setRollbackOnly();
+    }
+
+    @Override
+    public boolean isRollbackOnly() {
+      return delegate.isRollbackOnly();
+    }
   }
 }

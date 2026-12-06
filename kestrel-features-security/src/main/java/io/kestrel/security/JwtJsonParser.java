@@ -35,7 +35,7 @@ final class JwtJsonParser {
     }
     JwtJsonParser parser = new JwtJsonParser(json);
     parser.skipWhitespace();
-    Object value = parser.readValue();
+    Object value = parser.readValue(0);
     parser.skipWhitespace();
     if (parser.pos != parser.input.length()) {
       throw new IllegalArgumentException("Unexpected trailing JSON content at index " + parser.pos);
@@ -43,15 +43,20 @@ final class JwtJsonParser {
     return value;
   }
 
-  private @Nullable Object readValue() {
+  private static final int MAX_DEPTH = 32;
+
+  private @Nullable Object readValue(int depth) {
+    if (depth > MAX_DEPTH) {
+      throw new IllegalArgumentException("JSON nesting depth exceeds maximum of " + MAX_DEPTH);
+    }
     skipWhitespace();
     if (pos >= input.length()) {
       throw new IllegalArgumentException("Unexpected end of JSON");
     }
     char c = input.charAt(pos);
     return switch (c) {
-      case '{' -> readObject();
-      case '[' -> readArray();
+      case '{' -> readObject(depth + 1);
+      case '[' -> readArray(depth + 1);
       case '"' -> readString();
       case 't', 'f' -> readBoolean();
       case 'n' -> readNull();
@@ -59,7 +64,7 @@ final class JwtJsonParser {
     };
   }
 
-  private Map<String, @Nullable Object> readObject() {
+  private Map<String, @Nullable Object> readObject(int depth) {
     expect('{');
     Map<String, @Nullable Object> map = new LinkedHashMap<>();
     skipWhitespace();
@@ -72,7 +77,7 @@ final class JwtJsonParser {
       String key = readString();
       skipWhitespace();
       expect(':');
-      Object val = readValue();
+      Object val = readValue(depth);
       map.put(key, val);
       skipWhitespace();
       if (peek(',')) {
@@ -86,7 +91,7 @@ final class JwtJsonParser {
     }
   }
 
-  private List<@Nullable Object> readArray() {
+  private List<@Nullable Object> readArray(int depth) {
     expect('[');
     List<@Nullable Object> list = new ArrayList<>();
     skipWhitespace();
@@ -95,7 +100,7 @@ final class JwtJsonParser {
       return list;
     }
     while (true) {
-      list.add(readValue());
+      list.add(readValue(depth));
       skipWhitespace();
       if (peek(',')) {
         pos++;

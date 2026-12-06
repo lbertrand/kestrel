@@ -88,10 +88,10 @@ public final class IdempotencyFilter implements KestrelFilter {
 
     String key = keyOpt.get();
     byte[] bodyBytes = readBoundedBody(request.inputStream(), maxBodyBytes);
-    String requestHash = fingerprint(request.method(), request.path(), bodyBytes);
+    String requestHash = fingerprint(request.method(), request.uri(), bodyBytes);
     switch (store.claim(key, requestHash, ttl)) {
       case ClaimResult.Acquired ignored ->
-          executeAndStore(key, request, bodyBytes, response, chain);
+          executeAndStore(key, requestHash, request, bodyBytes, response, chain);
       case ClaimResult.Replay replay -> writeReplay(response, replay.record());
       case ClaimResult.InProgress ignored ->
           response.problem(
@@ -117,6 +117,7 @@ public final class IdempotencyFilter implements KestrelFilter {
 
   private void executeAndStore(
       String key,
+      String requestHash,
       KestrelRequest request,
       byte[] bodyBytes,
       KestrelResponse response,
@@ -126,16 +127,39 @@ public final class IdempotencyFilter implements KestrelFilter {
     try {
       chain.next(bufferedReq, capturingRes);
     } catch (Throwable failure) {
-      store.abandon(key);
+      abandonSafely(key, requestHash, failure);
       throw failure;
     }
-    store.complete(
-        key,
-        capturingRes.statusCode(),
-        capturingRes.capturedHeaders(),
-        capturingRes.capturedBody(),
-        ttl);
+    int status = capturingRes.statusCode();
+    if (status == 429 || status >= 500) {
+      abandonSafely(key, requestHash, null);
+      capturingRes.flushTo(response);
+      return;
+    }
+    try {
+      store.complete(
+          key,
+          requestHash,
+          status,
+          capturingRes.capturedHeaders(),
+          capturingRes.capturedBody(),
+          ttl);
+    } catch (Throwable completeFailure) {
+      abandonSafely(key, requestHash, completeFailure);
+      throw completeFailure;
+    }
     capturingRes.flushTo(response);
+  }
+
+  private void abandonSafely(
+      String key, String requestHash, @org.jspecify.annotations.Nullable Throwable primaryFailure) {
+    try {
+      store.abandon(key, requestHash);
+    } catch (Throwable abandonFailure) {
+      if (primaryFailure != null) {
+        primaryFailure.addSuppressed(abandonFailure);
+      }
+    }
   }
 
   private static void writeReplay(KestrelResponse response, IdempotencyRecord record) {

@@ -111,7 +111,7 @@ class KestrelHttpClientTest {
                       .header("X-Ignored", null)
                       .timeout(Duration.ofSeconds(3))
                       .sendString());
-      assertThat(fetched).isEqualTo("a+b|hello world|d1|r1|4bf92f3577b34da6a3ce929d0e0e4736");
+      assertThat(fetched).isEqualTo("a b|hello world|d1|r1|4bf92f3577b34da6a3ce929d0e0e4736");
 
       String explicitTrace =
           trace.call(

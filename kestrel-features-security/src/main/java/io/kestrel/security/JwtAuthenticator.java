@@ -32,6 +32,7 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
 
   private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
   private static final String BEARER_PREFIX = "Bearer ";
+  private static final int MAX_TOKEN_LENGTH = 32_768;
 
   private final @Nullable Key staticKey;
   private final @Nullable JwksKeySource jwksSource;
@@ -50,6 +51,7 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
             ? new JwksKeySource(
                 builder.jwksUri,
                 builder.httpClient != null ? builder.httpClient : KestrelHttpClient.create(),
+                builder.httpClient == null,
                 builder.jwksCacheTtl,
                 builder.jwksRefreshCooldown,
                 builder.clock)
@@ -259,6 +261,9 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
   }
 
   private static String[] splitJwt(String token) {
+    if (token.length() > MAX_TOKEN_LENGTH) {
+      throw new UnauthorizedException("JWT token exceeds maximum allowed length");
+    }
     int firstDot = token.indexOf('.');
     if (firstDot <= 0) {
       throw new UnauthorizedException("Malformed JWT token");

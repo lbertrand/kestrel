@@ -2,6 +2,7 @@ package io.kestrel.routing;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import io.kestrel.CompositeExceptionMapper;
 import io.kestrel.ExceptionHandler;
@@ -178,20 +179,33 @@ public class RouterTree {
       mergeNode = mergeNode.staticChildren.computeIfAbsent(segment, k -> new RouterNode());
     }
 
-    // Now, merge the other tree's root into the mergeNode
-    mergeNode.handlers.putAll(otherTree.root.handlers);
-    mergeNode.staticChildren.putAll(otherTree.root.staticChildren);
-    mergeNode.filters.addAll(otherTree.root.filters);
-    mergeNode.exceptionMappers.addAll(otherTree.root.exceptionMappers);
-    mergeNode.exceptionHandlers.putAll(otherTree.root.exceptionHandlers);
-    if (otherTree.root.dynamicChild != null) {
-      if (mergeNode.dynamicChild != null
-          && !java.util.Objects.equals(
-              mergeNode.dynamicChildName, otherTree.root.dynamicChildName)) {
-        throw new IllegalStateException("Cannot merge trees with conflicting dynamic children.");
+    mergeNode(mergeNode, otherTree.root);
+  }
+
+  private static void mergeNode(RouterNode target, RouterNode source) {
+    target.handlers.putAll(source.handlers);
+    target.filters.addAll(source.filters);
+    target.exceptionMappers.addAll(source.exceptionMappers);
+    target.exceptionHandlers.putAll(source.exceptionHandlers);
+    for (Map.Entry<String, RouterNode> entry : source.staticChildren.entrySet()) {
+      RouterNode existing = target.staticChildren.get(entry.getKey());
+      if (existing == null) {
+        target.staticChildren.put(entry.getKey(), entry.getValue());
+      } else {
+        mergeNode(existing, entry.getValue());
       }
-      mergeNode.dynamicChild = otherTree.root.dynamicChild;
-      mergeNode.dynamicChildName = otherTree.root.dynamicChildName;
+    }
+    RouterNode sourceDynamic = source.dynamicChild;
+    if (sourceDynamic != null) {
+      RouterNode targetDynamic = target.dynamicChild;
+      if (targetDynamic == null) {
+        target.dynamicChild = sourceDynamic;
+        target.dynamicChildName = source.dynamicChildName;
+      } else if (!java.util.Objects.equals(target.dynamicChildName, source.dynamicChildName)) {
+        throw new IllegalStateException("Cannot merge trees with conflicting dynamic children.");
+      } else {
+        mergeNode(targetDynamic, sourceDynamic);
+      }
     }
   }
 }

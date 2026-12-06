@@ -196,6 +196,50 @@ class HelidonKestrelTest {
     assertThat(app.createApp(Set.of(String.class), Map.of())).isSameAs(expected);
   }
 
+  @Test
+  void doubleStartThrowsAndFailingStopContinuesCleanup() {
+    RecordingLifecycle first = new RecordingLifecycle();
+    LifecycleComponent throwingOnStop =
+        new LifecycleComponent() {
+          @Override
+          public void start() {}
+
+          @Override
+          public void stop(Duration timeout) {
+            throw new IllegalStateException("stop failed");
+          }
+        };
+    Kestrel server =
+        Kestrel.create().port(0).addComponent(first).addComponent(throwingOnStop).start();
+    try {
+      assertThatThrownBy(() -> server.start(0)).isInstanceOf(IllegalStateException.class);
+    } finally {
+      server.stop();
+    }
+    assertThat(first.stops.get()).isEqualTo(1);
+  }
+
+  @Test
+  void partialStartupFailureRollsBackStartedComponents() {
+    RecordingLifecycle first = new RecordingLifecycle();
+    LifecycleComponent failingSecond =
+        new LifecycleComponent() {
+          @Override
+          public void start() {
+            throw new IllegalStateException("start failed");
+          }
+
+          @Override
+          public void stop(Duration timeout) {}
+        };
+    var builder = Kestrel.create().port(0).addComponent(first).addComponent(failingSecond);
+    assertThatThrownBy(builder::start)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("start failed");
+    assertThat(first.starts.get()).isEqualTo(1);
+    assertThat(first.stops.get()).isEqualTo(1);
+  }
+
   private static final class RecordingLifecycle implements LifecycleComponent {
     final AtomicInteger starts = new AtomicInteger();
     final AtomicInteger stops = new AtomicInteger();

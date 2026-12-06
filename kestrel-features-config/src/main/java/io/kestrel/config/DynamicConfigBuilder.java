@@ -46,7 +46,9 @@ public final class DynamicConfigBuilder {
   @FunctionalInterface
   private interface SourceFactory {
     Supplier<? extends ConfigSource> create(
-        @Nullable ScheduledExecutorService scheduler, List<Runnable> hooks);
+        @Nullable ScheduledExecutorService scheduler,
+        @Nullable FileSystemWatcher watcher,
+        List<Runnable> hooks);
   }
 
   private final List<SourceFactory> sourceFactories = new ArrayList<>();
@@ -110,7 +112,7 @@ public final class DynamicConfigBuilder {
    */
   public DynamicConfigBuilder classpath(String resource) {
     Objects.requireNonNull(resource, "resource must not be null");
-    sourceFactories.add((scheduler, hooks) -> ConfigSources.classpath(resource));
+    sourceFactories.add((scheduler, watcher, hooks) -> ConfigSources.classpath(resource));
     return this;
   }
 
@@ -122,7 +124,8 @@ public final class DynamicConfigBuilder {
    */
   public DynamicConfigBuilder optionalClasspath(String resource) {
     Objects.requireNonNull(resource, "resource must not be null");
-    sourceFactories.add((scheduler, hooks) -> ConfigSources.classpath(resource).optional());
+    sourceFactories.add(
+        (scheduler, watcher, hooks) -> ConfigSources.classpath(resource).optional());
     return this;
   }
 
@@ -135,7 +138,7 @@ public final class DynamicConfigBuilder {
   public DynamicConfigBuilder map(Map<String, String> values) {
     Objects.requireNonNull(values, "values must not be null");
     Map<String, String> copy = Map.copyOf(values);
-    sourceFactories.add((scheduler, hooks) -> ConfigSources.create(copy));
+    sourceFactories.add((scheduler, watcher, hooks) -> ConfigSources.create(copy));
     return this;
   }
 
@@ -169,7 +172,7 @@ public final class DynamicConfigBuilder {
       throw new ConfigException("Invalid configuration URI: " + uri, e);
     }
     sourceFactories.add(
-        (scheduler, hooks) -> {
+        (scheduler, watcher, hooks) -> {
           UrlConfigSource.Builder builder = ConfigSources.url(resolvedUrl).optional(optional);
           if (scheduler != null && pollInterval != null) {
             PollingStrategy strategy = createPollingStrategy(scheduler, hooks);
@@ -251,17 +254,37 @@ public final class DynamicConfigBuilder {
   DynamicConfig.DynamicConfigState buildState() {
     List<Runnable> hooks = new ArrayList<>();
     ScheduledExecutorService scheduler = createSchedulerIfNeeded(hooks);
-    io.helidon.config.Config helidonConfig = buildHelidonConfig(scheduler, hooks);
-    Supplier<io.helidon.config.Config> snapshotSupplier = () -> buildHelidonConfig(null, hooks);
+    io.helidon.config.Config helidonConfig;
+    try {
+      helidonConfig = buildHelidonConfig(scheduler, hooks);
+    } catch (Throwable failure) {
+      runHooksReverse(hooks, failure);
+      throw failure;
+    }
+    Supplier<io.helidon.config.Config> snapshotSupplier = () -> buildHelidonConfig(null, List.of());
     return new DynamicConfig.DynamicConfigState(
         helidonConfig, snapshotSupplier, systemPropertyLookup, envLookup, hooks);
   }
 
+  private static void runHooksReverse(List<Runnable> hooks, Throwable primaryFailure) {
+    for (int i = hooks.size() - 1; i >= 0; i--) {
+      try {
+        hooks.get(i).run();
+      } catch (RuntimeException hookFailure) {
+        primaryFailure.addSuppressed(hookFailure);
+      }
+    }
+  }
+
   private io.helidon.config.Config buildHelidonConfig(
       @Nullable ScheduledExecutorService scheduler, List<Runnable> hooks) {
+    FileSystemWatcher sharedWatcher =
+        (scheduler != null && pollInterval == null && watchFiles)
+            ? createFileWatcher(scheduler, hooks)
+            : null;
     List<Supplier<? extends ConfigSource>> helidonSources = new ArrayList<>(sourceFactories.size());
     for (SourceFactory factory : sourceFactories) {
-      helidonSources.add(factory.create(scheduler, hooks));
+      helidonSources.add(factory.create(scheduler, sharedWatcher, hooks));
     }
 
     io.helidon.config.Config.Builder helidonBuilder =
@@ -279,9 +302,9 @@ public final class DynamicConfigBuilder {
 
   private DynamicConfigBuilder addFileSource(Path path, boolean optional) {
     sourceFactories.add(
-        (scheduler, hooks) -> {
+        (scheduler, watcher, hooks) -> {
           FileConfigSource.Builder builder = ConfigSources.file(path).optional(optional);
-          attachWatchOrPoll(builder, scheduler, hooks);
+          attachWatchOrPoll(builder, scheduler, watcher, hooks);
           return builder;
         });
     return this;
@@ -289,10 +312,10 @@ public final class DynamicConfigBuilder {
 
   private DynamicConfigBuilder addDirectorySource(Path path, boolean optional) {
     sourceFactories.add(
-        (scheduler, hooks) -> {
+        (scheduler, watcher, hooks) -> {
           DirectoryConfigSource.Builder builder =
               ConfigSources.directory(path.toString()).optional(optional);
-          attachWatchOrPoll(builder, scheduler, hooks);
+          attachWatchOrPoll(builder, scheduler, watcher, hooks);
           return builder;
         });
     return this;
@@ -301,28 +324,30 @@ public final class DynamicConfigBuilder {
   private void attachWatchOrPoll(
       FileConfigSource.Builder builder,
       @Nullable ScheduledExecutorService scheduler,
+      @Nullable FileSystemWatcher watcher,
       List<Runnable> hooks) {
     if (scheduler == null) {
       return;
     }
     if (pollInterval != null) {
       builder.pollingStrategy(createPollingStrategy(scheduler, hooks));
-    } else if (watchFiles) {
-      builder.changeWatcher(createFileWatcher(scheduler, hooks));
+    } else if (watcher != null) {
+      builder.changeWatcher(watcher);
     }
   }
 
   private void attachWatchOrPoll(
       DirectoryConfigSource.Builder builder,
       @Nullable ScheduledExecutorService scheduler,
+      @Nullable FileSystemWatcher watcher,
       List<Runnable> hooks) {
     if (scheduler == null) {
       return;
     }
     if (pollInterval != null) {
       builder.pollingStrategy(createPollingStrategy(scheduler, hooks));
-    } else if (watchFiles) {
-      builder.changeWatcher(createFileWatcher(scheduler, hooks));
+    } else if (watcher != null) {
+      builder.changeWatcher(watcher);
     }
   }
 

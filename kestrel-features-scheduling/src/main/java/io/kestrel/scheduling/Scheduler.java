@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import io.kestrel.LifecycleComponent;
 
@@ -51,7 +53,6 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
   private final AtomicReference<@Nullable ScheduledExecutorService> timerRef =
       new AtomicReference<>();
   private final Set<Thread> activeThreads = ConcurrentHashMap.newKeySet();
-  private final Set<ScheduledFuture<?>> scheduledFutures = ConcurrentHashMap.newKeySet();
   private final ReentrantLock drainLock = new ReentrantLock();
   private final Condition drainedCondition = drainLock.newCondition();
   private final AtomicLong executionSequence = new AtomicLong();
@@ -98,6 +99,11 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
     for (ScheduledTaskState taskState : tasks) {
       scheduleTask(timer, taskState);
     }
+    if (!isRunning()) {
+      timerRef.compareAndSet(timer, null);
+      timer.shutdownNow();
+      return;
+    }
     LOGGER.log(
         System.Logger.Level.INFO, "Kestrel Scheduler started with {0} task(s)", tasks.size());
   }
@@ -105,14 +111,19 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
   @Override
   public void stop(Duration timeout) {
     Objects.requireNonNull(timeout, "timeout must not be null");
-    State prev = state.getAndSet(State.STOPPED);
+    State prev;
+    drainLock.lock();
+    try {
+      prev = state.getAndSet(State.STOPPED);
+    } finally {
+      drainLock.unlock();
+    }
     if (prev == State.STOPPED) {
       return;
     }
-    for (ScheduledFuture<?> future : scheduledFutures) {
-      future.cancel(false);
+    for (ScheduledTaskState taskState : tasks) {
+      taskState.cancelScheduledFuture();
     }
-    scheduledFutures.clear();
     ScheduledExecutorService timer = timerRef.getAndSet(null);
     if (timer != null) {
       timer.shutdownNow();
@@ -187,7 +198,9 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
     }
     taskState.forceAcquireRunPermit();
     CountDownLatch done = new CountDownLatch(1);
-    dispatchVirtualThread(taskState, done::countDown);
+    if (!dispatchVirtualThread(taskState, done::countDown)) {
+      throw new IllegalStateException("Scheduler is closed");
+    }
     try {
       done.await();
     } catch (InterruptedException e) {
@@ -199,16 +212,18 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
   private void scheduleTask(ScheduledExecutorService timer, ScheduledTaskState taskState) {
     TaskConfigurator.TaskSpec spec = taskState.spec();
     if (spec.triggerKind() == TaskConfigurator.TriggerKind.FIXED_RATE) {
-      scheduledFutures.add(
-          timer.scheduleAtFixedRate(
-              () -> dispatchIfPermitted(taskState),
-              spec.initialDelay().toMillis(),
-              Objects.requireNonNull(spec.interval()).toMillis(),
-              TimeUnit.MILLISECONDS));
+      scheduleSafely(
+          taskState,
+          () ->
+              timer.scheduleAtFixedRate(
+                  () -> dispatchIfPermitted(taskState),
+                  spec.initialDelay().toMillis(),
+                  Objects.requireNonNull(spec.interval()).toMillis(),
+                  TimeUnit.MILLISECONDS));
     } else if (spec.triggerKind() == TaskConfigurator.TriggerKind.FIXED_DELAY) {
       scheduleNextFixedDelay(timer, taskState, spec.initialDelay());
     } else {
-      scheduleNextCron(timer, taskState);
+      scheduleNextCron(timer, taskState, null);
     }
   }
 
@@ -228,49 +243,74 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
       return;
     }
     long delayMillis = Math.max(1L, delay.toMillis());
-    scheduledFutures.add(
-        timer.schedule(
-            () -> {
-              if (!isRunning()) {
-                return;
-              }
-              taskState.forceAcquireRunPermit();
-              dispatchVirtualThread(
-                  taskState,
-                  () -> {
-                    if (isRunning()) {
-                      scheduleNextFixedDelay(
-                          timer, taskState, Objects.requireNonNull(taskState.spec().interval()));
-                    }
-                  });
-            },
-            delayMillis,
-            TimeUnit.MILLISECONDS));
+    scheduleSafely(
+        taskState,
+        () ->
+            timer.schedule(
+                () -> {
+                  if (!isRunning()) {
+                    return;
+                  }
+                  Duration interval = Objects.requireNonNull(taskState.spec().interval());
+                  if (!taskState.tryAcquireRunPermit()) {
+                    scheduleNextFixedDelay(timer, taskState, interval);
+                    return;
+                  }
+                  dispatchVirtualThread(
+                      taskState, () -> scheduleNextFixedDelay(timer, taskState, interval));
+                },
+                delayMillis,
+                TimeUnit.MILLISECONDS));
   }
 
-  private void scheduleNextCron(ScheduledExecutorService timer, ScheduledTaskState taskState) {
+  private void scheduleNextCron(
+      ScheduledExecutorService timer,
+      ScheduledTaskState taskState,
+      @Nullable ZonedDateTime previousTarget) {
     if (!isRunning()) {
       return;
     }
     TaskConfigurator.TaskSpec spec = taskState.spec();
     CronExpression cron = Objects.requireNonNull(spec.cron());
     ZonedDateTime now = ZonedDateTime.ofInstant(clock.instant(), spec.zone());
-    ZonedDateTime next = cron.nextAfter(now);
+    ZonedDateTime reference =
+        previousTarget != null && previousTarget.isAfter(now) ? previousTarget : now;
+    ZonedDateTime next = cron.nextAfter(reference);
     long delayMillis = Math.max(1L, Duration.between(now, next).toMillis());
-    scheduledFutures.add(
-        timer.schedule(
-            () -> {
-              if (!isRunning()) {
-                return;
-              }
-              dispatchIfPermitted(taskState);
-              scheduleNextCron(timer, taskState);
-            },
-            delayMillis,
-            TimeUnit.MILLISECONDS));
+    scheduleSafely(
+        taskState,
+        () ->
+            timer.schedule(
+                () -> {
+                  if (!isRunning()) {
+                    return;
+                  }
+                  dispatchIfPermitted(taskState);
+                  scheduleNextCron(timer, taskState, next);
+                },
+                delayMillis,
+                TimeUnit.MILLISECONDS));
   }
 
-  private void dispatchVirtualThread(
+  private void scheduleSafely(
+      ScheduledTaskState taskState, Supplier<ScheduledFuture<?>> scheduleCall) {
+    if (!isRunning()) {
+      return;
+    }
+    try {
+      ScheduledFuture<?> future = scheduleCall.get();
+      taskState.setScheduledFuture(future);
+      if (!isRunning()) {
+        taskState.cancelScheduledFuture();
+      }
+    } catch (RejectedExecutionException rejected) {
+      if (isRunning()) {
+        throw rejected;
+      }
+    }
+  }
+
+  private boolean dispatchVirtualThread(
       ScheduledTaskState taskState, @Nullable Runnable afterExecution) {
     long seq = executionSequence.incrementAndGet();
     Thread thread =
@@ -288,8 +328,18 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
                     }
                   }
                 });
-    activeThreads.add(thread);
+    drainLock.lock();
+    try {
+      if (isClosed()) {
+        taskState.releaseRunPermit();
+        return false;
+      }
+      activeThreads.add(thread);
+    } finally {
+      drainLock.unlock();
+    }
     thread.start();
+    return true;
   }
 
   private void signalIfDrained() {

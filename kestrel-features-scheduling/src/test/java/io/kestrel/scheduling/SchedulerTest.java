@@ -245,6 +245,25 @@ class SchedulerTest {
     }
     assertThat(scheduler.isClosed()).isTrue();
 
+    // Repeated fixed-delay ticks reschedule cleanly and shut down without leaking or throwing
+    AtomicInteger delayRuns = new AtomicInteger();
+    Scheduler fixedDelayScheduler =
+        Scheduler.builder()
+            .task(
+                "delay-job",
+                cfg -> cfg.fixedDelay(Duration.ofMillis(10)).run(delayRuns::incrementAndGet))
+            .build();
+    fixedDelayScheduler.start();
+    try {
+      long deadline = System.currentTimeMillis() + 2000;
+      while (delayRuns.get() < 3 && System.currentTimeMillis() < deadline) {
+        Thread.sleep(10);
+      }
+      assertThat(delayRuns.get()).isGreaterThanOrEqualTo(3);
+    } finally {
+      fixedDelayScheduler.stop(Duration.ofSeconds(1));
+    }
+
     assertThatThrownBy(() -> Scheduler.builder().every(" ", Duration.ofSeconds(1), () -> {}))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(

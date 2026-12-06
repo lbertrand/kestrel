@@ -41,8 +41,11 @@ final class VirtualSubtask<T> implements Subtask<T> {
 
   @Override
   public Optional<Throwable> exception() {
+    if (state.get() != State.FAILED) {
+      return Optional.empty();
+    }
     Throwable err = failure;
-    return state.get() == State.FAILED && err != null ? Optional.of(err) : Optional.empty();
+    return err != null ? Optional.of(err) : Optional.empty();
   }
 
   void setThread(Thread virtualThread) {
@@ -57,19 +60,13 @@ final class VirtualSubtask<T> implements Subtask<T> {
   }
 
   boolean completeSuccess(T value) {
-    if (!state.compareAndSet(State.RUNNING, State.SUCCESS)) {
-      return false;
-    }
     this.result = value;
-    return true;
+    return state.compareAndSet(State.RUNNING, State.SUCCESS);
   }
 
   boolean completeFailure(Throwable error) {
-    if (!state.compareAndSet(State.RUNNING, State.FAILED)) {
-      return false;
-    }
     this.failure = error;
-    return true;
+    return state.compareAndSet(State.RUNNING, State.FAILED);
   }
 
   void cancel() {

@@ -197,9 +197,7 @@ public interface Config {
               }
               T prev = current.getAndSet(next);
               if (!Objects.equals(prev, next)) {
-                for (Consumer<T> listener : listeners) {
-                  listener.accept(next);
-                }
+                notifyListeners(prefix, listeners, next);
               }
             });
     return new ConfigRef<>() {
@@ -221,6 +219,21 @@ public interface Config {
         listeners.clear();
       }
     };
+  }
+
+  private static <T> void notifyListeners(
+      String prefix, CopyOnWriteArrayList<Consumer<T>> listeners, T next) {
+    for (Consumer<T> listener : listeners) {
+      try {
+        listener.accept(next);
+      } catch (RuntimeException e) {
+        System.getLogger(Config.class.getName())
+            .log(
+                System.Logger.Level.WARNING,
+                "ConfigRef listener failed for prefix '" + prefix + "'",
+                e);
+      }
+    }
   }
 
   /**

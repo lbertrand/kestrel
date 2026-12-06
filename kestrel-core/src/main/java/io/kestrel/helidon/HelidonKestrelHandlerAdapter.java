@@ -69,21 +69,14 @@ class HelidonKestrelHandlerAdapter {
           () -> {
             try {
               if (hasFilters) {
-                new FilterChainImpl(filters, handler, kestrelReq, kestrelRes, this.config).next();
+                new FilterChainImpl(
+                        this, scopedMappers, filters, handler, kestrelReq, kestrelRes, this.config)
+                    .next();
               } else {
                 dispatchHandler(handler, kestrelReq, kestrelRes, this.config);
               }
             } catch (Throwable ex) {
-              if (!handleException(scopedMappers, ex, kestrelReq, kestrelRes)) {
-                if (ex instanceof BulkheadFullException bfe) {
-                  kestrelRes.problem(
-                      ProblemDetail.of(503, "Service Unavailable", bfe.getMessage()));
-                  return null;
-                }
-                if (ex instanceof PayloadTooLargeException ptle) {
-                  kestrelRes.problem(ProblemDetail.of(413, "Payload Too Large", ptle.getMessage()));
-                  return null;
-                }
+              if (!tryMapException(scopedMappers, ex, kestrelReq, kestrelRes)) {
                 rethrowUnhandled(ex);
               }
             }
@@ -123,6 +116,25 @@ class HelidonKestrelHandlerAdapter {
     return TraceContext.create();
   }
 
+  private boolean tryMapException(
+      List<ExceptionMapper> scopedMappers,
+      Throwable ex,
+      KestrelRequest kestrelReq,
+      KestrelResponse kestrelRes) {
+    if (handleException(scopedMappers, ex, kestrelReq, kestrelRes)) {
+      return true;
+    }
+    if (ex instanceof BulkheadFullException bfe) {
+      kestrelRes.problem(ProblemDetail.of(503, "Service Unavailable", bfe.getMessage()));
+      return true;
+    }
+    if (ex instanceof PayloadTooLargeException ptle) {
+      kestrelRes.problem(ProblemDetail.of(413, "Payload Too Large", ptle.getMessage()));
+      return true;
+    }
+    return false;
+  }
+
   private boolean handleException(
       List<ExceptionMapper> scopedMappers,
       Throwable ex,
@@ -148,6 +160,8 @@ class HelidonKestrelHandlerAdapter {
 
   private static class FilterChainImpl implements FilterChain {
 
+    private final HelidonKestrelHandlerAdapter adapter;
+    private final List<ExceptionMapper> scopedMappers;
     private final List<KestrelFilter> filters;
     private final RouteHandler handler;
     private final KestrelRequest request;
@@ -156,16 +170,14 @@ class HelidonKestrelHandlerAdapter {
     private int index;
 
     FilterChainImpl(
+        HelidonKestrelHandlerAdapter adapter,
+        List<ExceptionMapper> scopedMappers,
         List<KestrelFilter> filters,
         RouteHandler handler,
         KestrelRequest request,
         KestrelResponse response,
         Config config) {
-      this.filters = filters;
-      this.handler = handler;
-      this.request = request;
-      this.response = response;
-      this.config = config;
+      this(adapter, scopedMappers, filters, handler, request, response, config, 0);
     }
 
     @Override
@@ -178,20 +190,37 @@ class HelidonKestrelHandlerAdapter {
       if (index < filters.size()) {
         KestrelFilter current = filters.get(index++);
         FilterChainImpl downstream =
-            new FilterChainImpl(filters, handler, nextRequest, nextResponse, config, index);
+            new FilterChainImpl(
+                adapter, scopedMappers, filters, handler, nextRequest, nextResponse, config, index);
         current.filter(nextRequest, nextResponse, downstream);
       } else {
-        dispatchHandler(handler, nextRequest, nextResponse, config);
+        try {
+          dispatchHandler(handler, nextRequest, nextResponse, config);
+        } catch (Throwable ex) {
+          if (!adapter.tryMapException(scopedMappers, ex, nextRequest, nextResponse)) {
+            if (ex instanceof RuntimeException runtime) {
+              throw runtime;
+            }
+            if (ex instanceof Error err) {
+              throw err;
+            }
+            throw new RuntimeException(ex);
+          }
+        }
       }
     }
 
     private FilterChainImpl(
+        HelidonKestrelHandlerAdapter adapter,
+        List<ExceptionMapper> scopedMappers,
         List<KestrelFilter> filters,
         RouteHandler handler,
         KestrelRequest request,
         KestrelResponse response,
         Config config,
         int index) {
+      this.adapter = adapter;
+      this.scopedMappers = scopedMappers;
       this.filters = filters;
       this.handler = handler;
       this.request = request;

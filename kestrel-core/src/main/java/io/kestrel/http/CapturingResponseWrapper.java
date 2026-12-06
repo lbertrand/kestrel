@@ -4,9 +4,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -25,9 +26,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class CapturingResponseWrapper implements KestrelResponse {
 
+  private record HeaderEntry(String name, String value) {}
+
   private final KestrelResponse delegate;
   private int statusCode = 200;
-  private final Map<String, String> headers = new LinkedHashMap<>();
+  private final List<HeaderEntry> headers = new ArrayList<>();
   private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
   private boolean passThrough;
 
@@ -57,7 +60,7 @@ final class CapturingResponseWrapper implements KestrelResponse {
       delegate.header(name, value);
       return this;
     }
-    headers.put(name, value);
+    headers.add(new HeaderEntry(name, value));
     if (HttpHeaderNames.CONTENT_TYPE.equalsIgnoreCase(name)
         && value.toLowerCase(Locale.ROOT).startsWith(MimeTypes.TEXT_EVENT_STREAM)) {
       enablePassThrough();
@@ -100,7 +103,11 @@ final class CapturingResponseWrapper implements KestrelResponse {
       header(HttpHeaderNames.CONTENT_TYPE, contentType);
     }
     if (passThrough) {
-      writer.write(body, delegate.outputStream());
+      try (OutputStream out = delegate.outputStream()) {
+        writer.write(body, out);
+      } catch (IOException e) {
+        throw new MediaMappingException("Failed to write response body", e);
+      }
       return;
     }
     writer.write(body, buffer);
@@ -184,9 +191,9 @@ final class CapturingResponseWrapper implements KestrelResponse {
   }
 
   @Nullable String headerValue(String name) {
-    for (Map.Entry<String, String> entry : headers.entrySet()) {
-      if (entry.getKey().equalsIgnoreCase(name)) {
-        return entry.getValue();
+    for (HeaderEntry entry : headers) {
+      if (entry.name().equalsIgnoreCase(name)) {
+        return entry.value();
       }
     }
     return null;
@@ -197,16 +204,15 @@ final class CapturingResponseWrapper implements KestrelResponse {
   }
 
   void removeHeader(String name) {
-    Iterator<Map.Entry<String, String>> it = headers.entrySet().iterator();
-    while (it.hasNext()) {
-      if (it.next().getKey().equalsIgnoreCase(name)) {
-        it.remove();
-      }
-    }
+    headers.removeIf(entry -> entry.name().equalsIgnoreCase(name));
   }
 
   Map<String, String> capturedHeaders() {
-    return Collections.unmodifiableMap(new LinkedHashMap<>(headers));
+    Map<String, String> result = new LinkedHashMap<>();
+    for (HeaderEntry entry : headers) {
+      result.put(entry.name(), entry.value());
+    }
+    return Collections.unmodifiableMap(result);
   }
 
   byte[] capturedBody() {
@@ -219,7 +225,9 @@ final class CapturingResponseWrapper implements KestrelResponse {
 
   void flushBytesTo(KestrelResponse target, byte[] body) {
     target.status(statusCode);
-    headers.forEach(target::header);
+    for (HeaderEntry entry : headers) {
+      target.header(entry.name(), entry.value());
+    }
     if (body.length == 0) {
       target.send();
       return;
@@ -233,13 +241,15 @@ final class CapturingResponseWrapper implements KestrelResponse {
 
   private void putHeaderIfAbsent(String name, String value) {
     if (!hasHeader(name)) {
-      headers.put(name, value);
+      headers.add(new HeaderEntry(name, value));
     }
   }
 
   private void enablePassThrough() {
     passThrough = true;
     delegate.status(statusCode);
-    headers.forEach(delegate::header);
+    for (HeaderEntry entry : headers) {
+      delegate.header(entry.name(), entry.value());
+    }
   }
 }

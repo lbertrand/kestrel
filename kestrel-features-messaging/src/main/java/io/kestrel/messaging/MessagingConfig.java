@@ -111,10 +111,19 @@ public final class MessagingConfig {
   }
 
   Map<String, Object> toConsumerProperties(String groupId) {
+    return toConsumerProperties(groupId, null);
+  }
+
+  Map<String, Object> toConsumerProperties(
+      String groupId, @org.jspecify.annotations.Nullable String clientIdSuffix) {
     Map<String, Object> props = new LinkedHashMap<>();
     props.put("bootstrap.servers", bootstrapServers);
     props.put("group.id", groupId);
-    props.put("client.id", clientId);
+    props.put(
+        "client.id",
+        clientIdSuffix != null && !clientIdSuffix.isBlank()
+            ? clientId + "-" + clientIdSuffix
+            : clientId);
     props.put("enable.auto.commit", "false");
     props.put("auto.offset.reset", "earliest");
     props.putAll(properties);

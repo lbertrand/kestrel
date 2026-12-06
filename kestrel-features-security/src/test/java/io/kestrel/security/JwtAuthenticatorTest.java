@@ -142,6 +142,17 @@ class JwtAuthenticatorTest {
     Principal p =
         auth.authenticate(mockRequest(Optional.of("Bearer " + validSingleAud))).orElseThrow();
     assertThat(p.hasPermission("items:read")).isTrue();
+
+    // Deeply nested JSON header must be rejected cleanly before causing StackOverflowError
+    String nested = "[".repeat(40) + "]".repeat(40);
+    String nestedHeader =
+        java.util.Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(("{\"alg\":" + nested + "}").getBytes(StandardCharsets.UTF_8));
+    assertThatThrownBy(
+            () ->
+                auth.authenticate(mockRequest(Optional.of("Bearer " + nestedHeader + ".e30.sig"))))
+        .isInstanceOf(UnauthorizedException.class);
   }
 
   @Test

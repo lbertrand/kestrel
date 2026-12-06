@@ -326,6 +326,55 @@ class HttpCachingUnitTest {
     assertThat(customRes.headers).containsEntry("Cache-Control", "no-store");
   }
 
+  @Test
+  void conditionalGetHonorsHandlerEtagAndOmitsCacheControlOnErrors() {
+    ConditionalGetFilter filter =
+        ConditionalGetFilter.builder()
+            .forPathPrefix("/api")
+            .cacheControl(CacheControl.publicMaxAge(Duration.ofMinutes(1)))
+            .etag(true)
+            .build();
+
+    StubRequest ifNoneMatchReq = new StubRequest("GET", "/api/custom");
+    ifNoneMatchReq.headersMap.put("If-None-Match", List.of("\"custom-v1\""));
+    StubResponse notModifiedRes = new StubResponse();
+    filter.filter(
+        ifNoneMatchReq,
+        notModifiedRes,
+        chainWith(
+            (r, w) -> {
+              w.etag(Etag.strong("custom-v1"));
+              w.ok("body");
+            }));
+    assertThat(notModifiedRes.statusCode).isEqualTo(304);
+    assertThat(notModifiedRes.written.toByteArray()).isEmpty();
+
+    StubRequest notFoundReq = new StubRequest("GET", "/api/missing");
+    StubResponse notFoundRes = new StubResponse();
+    filter.filter(notFoundReq, notFoundRes, chainWith((r, w) -> w.notFound("missing")));
+    assertThat(notFoundRes.statusCode).isEqualTo(404);
+    assertThat(notFoundRes.headers).doesNotContainKey("Cache-Control");
+    assertThat(notFoundRes.headers).doesNotContainKey("ETag");
+
+    List<String> flushedCookies = new java.util.ArrayList<>();
+    StubResponse multiHeaderTarget =
+        new StubResponse() {
+          @Override
+          public KestrelResponse header(String name, String value) {
+            if ("Set-Cookie".equalsIgnoreCase(name)) {
+              flushedCookies.add(value);
+            }
+            return super.header(name, value);
+          }
+        };
+    CapturingResponseWrapper wrapper = new CapturingResponseWrapper(multiHeaderTarget);
+    wrapper.header("Set-Cookie", "a=1");
+    wrapper.header("Set-Cookie", "b=2");
+    wrapper.ok("ok");
+    wrapper.flushTo(multiHeaderTarget);
+    assertThat(flushedCookies).containsExactly("a=1", "b=2");
+  }
+
   private interface RouteHandler {
     void handle(KestrelRequest req, KestrelResponse res);
   }
@@ -459,7 +508,7 @@ class HttpCachingUnitTest {
     }
   }
 
-  private static final class StubResponse implements KestrelResponse {
+  private static class StubResponse implements KestrelResponse {
     private int statusCode = 200;
     final Map<String, String> headers = new LinkedHashMap<>();
     final ByteArrayOutputStream written = new ByteArrayOutputStream();

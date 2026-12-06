@@ -133,6 +133,11 @@ public final class SseEmitter implements AutoCloseable {
       out.flush();
     } catch (IOException e) {
       closed.set(true);
+      try {
+        out.close();
+      } catch (IOException ignored) {
+        // Client already disconnected
+      }
     } finally {
       writeLock.unlock();
     }

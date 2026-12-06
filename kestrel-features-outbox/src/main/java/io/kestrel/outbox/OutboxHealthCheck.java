@@ -48,7 +48,13 @@ public final class OutboxHealthCheck implements HealthCheck {
     if (relay.isClosed()) {
       return HealthResult.down(Map.of("tableName", relay.tableName(), "reason", "relay is closed"));
     }
-    OutboxStats stats = relay.stats();
+    OutboxStats stats;
+    try {
+      stats = relay.stats();
+    } catch (io.kestrel.jdbc.DatabaseException ex) {
+      String message = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+      return HealthResult.down(Map.of("tableName", relay.tableName(), "error", message));
+    }
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("tableName", relay.tableName());
     details.put("running", relay.isRunning());

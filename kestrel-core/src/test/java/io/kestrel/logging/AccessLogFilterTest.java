@@ -153,6 +153,43 @@ class AccessLogFilterTest {
     }
   }
 
+  @Test
+  void logsMapped404StatusInsteadOf500OnLiveServer() throws Exception {
+    RecordingLogger logger = new RecordingLogger();
+    Kestrel server =
+        Kestrel.create()
+            .port(0)
+            .exceptionMapper(io.kestrel.ProblemDetailMapper.defaults())
+            .filter(AccessLogFilter.builder().logger(logger).build())
+            .routes(
+                r ->
+                    r.get(
+                        "/missing",
+                        (req, res) -> {
+                          throw new io.kestrel.exception.EntityNotFoundException("not here");
+                        }))
+            .start();
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      HttpResponse<String> response =
+          client.send(
+              HttpRequest.newBuilder(
+                      URI.create("http://localhost:" + server.actualPort() + "/missing"))
+                  .GET()
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(response.statusCode()).isEqualTo(404);
+      assertThat(logger.entries)
+          .anySatisfy(
+              entry -> {
+                assertThat(entry.level()).isEqualTo(System.Logger.Level.WARNING);
+                assertThat(entry.message()).contains("status=404");
+                assertThat(entry.thrown()).isNull();
+              });
+    } finally {
+      server.stop();
+    }
+  }
+
   private record LogEntry(System.Logger.Level level, String message, @Nullable Throwable thrown) {}
 
   private static final class RecordingLogger implements System.Logger {

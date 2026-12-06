@@ -186,6 +186,7 @@ public final class CompressionFilter implements KestrelFilter {
       return;
     }
     if (!existing.toLowerCase(Locale.ROOT).contains("accept-encoding")) {
+      captured.removeHeader(HttpHeaderNames.VARY);
       captured.header(HttpHeaderNames.VARY, existing + ", " + HttpHeaderNames.ACCEPT_ENCODING);
     }
   }

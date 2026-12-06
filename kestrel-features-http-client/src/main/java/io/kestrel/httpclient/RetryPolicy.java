@@ -20,6 +20,7 @@ public final class RetryPolicy {
   private static final Set<Integer> DEFAULT_STATUSES = Set.of(429, 502, 503, 504);
   private static final Set<HttpMethod> DEFAULT_SAFE_METHODS =
       Set.of(HttpMethod.GET, HttpMethod.PUT, HttpMethod.DELETE);
+  private static final RetryPolicy NONE = builder().maxAttempts(1).build();
 
   private final int maxAttempts;
   private final Duration initialBackoff;
@@ -63,7 +64,7 @@ public final class RetryPolicy {
 
   /** Returns a {@link RetryPolicy} that disables retries ({@code maxAttempts = 1}). */
   public static RetryPolicy none() {
-    return builder().maxAttempts(1).build();
+    return NONE;
   }
 
   /** Returns maximum total attempts (initial attempt + retries; {@code >= 1}). */

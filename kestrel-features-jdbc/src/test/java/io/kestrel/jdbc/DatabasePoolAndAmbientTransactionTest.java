@@ -190,6 +190,37 @@ class DatabasePoolAndAmbientTransactionTest {
                   db.inTransactionReadOnly(
                       () -> db.queryOne("SELECT name FROM notes", NAME_MAPPER).orElseThrow()));
       assertThat(insideWrite).isEqualTo("writer-note");
+
+      // Nested write inside read-only throws; nested read-only rejects updates
+      db.inTransactionVoid(
+          tx -> {
+            assertThatThrownBy(
+                    () ->
+                        db.inTransactionReadOnly(
+                            () -> {
+                              tx.queryOne("SELECT name FROM notes", NAME_MAPPER);
+                              return db.inTransactionReadOnly(t -> t.update("DELETE FROM notes"));
+                            }))
+                .isInstanceOf(DatabaseException.class);
+          });
+    }
+
+    // Single-pool writer().queryOne() inside inTransactionReadOnly() reuses active connection
+    try (Database singlePool =
+        Database.create(
+            DatabaseConfig.builder("jdbc:h2:mem:single_pool_reentry;DB_CLOSE_DELAY=-1")
+                .maximumPoolSize(1)
+                .build())) {
+      singlePool.execute("CREATE TABLE items (id INT PRIMARY KEY)");
+      singlePool.update("INSERT INTO items (id) VALUES (42)");
+      Integer found =
+          singlePool.inTransactionReadOnly(
+              () ->
+                  singlePool
+                      .writer()
+                      .queryOne("SELECT id FROM items", row -> row.getInt("id"))
+                      .orElseThrow());
+      assertThat(found).isEqualTo(42);
     }
   }
 }

@@ -7,7 +7,9 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Bounded, TTL-expiring, thread-safe in-memory {@link IdempotencyStore} with {@link Clock}
@@ -18,7 +20,6 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
   private final int maxEntries;
   private final Clock clock;
   private final ConcurrentHashMap<String, IdempotencyRecord> records = new ConcurrentHashMap<>();
-  private final ReentrantLock lock = new ReentrantLock();
 
   private InMemoryIdempotencyStore(Builder builder) {
     this.maxEntries = builder.maxEntries;
@@ -45,25 +46,25 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
     }
 
     Instant now = clock.instant();
-    lock.lock();
-    try {
-      IdempotencyRecord existing = records.get(normalizedKey);
-      if (existing != null) {
-        if (!now.isBefore(existing.expiresAt())) {
-          records.remove(normalizedKey);
-        } else if (!existing.requestHash().equals(requestHash)) {
-          return ClaimResult.hashMismatch();
-        } else if (existing.state() == IdempotencyRecord.State.IN_PROGRESS) {
-          return ClaimResult.inProgress();
-        } else {
-          return ClaimResult.replay(existing);
-        }
-      }
-      if (records.size() >= maxEntries) {
-        evictIfNeeded(now);
-      }
-      IdempotencyRecord inProgress =
-          new IdempotencyRecord(
+    if (records.size() >= maxEntries) {
+      evictIfNeeded(now);
+    }
+    AtomicReference<ClaimResult> outcome = new AtomicReference<>();
+    records.compute(
+        normalizedKey,
+        (k, existing) -> {
+          if (existing != null && now.isBefore(existing.expiresAt())) {
+            if (!existing.requestHash().equals(requestHash)) {
+              outcome.set(ClaimResult.hashMismatch());
+            } else if (existing.state() == IdempotencyRecord.State.IN_PROGRESS) {
+              outcome.set(ClaimResult.inProgress());
+            } else {
+              outcome.set(ClaimResult.replay(existing));
+            }
+            return existing;
+          }
+          outcome.set(ClaimResult.acquired());
+          return new IdempotencyRecord(
               normalizedKey,
               requestHash,
               IdempotencyRecord.State.IN_PROGRESS,
@@ -71,30 +72,51 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
               Map.of(),
               new byte[0],
               now.plus(ttl));
-      records.put(normalizedKey, inProgress);
-      return ClaimResult.acquired();
-    } finally {
-      lock.unlock();
-    }
+        });
+    return Objects.requireNonNull(outcome.get());
   }
 
   @Override
   public void complete(
       String key, int status, Map<String, String> headers, byte[] body, Duration ttl) {
+    completeInternal(key, null, status, headers, body, ttl);
+  }
+
+  @Override
+  public void complete(
+      String key,
+      String requestHash,
+      int status,
+      Map<String, String> headers,
+      byte[] body,
+      Duration ttl) {
+    Objects.requireNonNull(requestHash, "requestHash must not be null");
+    completeInternal(key, requestHash, status, headers, body, ttl);
+  }
+
+  private void completeInternal(
+      String key,
+      @Nullable String expectedHash,
+      int status,
+      Map<String, String> headers,
+      byte[] body,
+      Duration ttl) {
     Objects.requireNonNull(key, "key must not be null");
     Objects.requireNonNull(headers, "headers must not be null");
     Objects.requireNonNull(body, "body must not be null");
     validateTtl(ttl);
     String normalizedKey = key.trim();
     Instant now = clock.instant();
-    lock.lock();
-    try {
-      IdempotencyRecord existing = records.get(normalizedKey);
-      if (existing == null) {
-        return;
-      }
-      IdempotencyRecord completed =
-          new IdempotencyRecord(
+    records.computeIfPresent(
+        normalizedKey,
+        (k, existing) -> {
+          if (existing.state() != IdempotencyRecord.State.IN_PROGRESS) {
+            return existing;
+          }
+          if (expectedHash != null && !existing.requestHash().equals(expectedHash)) {
+            return existing;
+          }
+          return new IdempotencyRecord(
               normalizedKey,
               existing.requestHash(),
               IdempotencyRecord.State.COMPLETED,
@@ -102,25 +124,34 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
               headers,
               body,
               now.plus(ttl));
-      records.put(normalizedKey, completed);
-    } finally {
-      lock.unlock();
-    }
+        });
   }
 
   @Override
   public void abandon(String key) {
+    abandonInternal(key, null);
+  }
+
+  @Override
+  public void abandon(String key, String requestHash) {
+    Objects.requireNonNull(requestHash, "requestHash must not be null");
+    abandonInternal(key, requestHash);
+  }
+
+  private void abandonInternal(String key, @Nullable String expectedHash) {
     Objects.requireNonNull(key, "key must not be null");
     String normalizedKey = key.trim();
-    lock.lock();
-    try {
-      IdempotencyRecord existing = records.get(normalizedKey);
-      if (existing != null && existing.state() == IdempotencyRecord.State.IN_PROGRESS) {
-        records.remove(normalizedKey);
-      }
-    } finally {
-      lock.unlock();
-    }
+    records.computeIfPresent(
+        normalizedKey,
+        (k, existing) -> {
+          if (existing.state() != IdempotencyRecord.State.IN_PROGRESS) {
+            return existing;
+          }
+          if (expectedHash != null && !existing.requestHash().equals(expectedHash)) {
+            return existing;
+          }
+          return null;
+        });
   }
 
   /** Returns the current number of stored idempotency records. */
@@ -144,12 +175,16 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
     }
   }
 
-  private @org.jspecify.annotations.Nullable String findEarliestExpiringKey() {
+  private @Nullable String findEarliestExpiringKey() {
     String earliestKey = null;
     Instant earliest = Instant.MAX;
     for (Map.Entry<String, IdempotencyRecord> entry : records.entrySet()) {
-      if (entry.getValue().expiresAt().isBefore(earliest)) {
-        earliest = entry.getValue().expiresAt();
+      IdempotencyRecord record = entry.getValue();
+      if (record.state() == IdempotencyRecord.State.IN_PROGRESS) {
+        continue;
+      }
+      if (record.expiresAt().isBefore(earliest)) {
+        earliest = record.expiresAt();
         earliestKey = entry.getKey();
       }
     }

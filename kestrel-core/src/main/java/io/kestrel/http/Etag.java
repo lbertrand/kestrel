@@ -39,6 +39,22 @@ public final class Etag {
     return new Etag(validateTag(tag), true);
   }
 
+  static @Nullable Etag tryParse(@Nullable String headerValue) {
+    if (headerValue == null || headerValue.isBlank()) {
+      return null;
+    }
+    String trimmed = headerValue.trim();
+    boolean weakTag = trimmed.startsWith("W/");
+    String quoted = weakTag ? trimmed.substring(2) : trimmed;
+    if (quoted.length() < 2
+        || quoted.charAt(0) != '"'
+        || quoted.charAt(quoted.length() - 1) != '"') {
+      return null;
+    }
+    String raw = quoted.substring(1, quoted.length() - 1);
+    return raw.isBlank() ? null : new Etag(raw, weakTag);
+  }
+
   /** Computes a strong entity tag from the SHA-256 digest (first 16 bytes) of {@code body}. */
   public static Etag fromBytes(byte[] body) {
     Objects.requireNonNull(body, "body must not be null");

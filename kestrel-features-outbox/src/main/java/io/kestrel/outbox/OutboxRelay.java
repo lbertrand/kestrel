@@ -73,16 +73,20 @@ public final class OutboxRelay implements LifecycleComponent, AutoCloseable {
     this.leaseSql =
         "UPDATE " + tableName + " SET next_attempt_at_millis = ? WHERE id = ? AND status = ?";
     this.markPublishedSql =
-        "UPDATE " + tableName + " SET status = ?, last_error = NULL WHERE id = ? AND status = ?";
+        "UPDATE "
+            + tableName
+            + " SET status = ?, last_error = NULL "
+            + "WHERE id = ? AND status = ? AND next_attempt_at_millis = ?";
     this.markRetrySql =
         "UPDATE "
             + tableName
             + " SET attempts = ?, next_attempt_at_millis = ?, last_error = ? "
-            + "WHERE id = ? AND status = ?";
+            + "WHERE id = ? AND status = ? AND next_attempt_at_millis = ?";
     this.markDeadLetterSql =
         "UPDATE "
             + tableName
-            + " SET status = ?, attempts = ?, last_error = ? WHERE id = ? AND status = ?";
+            + " SET status = ?, attempts = ?, last_error = ? "
+            + "WHERE id = ? AND status = ? AND next_attempt_at_millis = ?";
     this.statsSql = "SELECT status, COUNT(*) AS cnt FROM " + tableName + " GROUP BY status";
 
     this.scheduler =
@@ -120,11 +124,31 @@ public final class OutboxRelay implements LifecycleComponent, AutoCloseable {
     }
     long nowMillis = clock.millis();
     long leaseUntilMillis = nowMillis + claimLease.toMillis();
+    probeSkipLockedOnce();
     List<OutboxEvent> batch = claimBatch(nowMillis, leaseUntilMillis);
     for (OutboxEvent event : batch) {
-      processEvent(event);
+      if (closed.get()) {
+        break;
+      }
+      processEvent(event, leaseUntilMillis);
     }
     return batch.size();
+  }
+
+  /**
+   * Deletes {@code PUBLISHED} events older than {@code retention} and returns the number of removed
+   * rows.
+   */
+  public int purgePublishedOlderThan(Duration retention) {
+    Objects.requireNonNull(retention, "retention must not be null");
+    if (retention.isZero() || retention.isNegative() || retention.toMillis() < 1L) {
+      throw new IllegalArgumentException("retention must be >= 1ms");
+    }
+    long cutoffMillis = clock.millis() - retention.toMillis();
+    return database.update(
+        "DELETE FROM " + tableName + " WHERE status = ? AND created_at_millis <= ?",
+        OutboxEvent.Status.PUBLISHED.name(),
+        cutoffMillis);
   }
 
   /** Returns current {@link OutboxStats} counts grouped by lifecycle status. */
@@ -220,32 +244,48 @@ public final class OutboxRelay implements LifecycleComponent, AutoCloseable {
         });
   }
 
-  private List<OutboxEvent> queryDueEvents(io.kestrel.jdbc.Transaction tx, long nowMillis) {
-    String pending = OutboxEvent.Status.PENDING.name();
-    if (skipLockedSupported.get()) {
-      try {
-        return tx.query(claimSkipLockedSql, OutboxSchema::mapRow, pending, nowMillis, batchSize);
-      } catch (DatabaseException ignored) {
+  private final AtomicBoolean skipLockedProbed = new AtomicBoolean(false);
+
+  private void probeSkipLockedOnce() {
+    if (!skipLockedProbed.compareAndSet(false, true)) {
+      return;
+    }
+    try {
+      database
+          .writer()
+          .query(
+              claimSkipLockedSql, OutboxSchema::mapRow, OutboxEvent.Status.PENDING.name(), 0L, 1);
+    } catch (DatabaseException ex) {
+      String sqlState = ex.sqlState();
+      if (sqlState != null && (sqlState.startsWith("42") || sqlState.startsWith("0A"))) {
         skipLockedSupported.set(false);
+      } else {
+        skipLockedProbed.set(false);
       }
     }
-    return tx.query(claimForUpdateSql, OutboxSchema::mapRow, pending, nowMillis, batchSize);
   }
 
-  private void processEvent(OutboxEvent event) {
+  private List<OutboxEvent> queryDueEvents(io.kestrel.jdbc.Transaction tx, long nowMillis) {
+    String pending = OutboxEvent.Status.PENDING.name();
+    String sql = skipLockedSupported.get() ? claimSkipLockedSql : claimForUpdateSql;
+    return tx.query(sql, OutboxSchema::mapRow, pending, nowMillis, batchSize);
+  }
+
+  private void processEvent(OutboxEvent event, long leaseUntilMillis) {
     try {
       dispatcher.dispatch(event);
       database.update(
           markPublishedSql,
           OutboxEvent.Status.PUBLISHED.name(),
           event.id(),
-          OutboxEvent.Status.PENDING.name());
+          OutboxEvent.Status.PENDING.name(),
+          leaseUntilMillis);
     } catch (Exception failure) {
-      recordFailure(event, failure);
+      recordFailure(event, leaseUntilMillis, failure);
     }
   }
 
-  private void recordFailure(OutboxEvent event, Exception failure) {
+  private void recordFailure(OutboxEvent event, long leaseUntilMillis, Exception failure) {
     int nextAttempts = event.attempts() + 1;
     String errorMessage = truncateError(failure);
     if (nextAttempts >= maxAttempts) {
@@ -255,7 +295,8 @@ public final class OutboxRelay implements LifecycleComponent, AutoCloseable {
           nextAttempts,
           errorMessage,
           event.id(),
-          OutboxEvent.Status.PENDING.name());
+          OutboxEvent.Status.PENDING.name(),
+          leaseUntilMillis);
       LOGGER.log(
           System.Logger.Level.ERROR,
           "Outbox event {0} ({1}) moved to DEAD_LETTER after {2} attempts",
@@ -272,7 +313,8 @@ public final class OutboxRelay implements LifecycleComponent, AutoCloseable {
         nextAttemptAtMillis,
         errorMessage,
         event.id(),
-        OutboxEvent.Status.PENDING.name());
+        OutboxEvent.Status.PENDING.name(),
+        leaseUntilMillis);
   }
 
   private long computeBackoffMillis(int attempts) {

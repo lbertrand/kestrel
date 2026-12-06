@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -248,6 +249,23 @@ class ConfigTest {
         scoped.onChange(updated -> observed.set(updated.getString("name").orElse("")))) {
       base.update(Map.of("app.name", "two"));
       assertThat(observed.get()).isEqualTo("two");
+    }
+  }
+
+  @Test
+  void watchIsolatesThrowingListener() {
+    ReloadableMapConfig config =
+        new ReloadableMapConfig(Map.of("app.db.host", "db1", "app.db.port", "5432"));
+    try (ConfigRef<SampleConfig> ref = config.watch("app.db", SampleConfig::read)) {
+      List<SampleConfig> delivered = new ArrayList<>();
+      ref.onUpdate(
+          c -> {
+            throw new IllegalStateException("listener boom");
+          });
+      ref.onUpdate(delivered::add);
+
+      config.update(Map.of("app.db.host", "db2", "app.db.port", "5433"));
+      assertThat(delivered).containsExactly(new SampleConfig("db2", 5433, Duration.ofSeconds(5)));
     }
   }
 }

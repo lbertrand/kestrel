@@ -115,6 +115,9 @@ public final class DynamicConfig implements Config, AutoCloseable {
     return current.get().snapshot().getList(key);
   }
 
+  private final java.util.concurrent.locks.ReentrantLock updateLock =
+      new java.util.concurrent.locks.ReentrantLock();
+
   @Override
   public Subscription onChange(Consumer<Config> listener) {
     Objects.requireNonNull(listener, "listener must not be null");
@@ -122,6 +125,10 @@ public final class DynamicConfig implements Config, AutoCloseable {
       return () -> {};
     }
     listeners.add(listener);
+    if (closed.get()) {
+      listeners.remove(listener);
+      return () -> {};
+    }
     return () -> listeners.remove(listener);
   }
 
@@ -133,7 +140,15 @@ public final class DynamicConfig implements Config, AutoCloseable {
     if (closed.get()) {
       return;
     }
-    applyUpdatedConfig(snapshotSupplier.get());
+    updateLock.lock();
+    try {
+      if (closed.get()) {
+        return;
+      }
+      applyUpdatedConfigLocked(snapshotSupplier.get());
+    } finally {
+      updateLock.unlock();
+    }
   }
 
   /** Stops active file watchers/polling strategies and releases change listeners. */
@@ -143,9 +158,9 @@ public final class DynamicConfig implements Config, AutoCloseable {
       return;
     }
     listeners.clear();
-    for (Runnable hook : shutdownHooks) {
+    for (int i = shutdownHooks.size() - 1; i >= 0; i--) {
       try {
-        hook.run();
+        shutdownHooks.get(i).run();
       } catch (RuntimeException e) {
         System.getLogger(DynamicConfig.class.getName())
             .log(System.Logger.Level.WARNING, "Error closing DynamicConfig resource", e);
@@ -154,6 +169,18 @@ public final class DynamicConfig implements Config, AutoCloseable {
   }
 
   private void applyUpdatedConfig(io.helidon.config.Config updated) {
+    if (updated == null || closed.get()) {
+      return;
+    }
+    updateLock.lock();
+    try {
+      applyUpdatedConfigLocked(updated);
+    } finally {
+      updateLock.unlock();
+    }
+  }
+
+  private void applyUpdatedConfigLocked(io.helidon.config.Config updated) {
     if (updated == null || closed.get()) {
       return;
     }
@@ -166,7 +193,12 @@ public final class DynamicConfig implements Config, AutoCloseable {
       return;
     }
     for (Consumer<Config> listener : listeners) {
-      listener.accept(snapshot);
+      try {
+        listener.accept(snapshot);
+      } catch (RuntimeException e) {
+        System.getLogger(DynamicConfig.class.getName())
+            .log(System.Logger.Level.WARNING, "DynamicConfig listener threw an exception", e);
+      }
     }
   }
 

@@ -60,7 +60,7 @@ public final class HttpClientRequest {
   public HttpClientRequest pathParam(String name, Object value) {
     Objects.requireNonNull(name, "name must not be null");
     Objects.requireNonNull(value, "value must not be null");
-    this.pathParams.put(name, encode(String.valueOf(value)));
+    this.pathParams.put(name, encodePathSegment(String.valueOf(value)));
     return this;
   }
 
@@ -228,7 +228,7 @@ public final class HttpClientRequest {
   }
 
   private void applyHeaders(HttpRequest.Builder builder) {
-    if (contentType != null) {
+    if (contentType != null && !hasHeaderIgnoreCase(HttpHeaderNames.CONTENT_TYPE)) {
       builder.header(HttpHeaderNames.CONTENT_TYPE, contentType);
     }
     headers.forEach(builder::header);
@@ -304,6 +304,10 @@ public final class HttpClientRequest {
 
   private static boolean is2xx(int status) {
     return status >= 200 && status < 300;
+  }
+
+  private static String encodePathSegment(String value) {
+    return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
   }
 
   private static String encode(String value) {

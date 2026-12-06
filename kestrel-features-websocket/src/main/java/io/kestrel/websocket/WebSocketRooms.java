@@ -31,30 +31,38 @@ public final class WebSocketRooms {
   public void join(String room, WebSocketSession session) {
     String normalized = validateRoom(room);
     Objects.requireNonNull(session, "session must not be null");
-    rooms.computeIfAbsent(normalized, ignored -> ConcurrentHashMap.newKeySet()).add(session);
-    sessionRooms
-        .computeIfAbsent(session.id(), ignored -> ConcurrentHashMap.newKeySet())
-        .add(normalized);
+    rooms.compute(
+        normalized,
+        (ignored, members) -> {
+          Set<WebSocketSession> set = members != null ? members : ConcurrentHashMap.newKeySet();
+          set.add(session);
+          return set;
+        });
+    sessionRooms.compute(
+        session.id(),
+        (ignored, joined) -> {
+          Set<String> set = joined != null ? joined : ConcurrentHashMap.newKeySet();
+          set.add(normalized);
+          return set;
+        });
   }
 
   /** Removes {@code session} from {@code room}. */
   public void leave(String room, WebSocketSession session) {
     String normalized = validateRoom(room);
     Objects.requireNonNull(session, "session must not be null");
-    Set<WebSocketSession> members = rooms.get(normalized);
-    if (members != null) {
-      members.remove(session);
-      if (members.isEmpty()) {
-        rooms.remove(normalized, members);
-      }
-    }
-    Set<String> joined = sessionRooms.get(session.id());
-    if (joined != null) {
-      joined.remove(normalized);
-      if (joined.isEmpty()) {
-        sessionRooms.remove(session.id(), joined);
-      }
-    }
+    rooms.computeIfPresent(
+        normalized,
+        (ignored, members) -> {
+          members.remove(session);
+          return members.isEmpty() ? null : members;
+        });
+    sessionRooms.computeIfPresent(
+        session.id(),
+        (ignored, joined) -> {
+          joined.remove(normalized);
+          return joined.isEmpty() ? null : joined;
+        });
   }
 
   /** Removes {@code session} from every room it has joined. */
@@ -65,13 +73,12 @@ public final class WebSocketRooms {
       return;
     }
     for (String room : joined) {
-      Set<WebSocketSession> members = rooms.get(room);
-      if (members != null) {
-        members.remove(session);
-        if (members.isEmpty()) {
-          rooms.remove(room, members);
-        }
-      }
+      rooms.computeIfPresent(
+          room,
+          (ignored, members) -> {
+            members.remove(session);
+            return members.isEmpty() ? null : members;
+          });
     }
   }
 
@@ -96,6 +103,9 @@ public final class WebSocketRooms {
             "Failed to broadcast message to WebSocket session {0}",
             session.id(),
             ex);
+        if (!session.isOpen()) {
+          leave(normalized, session);
+        }
       }
     }
   }

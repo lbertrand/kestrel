@@ -119,6 +119,14 @@ class IdempotencyIntegrationTest {
               .get();
       assertThat(mismatch.detail()).contains("different request payload");
 
+      // 3b. Reusing same key with same body but different query string -> 422
+      client
+          .post("/orders/42/pay?dryRun=true")
+          .header(IdempotencyFilter.DEFAULT_HEADER, "idem-1")
+          .body("{\"amount\":100}")
+          .exchange()
+          .expectStatus(422);
+
       // 4. Required key missing -> 400 Bad Request; present -> 201
       client.post("/required").body("x").exchange().expectStatus(400).expectProblemDetail(400);
       client.post("/required").header("X-Idem-Key", "req-1").body("x").exchange().expectStatus(201);

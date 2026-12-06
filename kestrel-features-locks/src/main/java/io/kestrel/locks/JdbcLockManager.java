@@ -64,7 +64,10 @@ public final class JdbcLockManager implements LockManager {
             + " SET expires_at_millis = ? "
             + "WHERE lock_name = ? AND owner_id = ? AND fencing_token = ? AND expires_at_millis > ?";
     this.releaseSql =
-        "DELETE FROM " + tableName + " WHERE lock_name = ? AND owner_id = ? AND fencing_token = ?";
+        "UPDATE "
+            + tableName
+            + " SET expires_at_millis = 0 "
+            + "WHERE lock_name = ? AND owner_id = ? AND fencing_token = ?";
     this.countSql = "SELECT COUNT(*) AS cnt FROM " + tableName + " WHERE expires_at_millis > ?";
 
     if (builder.autoCreateTable) {
@@ -127,15 +130,22 @@ public final class JdbcLockManager implements LockManager {
                 new LockLease(
                     normalized, ownerId, nextToken, Instant.ofEpochMilli(expiresAtMillis)));
           });
-    } catch (DatabaseException ignored) {
-      return Optional.empty();
+    } catch (DatabaseException ex) {
+      if (isContentionFailure(ex)) {
+        return Optional.empty();
+      }
+      throw ex;
     }
+  }
+
+  private static boolean isContentionFailure(DatabaseException ex) {
+    String sqlState = ex.sqlState();
+    return sqlState != null && (sqlState.startsWith("23") || sqlState.startsWith("40"));
   }
 
   @Override
   public LockLease acquire(String name, Duration lease, Duration waitTimeout) {
-    return LockManagerSupport.acquireWithPolling(
-        this, name, lease, waitTimeout, clock, retryInterval);
+    return LockManagerSupport.acquireWithPolling(this, name, lease, waitTimeout, retryInterval);
   }
 
   @Override
@@ -199,6 +209,14 @@ public final class JdbcLockManager implements LockManager {
                 + "fencing_token BIGINT NOT NULL, "
                 + "expires_at_millis BIGINT NOT NULL"
                 + ")");
+    database
+        .writer()
+        .execute(
+            "CREATE INDEX IF NOT EXISTS idx_"
+                + tableName
+                + "_expires_at ON "
+                + tableName
+                + " (expires_at_millis)");
   }
 
   private static String validateTableName(String raw) {

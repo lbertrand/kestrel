@@ -90,6 +90,11 @@ class JdbcLockManagerTest {
       pod2.release(l2);
       assertThat(pod2.activeLockCount()).isZero();
 
+      // Reacquiring after release preserves monotonic fencing tokens (does not reset to 1)
+      LockLease l3 = pod1.tryAcquire("cleanup", Duration.ofMillis(100)).orElseThrow();
+      assertThat(l3.fencingToken()).isEqualTo(3L);
+      pod1.release(l3);
+
       String result = pod1.withLock("billing", Duration.ofSeconds(1), Duration.ZERO, () -> "ok");
       assertThat(result).isEqualTo("ok");
       assertThat(pod1.activeLockCount()).isZero();

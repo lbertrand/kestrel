@@ -113,4 +113,15 @@ class ValidationTest {
     assertThat(Validation.isValidEmail("a@b..com")).isFalse();
     assertThat(Validation.isValidEmail("a@b.com.")).isFalse();
   }
+
+  @Test
+  void doubleNaNFailsNumericBounds() {
+    ValidationContext ctx =
+        Validation.check()
+            .min("min", Double.NaN, 0.0d)
+            .max("max", Double.NaN, 10.0d)
+            .positive("pos", Double.NaN)
+            .positiveOrZero("poz", Double.NaN);
+    assertThat(ctx.violations()).hasSize(4);
+  }
 }

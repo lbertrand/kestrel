@@ -89,6 +89,7 @@ class SseTest {
 
   @Test
   void marksEmitterClosedOnDisconnectAndStreamsOverLiveServer() throws Exception {
+    var streamClosed = new java.util.concurrent.atomic.AtomicBoolean();
     OutputStream failingOut =
         new OutputStream() {
           @Override
@@ -100,10 +101,16 @@ class SseTest {
           public void write(byte[] b, int off, int len) throws IOException {
             throw new IOException("Broken pipe");
           }
+
+          @Override
+          public void close() {
+            streamClosed.set(true);
+          }
         };
     SseEmitter failing = SseEmitter.of(failingOut);
     failing.send(SseEvent.data("x"));
     assertThat(failing.isClosed()).isTrue();
+    assertThat(streamClosed.get()).isTrue();
 
     server =
         Kestrel.create()

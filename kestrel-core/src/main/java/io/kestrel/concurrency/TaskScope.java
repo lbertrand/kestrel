@@ -28,40 +28,13 @@ public final class TaskScope implements AutoCloseable {
     FIRST_SUCCESS
   }
 
-  /**
-   * Typed 2-element result returned by {@link #all(Callable, Callable)}.
-   *
-   * @param first First subtask result.
-   * @param second Second subtask result.
-   * @param <A> First type.
-   * @param <B> Second type.
-   */
+  /** Typed 2-element result returned by {@link #all(Callable, Callable)}. */
   public record Tuple2<A, B>(A first, B second) {}
 
-  /**
-   * Typed 3-element result returned by {@link #all(Callable, Callable, Callable)}.
-   *
-   * @param first First subtask result.
-   * @param second Second subtask result.
-   * @param third Third subtask result.
-   * @param <A> First type.
-   * @param <B> Second type.
-   * @param <C> Third type.
-   */
+  /** Typed 3-element result returned by {@link #all(Callable, Callable, Callable)}. */
   public record Tuple3<A, B, C>(A first, B second, C third) {}
 
-  /**
-   * Typed 4-element result returned by {@link #all(Callable, Callable, Callable, Callable)}.
-   *
-   * @param first First subtask result.
-   * @param second Second subtask result.
-   * @param third Third subtask result.
-   * @param fourth Fourth subtask result.
-   * @param <A> First type.
-   * @param <B> Second type.
-   * @param <C> Third type.
-   * @param <D> Fourth type.
-   */
+  /** Typed 4-element result returned by {@link #all(Callable, Callable, Callable, Callable)}. */
   public record Tuple4<A, B, C, D>(A first, B second, C third, D fourth) {}
 
   private final Policy policy;
@@ -312,25 +285,25 @@ public final class TaskScope implements AutoCloseable {
    */
   public <T> Subtask<T> fork(Callable<T> task) {
     Objects.requireNonNull(task, "task must not be null");
-    if (closed.get()) {
-      throw new IllegalStateException("TaskScope is already closed");
-    }
-    if (joined.get()) {
-      throw new IllegalStateException("Cannot fork after join() has been called");
-    }
-    forkedAny.set(true);
     VirtualSubtask<T> subtask = new VirtualSubtask<>();
     lock.lock();
     try {
+      if (closed.get()) {
+        throw new IllegalStateException("TaskScope is already closed");
+      }
+      if (joined.get()) {
+        throw new IllegalStateException("Cannot fork after join() has been called");
+      }
+      forkedAny.set(true);
       subtasks.add(subtask);
+      if (terminatedEarly.get()) {
+        subtask.cancel();
+        return subtask;
+      }
+      inFlight.incrementAndGet();
     } finally {
       lock.unlock();
     }
-    if (terminatedEarly.get()) {
-      subtask.cancel();
-      return subtask;
-    }
-    inFlight.incrementAndGet();
     long id = THREAD_SEQUENCE.incrementAndGet();
     Thread thread =
         Thread.ofVirtual()
@@ -367,8 +340,13 @@ public final class TaskScope implements AutoCloseable {
   /** Cancels any still-running subtasks and waits for all spawned virtual threads to exit. */
   @Override
   public void close() {
-    if (!closed.compareAndSet(false, true)) {
-      return;
+    lock.lock();
+    try {
+      if (!closed.compareAndSet(false, true)) {
+        return;
+      }
+    } finally {
+      lock.unlock();
     }
     cancelAllSubtasks();
     awaitAllThreadsQuietly();
@@ -376,6 +354,9 @@ public final class TaskScope implements AutoCloseable {
 
   private <T> void executeSubtask(VirtualSubtask<T> subtask, Callable<T> task) {
     try {
+      if (subtask.state() != Subtask.State.RUNNING) {
+        return;
+      }
       T value = task.call();
       if (subtask.completeSuccess(value)) {
         onSubtaskSuccess();
@@ -418,6 +399,8 @@ public final class TaskScope implements AutoCloseable {
 
   private boolean awaitCompletion() {
     long deadlineNanos = timeout != null ? System.nanoTime() + timeout.toNanos() : 0L;
+    InterruptedException interrupted = null;
+    boolean timedOut = false;
     lock.lock();
     try {
       while (inFlight.get() > 0 && !terminatedEarly.get()) {
@@ -426,21 +409,27 @@ public final class TaskScope implements AutoCloseable {
         } else {
           long remaining = deadlineNanos - System.nanoTime();
           if (remaining <= 0L) {
-            return true;
+            timedOut = true;
+            break;
           }
           if (!doneCondition.await(remaining, java.util.concurrent.TimeUnit.NANOSECONDS)) {
-            return inFlight.get() > 0 && !terminatedEarly.get();
+            timedOut = inFlight.get() > 0 && !terminatedEarly.get();
+            break;
           }
         }
       }
-      return false;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      cancelAllSubtasks();
-      throw new ScopeException("TaskScope interrupted while waiting for subtasks", e);
+      interrupted = e;
     } finally {
       lock.unlock();
     }
+    if (interrupted != null) {
+      cancelAllSubtasks();
+      awaitAllThreadsQuietly();
+      throw new ScopeException("TaskScope interrupted while waiting for subtasks", interrupted);
+    }
+    return timedOut;
   }
 
   private void signalDone() {
@@ -453,8 +442,15 @@ public final class TaskScope implements AutoCloseable {
   }
 
   private void cancelAllSubtasks() {
-    terminatedEarly.set(true);
-    for (VirtualSubtask<?> subtask : snapshotSubtasks()) {
+    List<VirtualSubtask<?>> snapshot;
+    lock.lock();
+    try {
+      terminatedEarly.set(true);
+      snapshot = List.copyOf(subtasks);
+    } finally {
+      lock.unlock();
+    }
+    for (VirtualSubtask<?> subtask : snapshot) {
       subtask.cancel();
     }
   }

@@ -34,6 +34,7 @@ public final class RateLimiter {
   private final int burst;
   private final Duration period;
   private final long periodMillis;
+  private final long staleThresholdMillis;
   private final double tokensPerMilli;
   private final int maxTrackedKeys;
   private final Function<KestrelRequest, String> keyExtractor;
@@ -47,6 +48,8 @@ public final class RateLimiter {
     this.period = Objects.requireNonNull(builder.period, "period must not be null");
     this.periodMillis = this.period.toMillis();
     this.tokensPerMilli = (double) this.permits / (double) this.periodMillis;
+    this.staleThresholdMillis =
+        Math.max(this.periodMillis, (long) Math.ceil((double) this.burst / this.tokensPerMilli));
     this.maxTrackedKeys = builder.maxTrackedKeys;
     this.keyExtractor = builder.resolveExtractor();
     this.clock = builder.clock;
@@ -195,7 +198,7 @@ public final class RateLimiter {
       Iterator<Map.Entry<String, TokenBucket>> staleIt = buckets.entrySet().iterator();
       while (staleIt.hasNext()) {
         Map.Entry<String, TokenBucket> entry = staleIt.next();
-        if (nowMillis - entry.getValue().lastRefillMillis() >= periodMillis) {
+        if (nowMillis - entry.getValue().lastRefillMillis() >= staleThresholdMillis) {
           staleIt.remove();
         }
       }
@@ -238,6 +241,10 @@ public final class RateLimiter {
   }
 
   private static String extractIpKey(KestrelRequest request) {
+    return request.remoteAddress().orElse("unknown");
+  }
+
+  private static String extractForwardedIpKey(KestrelRequest request) {
     Optional<String> forwarded = request.header(HttpHeaderNames.X_FORWARDED_FOR);
     if (forwarded.isPresent()) {
       String raw = forwarded.get().trim();
@@ -277,15 +284,17 @@ public final class RateLimiter {
       while (true) {
         BucketState current = state.get();
         long elapsed = Math.max(0L, nowMillis - current.lastRefillMillis());
+        long nextTimestamp = Math.max(current.lastRefillMillis(), nowMillis);
         double refilled = Math.min(maxBurst, current.tokens() + (elapsed * tokensPerMilli));
         if (refilled >= 1.0d) {
           double nextTokens = refilled - 1.0d;
-          if (state.compareAndSet(current, new BucketState(nextTokens, nowMillis))) {
+          if (state.compareAndSet(current, new BucketState(nextTokens, nextTimestamp))) {
             return RateLimitDecision.allowed((int) Math.floor(nextTokens), maxBurst);
           }
         } else {
-          if (state.compareAndSet(current, new BucketState(refilled, nowMillis))) {
-            long retryMillis = Math.max(1L, (long) Math.ceil((1.0d - refilled) / tokensPerMilli));
+          long retryMillis = Math.max(1L, (long) Math.ceil((1.0d - refilled) / tokensPerMilli));
+          if (elapsed == 0L
+              || state.compareAndSet(current, new BucketState(refilled, nextTimestamp))) {
             return RateLimitDecision.rejected(maxBurst, Duration.ofMillis(retryMillis));
           }
         }
@@ -301,6 +310,7 @@ public final class RateLimiter {
     private @org.jspecify.annotations.Nullable Duration period;
     private int maxTrackedKeys = 10_000;
     private RateLimitKey key = RateLimitKey.IP;
+    private boolean trustForwardedFor;
     private @org.jspecify.annotations.Nullable String headerName;
     private @org.jspecify.annotations.Nullable Function<KestrelRequest, String> customExtractor;
     private Clock clock = Clock.systemUTC();
@@ -380,6 +390,15 @@ public final class RateLimiter {
       return this;
     }
 
+    /**
+     * Enables trusting {@code X-Forwarded-For} when partitioning by {@link RateLimitKey#IP}
+     * (default {@code false} to prevent client header spoofing).
+     */
+    public Builder trustForwardedFor(boolean trustForwardedFor) {
+      this.trustForwardedFor = trustForwardedFor;
+      return this;
+    }
+
     /** Builds the configured {@link RateLimiter}. */
     public RateLimiter build() {
       if (permits < 1) {
@@ -396,7 +415,8 @@ public final class RateLimiter {
         return customExtractor;
       }
       return switch (key) {
-        case IP -> RateLimiter::extractIpKey;
+        case IP ->
+            trustForwardedFor ? RateLimiter::extractForwardedIpKey : RateLimiter::extractIpKey;
         case PRINCIPAL -> req -> extractPrincipalKey();
         case HEADER -> {
           String targetHeader = Objects.requireNonNull(headerName);

@@ -82,13 +82,18 @@ class InMemoryIdempotencyStoreTest {
         InMemoryIdempotencyStore.builder().maxEntries(2).clock(clock).build();
 
     assertThat(store.claim("a", "ha", Duration.ofSeconds(10))).isEqualTo(ClaimResult.acquired());
+    store.complete("a", "ha", 200, Map.of(), new byte[0], Duration.ofSeconds(10));
     assertThat(store.claim("b", "hb", Duration.ofSeconds(20))).isEqualTo(ClaimResult.acquired());
+    store.complete("b", "hb", 200, Map.of(), new byte[0], Duration.ofSeconds(20));
     assertThat(store.size()).isEqualTo(2);
 
-    // Not expired yet -> earliest expiring ("a") evicted before inserting "c"
+    // Not expired yet -> earliest expiring completed ("a") evicted before inserting "c"
     assertThat(store.claim("c", "hc", Duration.ofSeconds(30))).isEqualTo(ClaimResult.acquired());
     assertThat(store.size()).isEqualTo(2);
     assertThat(store.claim("a", "ha", Duration.ofSeconds(10))).isEqualTo(ClaimResult.acquired());
+    // In-progress ("a") must not be evicted when capacity is reached
+    assertThat(store.claim("b2", "hb2", Duration.ofSeconds(30))).isEqualTo(ClaimResult.acquired());
+    assertThat(store.claim("a", "ha", Duration.ofSeconds(10))).isEqualTo(ClaimResult.inProgress());
 
     // Advance past all TTLs -> expired entries pruned
     clock.advance(Duration.ofSeconds(40));

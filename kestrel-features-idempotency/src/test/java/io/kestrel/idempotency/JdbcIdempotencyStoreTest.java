@@ -88,6 +88,16 @@ class JdbcIdempotencyStoreTest {
       clock.advance(Duration.ofMinutes(5));
       assertThat(store.claim("key-1", "hash-new", ttl)).isEqualTo(ClaimResult.acquired());
 
+      // Ownership-verified complete/abandon & bulk deleteExpired
+      store.complete("key-1", "wrong-hash", 200, Map.of(), payload, ttl);
+      assertThat(store.claim("key-1", "hash-new", ttl)).isEqualTo(ClaimResult.inProgress());
+      store.abandon("key-1", "wrong-hash");
+      assertThat(store.claim("key-1", "hash-new", ttl)).isEqualTo(ClaimResult.inProgress());
+      store.complete("key-1", "hash-new", 202, Map.of(), payload, ttl);
+      assertThat(store.claim("key-1", "hash-new", ttl)).isInstanceOf(ClaimResult.Replay.class);
+      clock.advance(Duration.ofMinutes(5));
+      assertThat(store.deleteExpired()).isGreaterThanOrEqualTo(1);
+
       // Default factory works
       JdbcIdempotencyStore defaultStore = JdbcIdempotencyStore.create(db);
       assertThat(defaultStore.tableName()).isEqualTo("kestrel_idempotency_keys");

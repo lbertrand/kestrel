@@ -2,14 +2,21 @@ package io.kestrel.messaging;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 import io.kestrel.LifecycleComponent;
 import io.kestrel.TraceContext;
@@ -22,19 +29,38 @@ import org.jspecify.annotations.Nullable;
  */
 public final class InMemoryMessageBus implements MessagePublisher, LifecycleComponent {
 
-  private final boolean async;
-  private final AtomicBoolean closed = new AtomicBoolean(false);
-  private final CopyOnWriteArrayList<Message> publishedMessages = new CopyOnWriteArrayList<>();
-  private final ConcurrentHashMap<String, CopyOnWriteArrayList<MessageHandler>> subscribers =
-      new ConcurrentHashMap<>();
+  private static final System.Logger LOGGER = System.getLogger(InMemoryMessageBus.class.getName());
+  private static final int DEFAULT_MAX_HISTORY = 1_000;
 
-  private InMemoryMessageBus(boolean async) {
+  private record SubscriptionEntry(MessageHandler handler, @Nullable Semaphore permit) {}
+
+  private final boolean async;
+  private final int maxHistory;
+  private final AtomicBoolean closed = new AtomicBoolean(false);
+  private final ArrayDeque<Message> publishedMessages = new ArrayDeque<>();
+  private final ReentrantLock historyLock = new ReentrantLock();
+  private final ConcurrentHashMap<String, CopyOnWriteArrayList<SubscriptionEntry>> subscribers =
+      new ConcurrentHashMap<>();
+  private final Set<Thread> activeAsyncThreads = ConcurrentHashMap.newKeySet();
+  private final ReentrantLock drainLock = new ReentrantLock();
+  private final Condition drainedCondition = drainLock.newCondition();
+
+  private InMemoryMessageBus(boolean async, int maxHistory) {
+    if (maxHistory < 0) {
+      throw new IllegalArgumentException("maxHistory must be >= 0");
+    }
     this.async = async;
+    this.maxHistory = maxHistory;
   }
 
   /** Creates a synchronous {@link InMemoryMessageBus} delivering directly on the caller thread. */
   public static InMemoryMessageBus create() {
-    return new InMemoryMessageBus(false);
+    return new InMemoryMessageBus(false, DEFAULT_MAX_HISTORY);
+  }
+
+  /** Creates a synchronous {@link InMemoryMessageBus} retaining up to {@code maxHistory} items. */
+  public static InMemoryMessageBus create(int maxHistory) {
+    return new InMemoryMessageBus(false, maxHistory);
   }
 
   /**
@@ -42,18 +68,27 @@ public final class InMemoryMessageBus implements MessagePublisher, LifecycleComp
    * thread.
    */
   public static InMemoryMessageBus async() {
-    return new InMemoryMessageBus(true);
+    return new InMemoryMessageBus(true, DEFAULT_MAX_HISTORY);
+  }
+
+  /**
+   * Creates an asynchronous {@link InMemoryMessageBus} retaining up to {@code maxHistory} items.
+   */
+  public static InMemoryMessageBus async(int maxHistory) {
+    return new InMemoryMessageBus(true, maxHistory);
   }
 
   /** Subscribes {@code handler} to {@code topic}. */
   public InMemoryMessageBus subscribe(String topic, MessageHandler handler) {
     String normalized = validateTopic(topic);
     Objects.requireNonNull(handler, "handler must not be null");
-    subscribers.computeIfAbsent(normalized, ignored -> new CopyOnWriteArrayList<>()).add(handler);
+    subscribers
+        .computeIfAbsent(normalized, ignored -> new CopyOnWriteArrayList<>())
+        .add(new SubscriptionEntry(handler, null));
     return this;
   }
 
-  /** Subscribes {@code handler} to {@code topic} (group/concurrency accepted for AOT parity). */
+  /** Subscribes {@code handler} to {@code topic} with concurrency cap in async mode. */
   public InMemoryMessageBus subscribe(
       String topic, String groupId, int concurrency, MessageHandler handler) {
     if (groupId == null || groupId.isBlank()) {
@@ -62,7 +97,13 @@ public final class InMemoryMessageBus implements MessagePublisher, LifecycleComp
     if (concurrency <= 0) {
       throw new IllegalArgumentException("concurrency must be > 0, got: " + concurrency);
     }
-    return subscribe(topic, handler);
+    String normalized = validateTopic(topic);
+    Objects.requireNonNull(handler, "handler must not be null");
+    Semaphore permit = async ? new Semaphore(concurrency) : null;
+    subscribers
+        .computeIfAbsent(normalized, ignored -> new CopyOnWriteArrayList<>())
+        .add(new SubscriptionEntry(handler, permit));
+    return this;
   }
 
   @Override
@@ -78,37 +119,122 @@ public final class InMemoryMessageBus implements MessagePublisher, LifecycleComp
     Map<String, String> enriched = new LinkedHashMap<>(headers);
     TraceContext traceContext = resolveOrInjectTrace(enriched);
     Message message = new Message(normalized, key, payload, enriched, Instant.now());
-    publishedMessages.add(message);
+    recordHistory(message);
 
-    List<MessageHandler> handlers = subscribers.get(normalized);
-    if (handlers == null || handlers.isEmpty()) {
+    List<SubscriptionEntry> entries = subscribers.get(normalized);
+    if (entries == null || entries.isEmpty()) {
       return;
     }
-    for (MessageHandler handler : handlers) {
+    for (SubscriptionEntry entry : entries) {
       if (async) {
-        Thread.ofVirtual()
-            .name("kestrel-bus-" + normalized)
-            .start(() -> invokeHandler(handler, message, traceContext));
+        dispatchAsync(normalized, entry, message, traceContext);
       } else {
-        invokeHandler(handler, message, traceContext);
+        invokeHandler(entry.handler(), message, traceContext);
+      }
+    }
+  }
+
+  private void recordHistory(Message message) {
+    if (maxHistory == 0) {
+      return;
+    }
+    historyLock.lock();
+    try {
+      while (publishedMessages.size() >= maxHistory) {
+        publishedMessages.removeFirst();
+      }
+      publishedMessages.addLast(message);
+    } finally {
+      historyLock.unlock();
+    }
+  }
+
+  private void dispatchAsync(
+      String topic, SubscriptionEntry entry, Message message, TraceContext traceContext) {
+    Thread thread =
+        Thread.ofVirtual()
+            .name("kestrel-bus-" + topic)
+            .unstarted(
+                () -> {
+                  try {
+                    invokeAsyncWithPermit(entry, message, traceContext);
+                  } finally {
+                    activeAsyncThreads.remove(Thread.currentThread());
+                    signalIfDrained();
+                  }
+                });
+    drainLock.lock();
+    try {
+      if (closed.get()) {
+        return;
+      }
+      activeAsyncThreads.add(thread);
+    } finally {
+      drainLock.unlock();
+    }
+    thread.start();
+  }
+
+  private static void invokeAsyncWithPermit(
+      SubscriptionEntry entry, Message message, TraceContext traceContext) {
+    Semaphore permit = entry.permit();
+    if (permit != null) {
+      try {
+        permit.acquire();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+    }
+    try {
+      invokeHandler(entry.handler(), message, traceContext);
+    } catch (RuntimeException ex) {
+      LOGGER.log(
+          System.Logger.Level.ERROR,
+          "Async message handler failed for topic '" + message.topic() + "'",
+          ex);
+    } finally {
+      if (permit != null) {
+        permit.release();
       }
     }
   }
 
   /** Returns an immutable snapshot of all published messages across all topics. */
   public List<Message> published() {
-    return List.copyOf(publishedMessages);
+    historyLock.lock();
+    try {
+      return List.copyOf(publishedMessages);
+    } finally {
+      historyLock.unlock();
+    }
   }
 
   /** Returns an immutable snapshot of all published messages for {@code topic}. */
   public List<Message> published(String topic) {
     String normalized = validateTopic(topic);
-    return publishedMessages.stream().filter(m -> m.topic().equals(normalized)).toList();
+    historyLock.lock();
+    try {
+      List<Message> matching = new ArrayList<>();
+      for (Message m : publishedMessages) {
+        if (m.topic().equals(normalized)) {
+          matching.add(m);
+        }
+      }
+      return List.copyOf(matching);
+    } finally {
+      historyLock.unlock();
+    }
   }
 
   /** Clears the recorded published message history. */
   public void clear() {
-    publishedMessages.clear();
+    historyLock.lock();
+    try {
+      publishedMessages.clear();
+    } finally {
+      historyLock.unlock();
+    }
   }
 
   @Override
@@ -123,12 +249,63 @@ public final class InMemoryMessageBus implements MessagePublisher, LifecycleComp
 
   @Override
   public void stop(Duration timeout) {
-    closed.set(true);
+    Objects.requireNonNull(timeout, "timeout must not be null");
+    drainLock.lock();
+    try {
+      closed.set(true);
+    } finally {
+      drainLock.unlock();
+    }
+    awaitAsyncThreads(timeout);
   }
 
   @Override
   public void close() {
-    closed.set(true);
+    stop(Duration.ofSeconds(5));
+  }
+
+  private void signalIfDrained() {
+    if (activeAsyncThreads.isEmpty()) {
+      drainLock.lock();
+      try {
+        drainedCondition.signalAll();
+      } finally {
+        drainLock.unlock();
+      }
+    }
+  }
+
+  private void awaitAsyncThreads(Duration timeout) {
+    if (activeAsyncThreads.isEmpty()) {
+      return;
+    }
+    long deadlineNanos = System.nanoTime() + Math.max(0L, timeout.toNanos());
+    drainLock.lock();
+    try {
+      while (!activeAsyncThreads.isEmpty()) {
+        long remaining = deadlineNanos - System.nanoTime();
+        if (remaining <= 0L) {
+          for (Thread t : activeAsyncThreads) {
+            t.interrupt();
+          }
+          return;
+        }
+        if (!drainedCondition.await(remaining, TimeUnit.NANOSECONDS)
+            && !activeAsyncThreads.isEmpty()) {
+          for (Thread t : activeAsyncThreads) {
+            t.interrupt();
+          }
+          return;
+        }
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      for (Thread t : activeAsyncThreads) {
+        t.interrupt();
+      }
+    } finally {
+      drainLock.unlock();
+    }
   }
 
   private static void invokeHandler(

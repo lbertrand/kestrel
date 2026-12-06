@@ -31,10 +31,29 @@ public interface IdempotencyStore {
   void complete(String key, int status, Map<String, String> headers, byte[] body, Duration ttl);
 
   /**
+   * Marks an in-progress {@code key} owned by {@code requestHash} as completed with its captured
+   * HTTP response.
+   */
+  default void complete(
+      String key,
+      String requestHash,
+      int status,
+      Map<String, String> headers,
+      byte[] body,
+      Duration ttl) {
+    complete(key, status, headers, body, ttl);
+  }
+
+  /**
    * Releases an {@link IdempotencyRecord.State#IN_PROGRESS} key after an unhandled handler failure
    * so clients can safely retry. Completed records must not be removed.
    *
    * @param key Non-blank idempotency key.
    */
   void abandon(String key);
+
+  /** Releases an {@link IdempotencyRecord.State#IN_PROGRESS} key owned by {@code requestHash}. */
+  default void abandon(String key, String requestHash) {
+    abandon(key);
+  }
 }

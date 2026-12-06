@@ -392,7 +392,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
 
   <T> List<T> queryOnWriter(String sql, RowMapper<T> mapper, Object... params) {
     TransactionContext.ActiveTx active = TransactionContext.currentFor(this);
-    if (active != null && !active.readOnly()) {
+    if (active != null && (!active.readOnly() || readerDataSource == null)) {
       return active.transaction().query(sql, mapper, params);
     }
     SqlGuard.validateQuery(sql, config.forbidSelectStar());
@@ -405,7 +405,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
 
   <T> Optional<T> queryOneOnWriter(String sql, RowMapper<T> mapper, Object... params) {
     TransactionContext.ActiveTx active = TransactionContext.currentFor(this);
-    if (active != null && !active.readOnly()) {
+    if (active != null && (!active.readOnly() || readerDataSource == null)) {
       return active.transaction().queryOne(sql, mapper, params);
     }
     SqlGuard.validateQuery(sql, config.forbidSelectStar());
@@ -419,11 +419,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
   private <T> T executeTransaction(boolean readOnly, Function<Transaction, T> work) {
     TransactionContext.ActiveTx active = TransactionContext.currentFor(this);
     if (active != null) {
-      if (!readOnly && active.readOnly()) {
-        throw new DatabaseException(
-            "Cannot start a write transaction inside a read-only transaction");
-      }
-      return work.apply(active.transaction());
+      return JdbcTransaction.runNested(this, active, readOnly, work);
     }
     HikariDataSource targetDs =
         (readOnly && readerDataSource != null) ? readerDataSource : dataSource;
@@ -442,7 +438,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
     return readerConfig != null ? readerConfig.forbidSelectStar() : config.forbidSelectStar();
   }
 
-  private Connection acquireWriterConnection() {
+  Connection acquireWriterConnection() {
     return acquireFrom(dataSource);
   }
 

@@ -23,6 +23,7 @@ public final class InMemoryLockManager implements LockManager {
   private final boolean autoRenew;
   private final ConcurrentHashMap<String, LockLease> leases = new ConcurrentHashMap<>();
   private final AtomicLong fencingSequence = new AtomicLong();
+  private final AtomicLong acquireCounter = new AtomicLong();
 
   private InMemoryLockManager(Builder builder) {
     this.ownerId = builder.ownerId;
@@ -46,6 +47,9 @@ public final class InMemoryLockManager implements LockManager {
     String normalized = LockManagerSupport.requireLockName(name);
     Duration validLease = LockManagerSupport.requirePositiveDuration(lease, "lease");
     Instant now = clock.instant();
+    if ((acquireCounter.incrementAndGet() & 0xFFL) == 0L) {
+      leases.entrySet().removeIf(entry -> entry.getValue().isExpired(now));
+    }
     Instant expiresAt = now.plus(validLease);
     AtomicReference<LockLease> acquiredRef = new AtomicReference<>();
     leases.compute(
@@ -64,8 +68,7 @@ public final class InMemoryLockManager implements LockManager {
 
   @Override
   public LockLease acquire(String name, Duration lease, Duration waitTimeout) {
-    return LockManagerSupport.acquireWithPolling(
-        this, name, lease, waitTimeout, clock, retryInterval);
+    return LockManagerSupport.acquireWithPolling(this, name, lease, waitTimeout, retryInterval);
   }
 
   @Override

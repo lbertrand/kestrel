@@ -3,6 +3,7 @@ package io.kestrel.scheduling;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,6 +27,8 @@ final class ScheduledTaskState {
   private final AtomicReference<@Nullable Instant> lastCompletedAt = new AtomicReference<>();
   private final AtomicReference<@Nullable Duration> lastDuration = new AtomicReference<>();
   private final AtomicReference<@Nullable String> lastError = new AtomicReference<>();
+  private final AtomicReference<@Nullable ScheduledFuture<?>> scheduledFuture =
+      new AtomicReference<>();
 
   ScheduledTaskState(TaskConfigurator.TaskSpec spec, Clock clock) {
     this.spec = spec;
@@ -55,6 +58,21 @@ final class ScheduledTaskState {
 
   void forceAcquireRunPermit() {
     activeRuns.incrementAndGet();
+  }
+
+  void releaseRunPermit() {
+    activeRuns.decrementAndGet();
+  }
+
+  void setScheduledFuture(@Nullable ScheduledFuture<?> future) {
+    scheduledFuture.set(future);
+  }
+
+  void cancelScheduledFuture() {
+    ScheduledFuture<?> future = scheduledFuture.getAndSet(null);
+    if (future != null) {
+      future.cancel(false);
+    }
   }
 
   void executeWithTracking() {
