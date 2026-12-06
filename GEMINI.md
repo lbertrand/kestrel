@@ -256,3 +256,6 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 
 - **Phase 46: AOT Composition, Deterministic Ordering & Shared Processor Support [DONE]** 👉 See [`46_AOT_COMPOSITION_AND_SHARED_SUPPORT.md`](./docs/features/46_AOT_COMPOSITION_AND_SHARED_SUPPORT.md)  
   *Goal: Enforce deterministic AOT extension, HTTP filter (`AccessLogFilter` outermost -> security -> compression -> conditional-get -> user filters), and route-guard ordering (`@Authenticated`/`@RateLimit` -> `@Idempotent` -> `@Bulkhead` -> `@Multipart` -> `@Valid`), resolve `@Compress`/`@CacheControl`/`MediaProcessor`/`@Valid List<T>`/`AvajeJsonImports` edge cases, and extract `io.kestrel.aot.support` + `@Generated` multi-round hygiene in `kestrel-aot-core`.*
+
+- **Phase 47: 1.0.0 Release Readiness & Maven Central Packaging** 👉 See [`47_RELEASE_1_0_READINESS.md`](./docs/features/47_RELEASE_1_0_READINESS.md)  
+  *Goal: Complete public API Javadoc & `@NullMarked` audit across all publishable modules, configure Maven Central POM metadata and `-Prelease` profile (`sources.jar`, `javadoc.jar`, reproducible `outputTimestamp`, optional GPG signing) on root `pom.xml` and `kestrel-bom/pom.xml`, and pass `./mvnw -o clean verify -Prelease`, ArchUnit, and Pitest mutation gates.*
