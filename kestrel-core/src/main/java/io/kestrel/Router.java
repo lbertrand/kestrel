@@ -59,6 +59,7 @@ public class Router {
    * @return This router instance for chaining.
    */
   public Router filter(KestrelFilter filter) {
+    Objects.requireNonNull(filter, "filter must not be null");
     this.tree.addFilter(filter);
     return this;
   }
@@ -93,6 +94,8 @@ public class Router {
   }
 
   private void addRoute(HttpMethod httpMethod, String path, RouteHandler handler) {
+    Objects.requireNonNull(path, "path must not be null");
+    Objects.requireNonNull(handler, "handler must not be null");
     this.tree.addRoute(httpMethod, path, handler);
   }
 
@@ -102,6 +105,7 @@ public class Router {
       int defaultStatus,
       MediaWriter<T> writer,
       ResultHandler<T> handler) {
+    Objects.requireNonNull(path, "path must not be null");
     Objects.requireNonNull(writer, "writer must not be null");
     Objects.requireNonNull(handler, "handler must not be null");
     addRoute(
@@ -387,6 +391,8 @@ public class Router {
    * @return This router instance for chaining.
    */
   public Router group(String prefix, RouteProvider provider) {
+    Objects.requireNonNull(prefix, "prefix must not be null");
+    Objects.requireNonNull(provider, "provider must not be null");
     Router groupRouter = new Router();
     provider.configure(groupRouter);
     this.tree.merge(prefix, groupRouter.getTree());

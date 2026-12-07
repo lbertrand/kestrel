@@ -10,6 +10,8 @@ import io.kestrel.observability.HealthResult;
 /** {@link HealthCheck} probe reporting {@link OutboxRelay} status and {@link OutboxStats}. */
 public final class OutboxHealthCheck implements HealthCheck {
 
+  private static final System.Logger LOGGER = System.getLogger(OutboxHealthCheck.class.getName());
+
   private final OutboxRelay relay;
   private final long maxDeadLetters;
 
@@ -52,8 +54,12 @@ public final class OutboxHealthCheck implements HealthCheck {
     try {
       stats = relay.stats();
     } catch (io.kestrel.jdbc.DatabaseException ex) {
-      String message = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
-      return HealthResult.down(Map.of("tableName", relay.tableName(), "error", message));
+      LOGGER.log(
+          System.Logger.Level.WARNING,
+          "Outbox health check failed for table " + relay.tableName(),
+          ex);
+      return HealthResult.down(
+          Map.of("tableName", relay.tableName(), "error", "outbox database unavailable"));
     }
     Map<String, Object> details = new LinkedHashMap<>();
     details.put("tableName", relay.tableName());

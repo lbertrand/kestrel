@@ -4,7 +4,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.Compiler;
@@ -82,17 +82,19 @@ class IdempotencyAotTest {
             .generatedSourceFile("com.example.OrderRoutes_RouteProvider")
             .contentsAsUtf8String();
     providerSource.contains(
-        "IdempotencyFilter.builder(this.guardBean0)"
-            + ".ttl(Duration.ofSeconds(3600L)).required(true).headerName(\"X-Idem-Key\").build()"
-            + ".execute(req, res,");
+        "this.kestrelIdempotencyFilter0 = IdempotencyFilter.builder(this.guardBean0)"
+            + ".ttl(Duration.ofSeconds(3600L)).required(true).headerName(\"X-Idem-Key\").build();");
     providerSource.contains(
-        "IdempotencyFilter.builder(this.guardBean0)"
+        "this.kestrelIdempotencyFilter1 = IdempotencyFilter.builder(this.guardBean0)"
             + ".ttl(Duration.ofSeconds(86400L)).required(false).headerName(\"Idempotency-Key\")"
-            + ".build().execute(req, res,");
+            + ".build();");
     providerSource.contains(
-        "IdempotencyFilter.builder(this.guardBean0)"
+        "this.kestrelIdempotencyFilter2 = IdempotencyFilter.builder(this.guardBean0)"
             + ".ttl(Duration.ofSeconds(300L)).required(false).headerName(\"Idempotency-Key\")"
-            + ".build().execute(req, res,");
+            + ".build();");
+    providerSource.contains("this.kestrelIdempotencyFilter0.execute(req, res,");
+    providerSource.contains("this.kestrelIdempotencyFilter1.execute(req, res,");
+    providerSource.contains("this.kestrelIdempotencyFilter2.execute(req, res,");
   }
 
   @Test

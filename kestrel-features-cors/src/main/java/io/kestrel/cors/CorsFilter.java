@@ -58,15 +58,17 @@ final class CorsFilter implements Filter {
 
   @Override
   public void filter(FilterChain chain, RoutingRequest req, RoutingResponse res) {
+    boolean preflight = isPreflight(req);
     Optional<String> originOpt = req.headers().first(HeaderNames.ORIGIN);
     if (originOpt.isEmpty() || originOpt.get().isBlank()) {
+      addVaryIfRestricted(res, preflight);
       chain.proceed();
       return;
     }
 
     String origin = originOpt.get();
-    boolean preflight = isPreflight(req);
     if (!isOriginAllowed(origin)) {
+      addVaryIfRestricted(res, preflight);
       if (preflight) {
         res.status(Status.FORBIDDEN_403).send();
       } else {
@@ -84,6 +86,12 @@ final class CorsFilter implements Filter {
     chain.proceed();
   }
 
+  private void addVaryIfRestricted(RoutingResponse res, boolean preflight) {
+    if (!allowAllOrigins) {
+      res.headers().add(HeaderNames.VARY, preflight ? VARY_PREFLIGHT : HttpHeaderNames.ORIGIN);
+    }
+  }
+
   private static boolean isPreflight(RoutingRequest req) {
     return Method.OPTIONS.equals(req.prologue().method())
         && req.headers().first(HeaderNames.ACCESS_CONTROL_REQUEST_METHOD).isPresent();
@@ -94,6 +102,7 @@ final class CorsFilter implements Filter {
   }
 
   private void handlePreflight(RoutingRequest req, RoutingResponse res, String allowOriginValue) {
+    res.headers().add(HeaderNames.VARY, VARY_PREFLIGHT);
     String requestedMethod =
         req.headers()
             .first(HeaderNames.ACCESS_CONTROL_REQUEST_METHOD)
@@ -107,53 +116,86 @@ final class CorsFilter implements Filter {
 
     Optional<String> requestedHeadersOpt =
         req.headers().first(HeaderNames.ACCESS_CONTROL_REQUEST_HEADERS);
-    if (!areHeadersAllowed(requestedHeadersOpt)) {
+    @Nullable String validatedRequestedHeaders = parseValidatedRequestHeaders(requestedHeadersOpt);
+    if (requestedHeadersOpt.isPresent()
+        && !requestedHeadersOpt.get().isBlank()
+        && validatedRequestedHeaders == null) {
       res.status(Status.FORBIDDEN_403).send();
       return;
     }
 
     res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN, allowOriginValue);
     res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_METHODS, allowedMethodsHeader);
-    res.header(
-        HttpHeaderNames.ACCESS_CONTROL_ALLOW_HEADERS,
-        resolveAllowHeadersValue(requestedHeadersOpt));
+    String allowHeadersValue = resolveAllowHeadersValue(validatedRequestedHeaders);
+    if (allowHeadersValue != null) {
+      res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_HEADERS, allowHeadersValue);
+    }
     if (allowCredentials) {
       res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true");
     }
     if (maxAgeHeader != null) {
       res.header(HttpHeaderNames.ACCESS_CONTROL_MAX_AGE, maxAgeHeader);
     }
-    res.header(HttpHeaderNames.VARY, VARY_PREFLIGHT);
     res.status(Status.NO_CONTENT_204).send();
   }
 
-  private boolean areHeadersAllowed(Optional<String> requestedHeadersOpt) {
-    if (allowAllHeaders || requestedHeadersOpt.isEmpty() || requestedHeadersOpt.get().isBlank()) {
-      return true;
+  private @Nullable String parseValidatedRequestHeaders(Optional<String> requestedHeadersOpt) {
+    if (requestedHeadersOpt.isEmpty() || requestedHeadersOpt.get().isBlank()) {
+      return null;
     }
     String raw = requestedHeadersOpt.get();
+    StringBuilder joined = new StringBuilder(raw.length());
     int start = 0;
     int len = raw.length();
     while (start <= len) {
       int comma = raw.indexOf(',', start);
       int end = comma < 0 ? len : comma;
       String token = raw.substring(start, end).trim();
-      if (!token.isEmpty() && !allowedHeadersLower.contains(token.toLowerCase(Locale.ROOT))) {
-        return false;
+      if (!isAllowedRequestHeaderToken(token)) {
+        return null;
       }
+      if (!joined.isEmpty()) {
+        joined.append(", ");
+      }
+      joined.append(token);
       if (comma < 0) {
         break;
       }
       start = comma + 1;
     }
+    return joined.isEmpty() ? null : joined.toString();
+  }
+
+  private boolean isAllowedRequestHeaderToken(String token) {
+    return isValidHeaderToken(token)
+        && (allowAllHeaders || allowedHeadersLower.contains(token.toLowerCase(Locale.ROOT)));
+  }
+
+  private static boolean isValidHeaderToken(String token) {
+    if (token.isEmpty()) {
+      return false;
+    }
+    for (int i = 0; i < token.length(); i++) {
+      if (!isTchar(token.charAt(i))) {
+        return false;
+      }
+    }
     return true;
   }
 
-  private String resolveAllowHeadersValue(Optional<String> requestedHeadersOpt) {
-    if (allowAllHeaders
-        && requestedHeadersOpt.isPresent()
-        && !requestedHeadersOpt.get().isBlank()) {
-      return requestedHeadersOpt.get().trim();
+  private static boolean isTchar(char c) {
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+      return true;
+    }
+    return "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+  }
+
+  private @Nullable String resolveAllowHeadersValue(@Nullable String validatedRequestedHeaders) {
+    if (allowAllHeaders) {
+      if (validatedRequestedHeaders != null) {
+        return validatedRequestedHeaders;
+      }
+      return allowCredentials ? null : allowedHeadersHeader;
     }
     return allowedHeadersHeader;
   }
@@ -167,7 +209,7 @@ final class CorsFilter implements Filter {
       res.header(HttpHeaderNames.ACCESS_CONTROL_EXPOSE_HEADERS, exposedHeadersHeader);
     }
     if (!allowAllOrigins) {
-      res.header(HttpHeaderNames.VARY, HttpHeaderNames.ORIGIN);
+      res.headers().add(HeaderNames.VARY, HttpHeaderNames.ORIGIN);
     }
   }
 }

@@ -96,8 +96,18 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
                     .name("kestrel-scheduler-timer")
                     .unstarted(runnable));
     timerRef.set(timer);
-    for (ScheduledTaskState taskState : tasks) {
-      scheduleTask(timer, taskState);
+    try {
+      for (ScheduledTaskState taskState : tasks) {
+        scheduleTask(timer, taskState);
+      }
+    } catch (Throwable failure) {
+      for (ScheduledTaskState taskState : tasks) {
+        taskState.cancelScheduledFuture();
+      }
+      timerRef.compareAndSet(timer, null);
+      timer.shutdownNow();
+      state.set(State.STOPPED);
+      throw failure;
     }
     if (!isRunning()) {
       timerRef.compareAndSet(timer, null);
@@ -335,10 +345,17 @@ public final class Scheduler implements LifecycleComponent, AutoCloseable {
         return false;
       }
       activeThreads.add(thread);
+      try {
+        thread.start();
+      } catch (Throwable startFailure) {
+        activeThreads.remove(thread);
+        taskState.releaseRunPermit();
+        signalIfDrained();
+        throw startFailure;
+      }
     } finally {
       drainLock.unlock();
     }
-    thread.start();
     return true;
   }
 

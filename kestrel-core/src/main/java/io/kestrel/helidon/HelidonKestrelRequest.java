@@ -20,12 +20,13 @@ public class HelidonKestrelRequest implements KestrelRequest {
 
   private final ServerRequest helidonRequest;
 
-  public HelidonKestrelRequest(ServerRequest helidonRequest) {
-    this.helidonRequest = helidonRequest;
+  HelidonKestrelRequest(ServerRequest helidonRequest) {
+    this.helidonRequest = Objects.requireNonNull(helidonRequest, "helidonRequest must not be null");
   }
 
   @Override
   public Optional<String> pathParam(String name) {
+    Objects.requireNonNull(name, "name must not be null");
     return this.helidonRequest.path().pathParameters().first(name).asOptional();
   }
 
@@ -37,6 +38,7 @@ public class HelidonKestrelRequest implements KestrelRequest {
 
   @Override
   public Optional<String> queryParam(String name) {
+    Objects.requireNonNull(name, "name must not be null");
     return this.helidonRequest.query().first(name).asOptional();
   }
 
@@ -48,7 +50,9 @@ public class HelidonKestrelRequest implements KestrelRequest {
 
   @Override
   public List<String> queryParams(String name) {
-    return this.helidonRequest.query().all(name);
+    Objects.requireNonNull(name, "name must not be null");
+    var query = this.helidonRequest.query();
+    return query.contains(name) ? List.copyOf(query.all(name)) : List.of();
   }
 
   @Override

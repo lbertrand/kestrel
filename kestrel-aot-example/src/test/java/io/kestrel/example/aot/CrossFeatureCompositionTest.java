@@ -63,7 +63,7 @@ class CrossFeatureCompositionTest {
 
     int securityIdx = handlerSlice.indexOf("SecurityContext.require()");
     int rateLimitIdx = handlerSlice.indexOf("enforceOrThrow");
-    int idempotencyIdx = handlerSlice.indexOf("IdempotencyFilter.builder");
+    int idempotencyIdx = handlerSlice.indexOf("kestrelIdempotencyFilter");
     int bulkheadIdx = handlerSlice.indexOf("executeVoid");
     int validationIdx = handlerSlice.indexOf("CreateOrderRequest_Validator");
 

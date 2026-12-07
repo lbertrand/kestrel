@@ -94,33 +94,44 @@ public final class JdbcIdempotencyStore implements IdempotencyStore {
 
     long nowMillis = clock.millis();
     long expiresAtMillis = nowMillis + ttl.toMillis();
-    database.writer().update(deleteExpiredSql, normalizedKey, nowMillis);
-    try {
-      insertInProgress(normalizedKey, requestHash, expiresAtMillis);
-      return ClaimResult.acquired();
-    } catch (DatabaseException insertConflict) {
-      if (!isIntegrityViolation(insertConflict)) {
-        throw insertConflict;
-      }
-      Optional<IdempotencyRecord> existing =
-          database.writer().queryOne(selectSql, JdbcIdempotencyStore::mapRow, normalizedKey);
-      if (existing.isEmpty()) {
-        throw insertConflict;
-      }
-      IdempotencyRecord record = existing.get();
-      if (!Instant.ofEpochMilli(nowMillis).isBefore(record.expiresAt())) {
-        database.writer().update(deleteExpiredSql, normalizedKey, nowMillis);
+    DatabaseException lastConflict = null;
+    for (int attempt = 0; attempt < 3; attempt++) {
+      database.writer().update(deleteExpiredSql, normalizedKey, nowMillis);
+      try {
         insertInProgress(normalizedKey, requestHash, expiresAtMillis);
         return ClaimResult.acquired();
+      } catch (DatabaseException insertConflict) {
+        if (!isIntegrityViolation(insertConflict)) {
+          throw insertConflict;
+        }
+        lastConflict = insertConflict;
+        ClaimResult resolved = resolveConflict(normalizedKey, requestHash, nowMillis);
+        if (resolved != null) {
+          return resolved;
+        }
       }
-      if (!record.requestHash().equals(requestHash)) {
-        return ClaimResult.hashMismatch();
-      }
-      if (record.state() == IdempotencyRecord.State.IN_PROGRESS) {
-        return ClaimResult.inProgress();
-      }
-      return ClaimResult.replay(record);
     }
+    throw Objects.requireNonNull(lastConflict);
+  }
+
+  private @org.jspecify.annotations.Nullable ClaimResult resolveConflict(
+      String normalizedKey, String requestHash, long nowMillis) {
+    Optional<IdempotencyRecord> existing =
+        database.writer().queryOne(selectSql, JdbcIdempotencyStore::mapRow, normalizedKey);
+    if (existing.isEmpty()) {
+      return null;
+    }
+    IdempotencyRecord record = existing.get();
+    if (!Instant.ofEpochMilli(nowMillis).isBefore(record.expiresAt())) {
+      return null;
+    }
+    if (!record.requestHash().equals(requestHash)) {
+      return ClaimResult.hashMismatch();
+    }
+    if (record.state() == IdempotencyRecord.State.IN_PROGRESS) {
+      return ClaimResult.inProgress();
+    }
+    return ClaimResult.replay(record);
   }
 
   private void insertInProgress(String normalizedKey, String requestHash, long expiresAtMillis) {

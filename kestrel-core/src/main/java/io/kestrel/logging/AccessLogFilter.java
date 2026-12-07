@@ -126,11 +126,11 @@ public final class AccessLogFilter implements KestrelFilter {
       return;
     }
     StringBuilder msg = new StringBuilder(128);
-    msg.append("method=").append(request.method());
+    msg.append("method=").append(sanitize(request.method()));
     msg.append(" path=").append(sanitize(path));
     msg.append(" status=").append(status);
     msg.append(" durationMs=").append(durationMs);
-    msg.append(" traceId=").append(TraceContext.currentTraceId());
+    msg.append(" traceId=").append(sanitize(TraceContext.currentTraceId()));
     appendIncludedHeaders(msg, request);
     if (failure != null) {
       logger.log(level, msg.toString(), failure);
@@ -177,7 +177,21 @@ public final class AccessLogFilter implements KestrelFilter {
   }
 
   private static String sanitize(String value) {
-    return value.replace('\r', ' ').replace('\n', ' ');
+    int len = value.length();
+    StringBuilder out = null;
+    for (int i = 0; i < len; i++) {
+      char c = value.charAt(i);
+      if (c < 0x20 || c == 0x7F) {
+        if (out == null) {
+          out = new StringBuilder(len);
+          out.append(value, 0, i);
+        }
+        out.append(' ');
+      } else if (out != null) {
+        out.append(c);
+      }
+    }
+    return out != null ? out.toString() : value;
   }
 
   /** Fluent builder for configuring an {@link AccessLogFilter}. */

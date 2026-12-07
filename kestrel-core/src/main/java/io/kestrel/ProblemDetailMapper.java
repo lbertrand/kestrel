@@ -64,7 +64,9 @@ public final class ProblemDetailMapper implements ExceptionMapper {
       case BulkheadFullException ex -> ProblemDetail.serviceUnavailable(ex.getMessage());
       case PayloadTooLargeException ex -> ProblemDetail.payloadTooLarge(ex.getMessage());
       case MediaMappingException ex ->
-          ProblemDetail.of(400, "Invalid Request Body", ex.getMessage());
+          ex.isClientError()
+              ? ProblemDetail.of(400, "Invalid Request Body", ex.getMessage())
+              : ProblemDetail.internalServerError("Failed to write response");
       case IllegalArgumentException ex -> ProblemDetail.badRequest(ex.getMessage());
       case NoSuchElementException ex -> ProblemDetail.badRequest(ex.getMessage());
       default ->

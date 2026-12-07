@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 public final class CompressionFilter implements KestrelFilter {
 
   private static final int DEFAULT_MIN_BYTES = 1024;
+  private static final int DEFAULT_MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
   private static final Set<String> DEFAULT_COMPRESSIBLE_TYPES =
       Set.of(
           MimeTypes.APPLICATION_JSON,
@@ -36,6 +37,7 @@ public final class CompressionFilter implements KestrelFilter {
           "image/svg+xml");
 
   private final int minResponseBytes;
+  private final int maxCaptureBytes;
   private final boolean gzipEnabled;
   private final boolean deflateEnabled;
   private final Set<String> compressibleTypes;
@@ -45,6 +47,7 @@ public final class CompressionFilter implements KestrelFilter {
 
   private CompressionFilter(Builder builder) {
     this.minResponseBytes = builder.minResponseBytes;
+    this.maxCaptureBytes = builder.maxCaptureBytes;
     this.gzipEnabled = builder.gzipEnabled;
     this.deflateEnabled = builder.deflateEnabled;
     this.compressibleTypes = Set.copyOf(builder.compressibleTypes);
@@ -71,7 +74,8 @@ public final class CompressionFilter implements KestrelFilter {
       chain.next();
       return;
     }
-    CapturingResponse captured = CapturingResponse.wrapping(response, this::shouldPassThrough);
+    CapturingResponse captured =
+        CapturingResponse.wrapping(response, this::shouldPassThrough, maxCaptureBytes);
     chain.next(request, captured);
     if (captured.isPassThrough()) {
       return;
@@ -116,16 +120,25 @@ public final class CompressionFilter implements KestrelFilter {
   private boolean isEligibleForCompression(
       CapturingResponse captured, int bodyLength, @Nullable String contentType) {
     int status = captured.statusCode();
-    if (status < 200 || status == 204 || status == 304) {
+    if (status < 200 || status == 204 || status == 206 || status == 304) {
       return false;
     }
     if (bodyLength == 0 || bodyLength < minResponseBytes) {
       return false;
     }
-    if (captured.hasHeader(HttpHeaderNames.CONTENT_ENCODING)) {
+    if (captured.hasHeader(HttpHeaderNames.CONTENT_ENCODING) || hasNoTransform(captured)) {
       return false;
     }
     return isCompressibleMimeType(contentType);
+  }
+
+  private static boolean hasNoTransform(CapturingResponse captured) {
+    for (String value : captured.headers(HttpHeaderNames.CACHE_CONTROL)) {
+      if (value.toLowerCase(Locale.ROOT).contains("no-transform")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private boolean isCompressibleMimeType(@Nullable String contentType) {
@@ -223,7 +236,8 @@ public final class CompressionFilter implements KestrelFilter {
       return -1.0;
     }
     try {
-      return Double.parseDouble(header.substring(left + 2, right).trim());
+      double q = Double.parseDouble(header.substring(left + 2, right).trim());
+      return (Double.isFinite(q) && q >= 0.0 && q <= 1.0) ? q : 0.0;
     } catch (NumberFormatException ignored) {
       return 0.0;
     }
@@ -244,15 +258,20 @@ public final class CompressionFilter implements KestrelFilter {
   }
 
   private static void appendVaryAcceptEncoding(CapturingResponse captured) {
-    String existing = captured.firstHeader(HttpHeaderNames.VARY);
-    if (existing == null || existing.isBlank()) {
+    List<String> existing = captured.headers(HttpHeaderNames.VARY);
+    if (existing.isEmpty()) {
       captured.header(HttpHeaderNames.VARY, HttpHeaderNames.ACCEPT_ENCODING);
       return;
     }
-    if (!existing.toLowerCase(Locale.ROOT).contains("accept-encoding")) {
-      captured.removeHeader(HttpHeaderNames.VARY);
-      captured.header(HttpHeaderNames.VARY, existing + ", " + HttpHeaderNames.ACCEPT_ENCODING);
+    for (String value : existing) {
+      String lower = value.toLowerCase(Locale.ROOT);
+      if (lower.contains("*") || lower.contains("accept-encoding")) {
+        return;
+      }
     }
+    String combined = String.join(", ", existing) + ", " + HttpHeaderNames.ACCEPT_ENCODING;
+    captured.removeHeader(HttpHeaderNames.VARY);
+    captured.header(HttpHeaderNames.VARY, combined);
   }
 
   private static void weakenStrongEtagIfPresent(CapturingResponse captured) {
@@ -273,7 +292,8 @@ public final class CompressionFilter implements KestrelFilter {
             "gzip".equals(encoding) ? new GZIPOutputStream(out) : new DeflaterOutputStream(out)) {
       compressor.write(raw, 0, len);
     } catch (IOException e) {
-      throw new MediaMappingException("Failed to compress HTTP response with " + encoding, e);
+      throw MediaMappingException.serverWrite(
+          "Failed to compress HTTP response with " + encoding, e);
     }
   }
 
@@ -281,6 +301,7 @@ public final class CompressionFilter implements KestrelFilter {
   public static final class Builder {
 
     private int minResponseBytes = DEFAULT_MIN_BYTES;
+    private int maxCaptureBytes = DEFAULT_MAX_CAPTURE_BYTES;
     private boolean gzipEnabled = true;
     private boolean deflateEnabled = true;
     private Set<String> compressibleTypes = new LinkedHashSet<>(DEFAULT_COMPRESSIBLE_TYPES);
@@ -296,6 +317,18 @@ public final class CompressionFilter implements KestrelFilter {
         throw new IllegalArgumentException("minResponseBytes must be >= 0");
       }
       this.minResponseBytes = minResponseBytes;
+      return this;
+    }
+
+    /**
+     * Sets the maximum captured response body size in bytes before switching to pass-through
+     * streaming (default 4 MiB).
+     */
+    public Builder maxCaptureBytes(int maxCaptureBytes) {
+      if (maxCaptureBytes <= 0) {
+        throw new IllegalArgumentException("maxCaptureBytes must be > 0");
+      }
+      this.maxCaptureBytes = maxCaptureBytes;
       return this;
     }
 

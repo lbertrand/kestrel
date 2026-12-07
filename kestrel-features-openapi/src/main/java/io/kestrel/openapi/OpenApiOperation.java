@@ -1,6 +1,7 @@
 package io.kestrel.openapi;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -100,6 +101,7 @@ public final class OpenApiOperation {
     private final List<OpenApiParameter> parameters = new ArrayList<>();
     private @Nullable OpenApiRequestBody requestBody;
     private final List<OpenApiResponse> responses = new ArrayList<>();
+    private final Set<Integer> seenStatusCodes = new HashSet<>();
     private final Set<String> securitySchemes = new LinkedHashSet<>();
     private boolean deprecated;
 
@@ -145,7 +147,12 @@ public final class OpenApiOperation {
     }
 
     public Builder addResponse(OpenApiResponse response) {
-      this.responses.add(Objects.requireNonNull(response, "response must not be null"));
+      Objects.requireNonNull(response, "response must not be null");
+      if (!seenStatusCodes.add(response.statusCode())) {
+        throw new IllegalArgumentException(
+            "Duplicate OpenAPI response statusCode: " + response.statusCode());
+      }
+      this.responses.add(response);
       return this;
     }
 

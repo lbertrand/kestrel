@@ -69,7 +69,10 @@ class HelidonKestrelRequestTest {
   @Test
   void testQueryParams() {
     helidonRequest.query(UriQuery.create("tags=tag1&tags=tag2"));
-    assertThat(kestrelRequest.queryParams("tags")).containsExactly("tag1", "tag2");
+    List<String> tags = kestrelRequest.queryParams("tags");
+    assertThat(tags).containsExactly("tag1", "tag2");
+    assertThatThrownBy(() -> tags.add("tag3")).isInstanceOf(UnsupportedOperationException.class);
+    assertThat(kestrelRequest.queryParams("missing")).isEmpty();
   }
 
   @Test

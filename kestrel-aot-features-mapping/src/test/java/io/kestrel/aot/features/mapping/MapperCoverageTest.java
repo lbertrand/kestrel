@@ -4,7 +4,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.Compiler;
@@ -79,7 +79,7 @@ class MapperCoverageTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.RichMapper_Impl")
         .contentsAsUtf8String()
-        .contains("collaborator0.parse(item)");
+        .contains("this.collaborator0.parse(kestrelItem)");
   }
 
   @Test

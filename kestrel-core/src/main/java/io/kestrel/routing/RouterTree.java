@@ -67,25 +67,28 @@ public class RouterTree {
         continue;
       }
 
-      if (segment.startsWith("{") && segment.endsWith("}")) {
-        String paramName = segment.substring(1, segment.length() - 1);
-        if (currentNode.dynamicChild == null) {
-          currentNode.dynamicChild = new RouterNode();
-          currentNode.dynamicChildName = paramName;
-        } else if (!java.util.Objects.equals(currentNode.dynamicChildName, paramName)) {
-          throw new IllegalStateException(
-              "Cannot have multiple dynamic children with different names at the same level: "
-                  + currentNode.dynamicChildName
-                  + " vs "
-                  + paramName);
-        }
-        currentNode = currentNode.dynamicChild;
-      } else {
-        currentNode = currentNode.staticChildren.computeIfAbsent(segment, k -> new RouterNode());
-      }
+      currentNode = resolveSegment(currentNode, segment);
     }
 
     currentNode.handlers.put(httpMethod, handler);
+  }
+
+  private static RouterNode resolveSegment(RouterNode currentNode, String segment) {
+    if (segment.startsWith("{") && segment.endsWith("}")) {
+      String paramName = segment.substring(1, segment.length() - 1);
+      if (currentNode.dynamicChild == null) {
+        currentNode.dynamicChild = new RouterNode();
+        currentNode.dynamicChildName = paramName;
+      } else if (!java.util.Objects.equals(currentNode.dynamicChildName, paramName)) {
+        throw new IllegalStateException(
+            "Cannot have multiple dynamic children with different names at the same level: "
+                + currentNode.dynamicChildName
+                + " vs "
+                + paramName);
+      }
+      return currentNode.dynamicChild;
+    }
+    return currentNode.staticChildren.computeIfAbsent(segment, k -> new RouterNode());
   }
 
   /**
@@ -176,7 +179,7 @@ public class RouterTree {
       if (segment.isEmpty()) {
         continue;
       }
-      mergeNode = mergeNode.staticChildren.computeIfAbsent(segment, k -> new RouterNode());
+      mergeNode = resolveSegment(mergeNode, segment);
     }
 
     mergeNode(mergeNode, otherTree.root);
@@ -188,24 +191,21 @@ public class RouterTree {
     target.exceptionMappers.addAll(source.exceptionMappers);
     target.exceptionHandlers.putAll(source.exceptionHandlers);
     for (Map.Entry<String, RouterNode> entry : source.staticChildren.entrySet()) {
-      RouterNode existing = target.staticChildren.get(entry.getKey());
-      if (existing == null) {
-        target.staticChildren.put(entry.getKey(), entry.getValue());
-      } else {
-        mergeNode(existing, entry.getValue());
-      }
+      RouterNode child =
+          target.staticChildren.computeIfAbsent(entry.getKey(), ignored -> new RouterNode());
+      mergeNode(child, entry.getValue());
     }
     RouterNode sourceDynamic = source.dynamicChild;
     if (sourceDynamic != null) {
       RouterNode targetDynamic = target.dynamicChild;
       if (targetDynamic == null) {
-        target.dynamicChild = sourceDynamic;
+        targetDynamic = new RouterNode();
+        target.dynamicChild = targetDynamic;
         target.dynamicChildName = source.dynamicChildName;
       } else if (!java.util.Objects.equals(target.dynamicChildName, source.dynamicChildName)) {
         throw new IllegalStateException("Cannot merge trees with conflicting dynamic children.");
-      } else {
-        mergeNode(targetDynamic, sourceDynamic);
       }
+      mergeNode(targetDynamic, sourceDynamic);
     }
   }
 }

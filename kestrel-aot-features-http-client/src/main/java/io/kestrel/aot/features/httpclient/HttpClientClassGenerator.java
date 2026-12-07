@@ -172,11 +172,13 @@ final class HttpClientClassGenerator {
     ExecutableElement exec = methodSpec.element();
     com.palantir.javapoet.MethodSpec.Builder methodBuilder =
         com.palantir.javapoet.MethodSpec.overriding(exec)
-            .addStatement("var req = this.client.$L($S)", methodSpec.verb(), methodSpec.path());
+            .addStatement(
+                "var kestrelReq = this.client.$L($S)", methodSpec.verb(), methodSpec.path());
 
     if (methodSpec.timeout() != null) {
       methodBuilder.addStatement(
-          "req.timeout($L)", HttpClientResilienceValidator.durationExpr(methodSpec.timeout()));
+          "kestrelReq.timeout($L)",
+          HttpClientResilienceValidator.durationExpr(methodSpec.timeout()));
     }
     if (methodSpec.retry() != null) {
       String retryField = "RETRY_" + methodIndex;
@@ -190,7 +192,7 @@ final class HttpClientClassGenerator {
                       Modifier.FINAL)
                   .initializer(HttpClientResilienceValidator.buildRetryExpr(methodSpec.retry()))
                   .build());
-      methodBuilder.addStatement("req.retryPolicy($L)", retryField);
+      methodBuilder.addStatement("kestrelReq.retryPolicy($L)", retryField);
     }
     if (methodSpec.bulkhead() != null) {
       String bhField = "bulkhead_" + methodIndex;
@@ -200,7 +202,7 @@ final class HttpClientClassGenerator {
                   .initializer(
                       HttpClientResilienceValidator.buildBulkheadExpr(methodSpec.bulkhead()))
                   .build());
-      methodBuilder.addStatement("req.bulkhead(this.$L)", bhField);
+      methodBuilder.addStatement("kestrelReq.bulkhead(this.$L)", bhField);
     }
 
     for (VariableElement param : exec.getParameters()) {
@@ -218,17 +220,17 @@ final class HttpClientClassGenerator {
     String name = param.getSimpleName().toString();
     PathParam pathParam = param.getAnnotation(PathParam.class);
     if (pathParam != null) {
-      methodBuilder.addStatement("req.pathParam($S, $L)", pathParam.value(), name);
+      methodBuilder.addStatement("kestrelReq.pathParam($S, $L)", pathParam.value(), name);
       return;
     }
     QueryParam queryParam = param.getAnnotation(QueryParam.class);
     if (queryParam != null) {
-      methodBuilder.addStatement("req.queryParam($S, $L)", queryParam.value(), name);
+      methodBuilder.addStatement("kestrelReq.queryParam($S, $L)", queryParam.value(), name);
       return;
     }
     HeaderParam headerParam = param.getAnnotation(HeaderParam.class);
     if (headerParam != null) {
-      methodBuilder.addStatement("req.header($S, $L)", headerParam.value(), name);
+      methodBuilder.addStatement("kestrelReq.header($S, $L)", headerParam.value(), name);
       return;
     }
     if (param.getAnnotation(Body.class) != null) {
@@ -252,13 +254,13 @@ final class HttpClientClassGenerator {
       com.palantir.javapoet.MethodSpec.Builder methodBuilder) {
     TypeMirror bodyType = param.asType();
     if ("java.lang.String".equals(bodyType.toString())) {
-      methodBuilder.addStatement("req.body($L)", paramName);
+      methodBuilder.addStatement("kestrelReq.body($L)", paramName);
       return;
     }
     List<AnnotationMirror> markers = collectMediaMarkers(param, exec, ctx.iface());
     String fieldName = resolveCodec(ctx, bodyType, markers);
     if (fieldName != null) {
-      methodBuilder.addStatement("req.body($L, $L)", paramName, fieldName);
+      methodBuilder.addStatement("kestrelReq.body($L, $L)", paramName, fieldName);
     } else {
       processingEnv
           .getMessager()
@@ -275,7 +277,7 @@ final class HttpClientClassGenerator {
       com.palantir.javapoet.MethodSpec.Builder methodBuilder) {
     TypeMirror returnType = exec.getReturnType();
     if (returnType.getKind() == TypeKind.VOID) {
-      methodBuilder.addStatement("req.send()");
+      methodBuilder.addStatement("kestrelReq.send()");
       return;
     }
     String typeStr = returnType.toString();
@@ -299,11 +301,11 @@ final class HttpClientClassGenerator {
       return;
     }
     if (isHttpResponse) {
-      methodBuilder.addStatement("return req.exchange($L)", fieldName);
+      methodBuilder.addStatement("return kestrelReq.exchange($L)", fieldName);
     } else if (isOptional) {
-      methodBuilder.addStatement("return req.sendOptional($L)", fieldName);
+      methodBuilder.addStatement("return kestrelReq.sendOptional($L)", fieldName);
     } else {
-      methodBuilder.addStatement("return req.send($L)", fieldName);
+      methodBuilder.addStatement("return kestrelReq.send($L)", fieldName);
     }
   }
 
@@ -312,11 +314,11 @@ final class HttpClientClassGenerator {
       boolean isOptional,
       boolean isHttpResponse) {
     if (isHttpResponse) {
-      methodBuilder.addStatement("return req.exchange()");
+      methodBuilder.addStatement("return kestrelReq.exchange()");
     } else if (isOptional) {
-      methodBuilder.addStatement("return req.sendOptionalString()");
+      methodBuilder.addStatement("return kestrelReq.sendOptionalString()");
     } else {
-      methodBuilder.addStatement("return req.sendString()");
+      methodBuilder.addStatement("return kestrelReq.sendString()");
     }
   }
 

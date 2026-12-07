@@ -19,6 +19,7 @@ import javax.tools.Diagnostic;
 import io.kestrel.aot.KestrelAotExtension;
 import io.kestrel.aot.jdbc.Column;
 import io.kestrel.aot.jdbc.RowMapped;
+import io.kestrel.jdbc.SqlIdentifiers;
 
 import com.google.auto.service.AutoService;
 import org.jspecify.annotations.Nullable;
@@ -44,6 +45,11 @@ public class RowMapperAotExtension implements KestrelAotExtension {
   @Override
   public void init(ProcessingEnvironment processingEnv) {
     this.processingEnv = processingEnv;
+  }
+
+  @Override
+  public boolean hasErrors() {
+    return hasErrors;
   }
 
   @Override
@@ -85,8 +91,9 @@ public class RowMapperAotExtension implements KestrelAotExtension {
   private void validateColumnAnnotations(RoundEnvironment roundEnv) {
     for (Element element : roundEnv.getElementsAnnotatedWith(Column.class)) {
       Column column = element.getAnnotation(Column.class);
-      if (column != null && column.value().isBlank()) {
-        reportError("@Column value must not be blank", element);
+      if (column != null && !SqlIdentifiers.isValidIdentifier(column.value())) {
+        reportError(
+            "@Column value must be a valid SQL identifier: '" + column.value() + "'", element);
         hasErrors = true;
       }
     }
@@ -111,8 +118,7 @@ public class RowMapperAotExtension implements KestrelAotExtension {
   private boolean validateRecordComponents(TypeElement recordType) {
     for (RecordComponentElement component : recordType.getRecordComponents()) {
       Column column = component.getAnnotation(Column.class);
-      if (column != null && column.value().isBlank()) {
-        reportError("@Column value must not be blank", component);
+      if (column != null && !SqlIdentifiers.isValidIdentifier(column.value())) {
         hasErrors = true;
         return false;
       }

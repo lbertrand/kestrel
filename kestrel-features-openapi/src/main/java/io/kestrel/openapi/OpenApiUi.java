@@ -23,11 +23,11 @@ public enum OpenApiUi {
           + safeTitle
           + """
           </title>
-            <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"/>
+            <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" crossorigin="anonymous"/>
           </head>
           <body>
             <div id="swagger-ui"></div>
-            <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+            <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js" crossorigin="anonymous"></script>
             <script>
               window.onload = function () {
                 SwaggerUIBundle({ url: '"""
@@ -57,7 +57,7 @@ public enum OpenApiUi {
           + escapeHtml(jsonPath)
           + """
           "></script>
-            <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+            <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.120/dist/browser/standalone.min.js" crossorigin="anonymous"></script>
           </body>
           </html>
           """;
@@ -78,6 +78,10 @@ public enum OpenApiUi {
     return value
         .replace("\\", "\\\\")
         .replace("'", "\\'")
+        .replace("\r", "\\r")
+        .replace("\n", "\\n")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("\"", "\\u0022");

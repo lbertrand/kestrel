@@ -6,11 +6,15 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.DatabaseException;
 import io.kestrel.jdbc.SqlIdentifiers;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * JDBC-backed {@link LockManager} coordinating distributed lease locks across replicas via {@link
@@ -27,6 +31,7 @@ public final class JdbcLockManager implements LockManager {
   private final Clock clock;
   private final Duration retryInterval;
   private final boolean autoRenew;
+  private final @Nullable Consumer<LockLease> onLeaseLost;
 
   private final String selectForUpdateSql;
   private final String insertSql;
@@ -34,6 +39,7 @@ public final class JdbcLockManager implements LockManager {
   private final String renewSql;
   private final String releaseSql;
   private final String countSql;
+  private final String purgeSql;
 
   private JdbcLockManager(Builder builder) {
     this.database = builder.database;
@@ -42,6 +48,7 @@ public final class JdbcLockManager implements LockManager {
     this.clock = builder.clock;
     this.retryInterval = builder.retryInterval;
     this.autoRenew = builder.autoRenew;
+    this.onLeaseLost = builder.onLeaseLost;
 
     this.selectForUpdateSql =
         "SELECT lock_name, owner_id, fencing_token, expires_at_millis FROM "
@@ -67,6 +74,7 @@ public final class JdbcLockManager implements LockManager {
             + " SET expires_at_millis = 0 "
             + "WHERE lock_name = ? AND owner_id = ? AND fencing_token = ?";
     this.countSql = "SELECT COUNT(*) AS cnt FROM " + tableName + " WHERE expires_at_millis > ?";
+    this.purgeSql = "DELETE FROM " + tableName + " WHERE expires_at_millis <= ?";
 
     if (builder.autoCreateTable) {
       createTable();
@@ -90,7 +98,7 @@ public final class JdbcLockManager implements LockManager {
     long nowMillis = clock.millis();
     long expiresAtMillis = nowMillis + validLease.toMillis();
     try {
-      return database.inTransaction(
+      return database.inNewTransaction(
           tx -> {
             Optional<LockLease> existing =
                 tx.queryOne(
@@ -153,22 +161,23 @@ public final class JdbcLockManager implements LockManager {
     long nowMillis = clock.millis();
     long nextExpiresMillis = nowMillis + validExt.toMillis();
     int updated =
-        database
-            .writer()
-            .update(
-                renewSql,
-                nextExpiresMillis,
-                lease.name(),
-                lease.ownerId(),
-                lease.fencingToken(),
-                nowMillis);
+        database.inNewTransaction(
+            tx ->
+                tx.update(
+                    renewSql,
+                    nextExpiresMillis,
+                    lease.name(),
+                    lease.ownerId(),
+                    lease.fencingToken(),
+                    nowMillis));
     return updated > 0;
   }
 
   @Override
   public void release(LockLease lease) {
     Objects.requireNonNull(lease, "lease must not be null");
-    database.writer().update(releaseSql, lease.name(), lease.ownerId(), lease.fencingToken());
+    database.inNewTransaction(
+        tx -> tx.update(releaseSql, lease.name(), lease.ownerId(), lease.fencingToken()));
   }
 
   @Override
@@ -176,13 +185,57 @@ public final class JdbcLockManager implements LockManager {
       String name, Duration lease, Duration waitTimeout, Function<LockLease, T> work) {
     Objects.requireNonNull(work, "work must not be null");
     LockLease acquired = acquire(name, lease, waitTimeout);
-    return LockManagerSupport.runWithOptionalAutoRenew(this, acquired, lease, autoRenew, work);
+    return LockManagerSupport.runWithOptionalAutoRenew(
+        this, acquired, lease, autoRenew, onLeaseLost, work);
+  }
+
+  @Override
+  public <T> Optional<T> tryWithLock(String name, Duration lease, Supplier<T> work) {
+    Objects.requireNonNull(work, "work must not be null");
+    Optional<LockLease> acquired = tryAcquire(name, lease);
+    if (acquired.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.ofNullable(
+        LockManagerSupport.runWithOptionalAutoRenew(
+            this, acquired.get(), lease, autoRenew, onLeaseLost, ignored -> work.get()));
+  }
+
+  @Override
+  public boolean tryWithLockVoid(String name, Duration lease, Runnable work) {
+    Objects.requireNonNull(work, "work must not be null");
+    Optional<LockLease> acquired = tryAcquire(name, lease);
+    if (acquired.isEmpty()) {
+      return false;
+    }
+    LockManagerSupport.runWithOptionalAutoRenew(
+        this,
+        acquired.get(),
+        lease,
+        autoRenew,
+        onLeaseLost,
+        ignored -> {
+          work.run();
+          return Boolean.TRUE;
+        });
+    return true;
   }
 
   @Override
   public long activeLockCount() {
     long nowMillis = clock.millis();
-    return database.writer().queryOne(countSql, row -> row.getLong("cnt"), nowMillis).orElse(0L);
+    return database.inNewTransaction(
+        tx -> tx.queryOne(countSql, row -> row.getLong("cnt"), nowMillis).orElse(0L));
+  }
+
+  /**
+   * Deletes expired lock rows older than {@code gracePeriod} relative to the current clock and
+   * returns the number of removed rows.
+   */
+  public int purgeExpired(Duration gracePeriod) {
+    Duration validGrace = LockManagerSupport.requireNonNegativeDuration(gracePeriod, "gracePeriod");
+    long cutoffMillis = clock.millis() - validGrace.toMillis();
+    return database.inNewTransaction(tx -> tx.update(purgeSql, cutoffMillis));
   }
 
   @Override
@@ -196,25 +249,31 @@ public final class JdbcLockManager implements LockManager {
   }
 
   private void createTable() {
-    database
-        .writer()
-        .execute(
-            "CREATE TABLE IF NOT EXISTS "
-                + tableName
-                + " ("
-                + "lock_name VARCHAR(255) PRIMARY KEY, "
-                + "owner_id VARCHAR(255) NOT NULL, "
-                + "fencing_token BIGINT NOT NULL, "
-                + "expires_at_millis BIGINT NOT NULL"
-                + ")");
-    database
-        .writer()
-        .execute(
-            "CREATE INDEX IF NOT EXISTS idx_"
-                + tableName
-                + "_expires_at ON "
-                + tableName
-                + " (expires_at_millis)");
+    try {
+      database.inNewTransaction(
+          tx -> {
+            tx.execute(
+                "CREATE TABLE IF NOT EXISTS "
+                    + tableName
+                    + " ("
+                    + "lock_name VARCHAR(255) PRIMARY KEY, "
+                    + "owner_id VARCHAR(255) NOT NULL, "
+                    + "fencing_token BIGINT NOT NULL, "
+                    + "expires_at_millis BIGINT NOT NULL"
+                    + ")");
+            tx.execute(
+                "CREATE INDEX IF NOT EXISTS idx_"
+                    + tableName
+                    + "_expires_at ON "
+                    + tableName
+                    + " (expires_at_millis)");
+            return Boolean.TRUE;
+          });
+    } catch (DatabaseException ex) {
+      if (!"23505".equals(ex.sqlState())) {
+        throw ex;
+      }
+    }
   }
 
   private static String validateTableName(String raw) {
@@ -231,6 +290,7 @@ public final class JdbcLockManager implements LockManager {
     private Duration retryInterval = Duration.ofMillis(25);
     private boolean autoCreateTable = true;
     private boolean autoRenew;
+    private @Nullable Consumer<LockLease> onLeaseLost;
 
     private Builder(Database database) {
       this.database = Objects.requireNonNull(database, "database must not be null");
@@ -270,6 +330,12 @@ public final class JdbcLockManager implements LockManager {
     /** Enables background virtual-thread lease renewal during {@code withLock*} calls. */
     public Builder autoRenew(boolean autoRenew) {
       this.autoRenew = autoRenew;
+      return this;
+    }
+
+    /** Registers a callback invoked if background auto-renewal detects a lost/expired lease. */
+    public Builder onLeaseLost(Consumer<LockLease> onLeaseLost) {
+      this.onLeaseLost = Objects.requireNonNull(onLeaseLost, "onLeaseLost must not be null");
       return this;
     }
 

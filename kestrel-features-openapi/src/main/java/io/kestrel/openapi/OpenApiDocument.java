@@ -2,10 +2,14 @@ package io.kestrel.openapi;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+
+import io.kestrel.HttpMethod;
 
 /** Immutable OpenAPI 3.1 document model with built-in JSON and YAML rendering. */
 public final class OpenApiDocument {
@@ -71,9 +75,12 @@ public final class OpenApiDocument {
   /** Mutable builder producing an immutable {@link OpenApiDocument}. */
   public static final class Builder {
 
+    private record OperationKey(HttpMethod method, String path) {}
+
     private OpenApiInfo info;
     private final List<OpenApiServer> servers = new ArrayList<>();
     private final List<OpenApiOperation> operations = new ArrayList<>();
+    private final Set<OperationKey> seenOperations = new HashSet<>();
     private final Map<String, OpenApiSchema> schemas = new LinkedHashMap<>();
     private final Map<String, OpenApiSecurityScheme> securitySchemes = new LinkedHashMap<>();
 
@@ -92,7 +99,13 @@ public final class OpenApiDocument {
     }
 
     public Builder addOperation(OpenApiOperation operation) {
-      this.operations.add(Objects.requireNonNull(operation, "operation must not be null"));
+      Objects.requireNonNull(operation, "operation must not be null");
+      OperationKey key = new OperationKey(operation.method(), operation.path());
+      if (!seenOperations.add(key)) {
+        throw new IllegalArgumentException(
+            "Duplicate OpenAPI operation: " + operation.method() + " " + operation.path());
+      }
+      this.operations.add(operation);
       return this;
     }
 

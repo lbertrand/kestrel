@@ -1,7 +1,10 @@
 package io.kestrel;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -25,17 +28,29 @@ public final class Response<T> {
   private static final Response<Object> NOT_FOUND_EMPTY = new Response<>(404, Map.of(), null, null);
 
   private final int status;
-  private final Map<String, String> headers;
+  private final Map<String, HeaderEntry> headerEntries;
   private final @Nullable T body;
   private final @Nullable MediaWriter<T> writer;
 
   private Response(
-      int status, Map<String, String> headers, @Nullable T body, @Nullable MediaWriter<T> writer) {
-    this.status = status;
-    this.headers =
-        headers.isEmpty() ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(headers));
+      int status,
+      Map<String, HeaderEntry> headerEntries,
+      @Nullable T body,
+      @Nullable MediaWriter<T> writer) {
+    this.status = validateStatus(status);
+    this.headerEntries =
+        headerEntries.isEmpty()
+            ? Map.of()
+            : Collections.unmodifiableMap(new LinkedHashMap<>(headerEntries));
     this.body = body;
     this.writer = writer;
+  }
+
+  private static int validateStatus(int status) {
+    if (status < 100 || status > 599) {
+      throw new IllegalArgumentException("HTTP status must be between 100 and 599, got: " + status);
+    }
+    return status;
   }
 
   /**
@@ -110,7 +125,13 @@ public final class Response<T> {
   public static <T> Response<T> created(T body, MediaWriter<T> writer, String location) {
     Objects.requireNonNull(writer, "writer must not be null");
     Objects.requireNonNull(location, "location must not be null");
-    return new Response<>(201, Map.of(HttpHeaderNames.LOCATION, location), body, writer);
+    return new Response<>(
+        201,
+        Map.of(
+            HttpHeaderNames.LOCATION.toLowerCase(Locale.ROOT),
+            new HeaderEntry(HttpHeaderNames.LOCATION, List.of(location))),
+        body,
+        writer);
   }
 
   /**
@@ -252,26 +273,35 @@ public final class Response<T> {
    */
   public static <T> Response<T> notModified(Etag etag, @Nullable CacheControl cacheControl) {
     Objects.requireNonNull(etag, "etag must not be null");
-    Map<String, String> headers = new LinkedHashMap<>();
-    headers.put(HttpHeaderNames.ETAG, etag.value());
+    Map<String, HeaderEntry> headers = new LinkedHashMap<>();
+    putHeaderEntryMutable(headers, HttpHeaderNames.ETAG, etag.value());
     if (cacheControl != null) {
-      headers.put(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+      putHeaderEntryMutable(headers, HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
     }
     return new Response<>(304, headers, null, null);
   }
 
   /**
-   * Returns a new {@link Response} with the given header added or replaced.
-   *
-   * @param name The header name.
-   * @param value The header value.
-   * @return A new immutable {@link Response} containing the header.
+   * Returns a new {@link Response} with the given header set (replacing any prior values for the
+   * same case-insensitive name).
    */
   public Response<T> header(String name, String value) {
     Objects.requireNonNull(name, "header name must not be null");
     Objects.requireNonNull(value, "header value must not be null");
-    Map<String, String> updated = new LinkedHashMap<>(this.headers);
-    updated.put(name, value);
+    Map<String, HeaderEntry> updated = new LinkedHashMap<>(this.headerEntries);
+    putHeaderEntryMutable(updated, name, value);
+    return new Response<>(this.status, updated, this.body, this.writer);
+  }
+
+  /**
+   * Returns a new {@link Response} with the given header value appended (preserving any existing
+   * values for the same case-insensitive header name, such as multiple {@code Set-Cookie} headers).
+   */
+  public Response<T> addHeader(String name, String value) {
+    Objects.requireNonNull(name, "header name must not be null");
+    Objects.requireNonNull(value, "header value must not be null");
+    Map<String, HeaderEntry> updated = new LinkedHashMap<>(this.headerEntries);
+    addHeaderEntryMutable(updated, name, value);
     return new Response<>(this.status, updated, this.body, this.writer);
   }
 
@@ -295,12 +325,47 @@ public final class Response<T> {
   }
 
   /**
-   * Returns an unmodifiable insertion-ordered map of response headers.
+   * Returns an unmodifiable insertion-ordered map of response headers (retaining the last value
+   * when multiple values share the same header name).
    *
    * @return The response headers.
    */
   public Map<String, String> headers() {
-    return this.headers;
+    if (this.headerEntries.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, String> single = new LinkedHashMap<>(this.headerEntries.size());
+    for (HeaderEntry entry : this.headerEntries.values()) {
+      single.put(entry.name(), entry.values().getLast());
+    }
+    return Collections.unmodifiableMap(single);
+  }
+
+  /**
+   * Returns an unmodifiable insertion-ordered multi-value map of all response headers.
+   *
+   * @return All response header values keyed by canonical header name.
+   */
+  public Map<String, List<String>> allHeaders() {
+    if (this.headerEntries.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, List<String>> multi = new LinkedHashMap<>(this.headerEntries.size());
+    for (HeaderEntry entry : this.headerEntries.values()) {
+      multi.put(entry.name(), entry.values());
+    }
+    return Collections.unmodifiableMap(multi);
+  }
+
+  /**
+   * Returns whether any header with {@code name} (case-insensitive) has been set on this response.
+   *
+   * @param name The header name.
+   * @return {@code true} if present.
+   */
+  public boolean hasHeader(String name) {
+    Objects.requireNonNull(name, "header name must not be null");
+    return this.headerEntries.containsKey(name.toLowerCase(Locale.ROOT));
   }
 
   /**
@@ -325,14 +390,14 @@ public final class Response<T> {
   public static final class Builder {
 
     private final int status;
-    private final Map<String, String> headers = new LinkedHashMap<>();
+    private final Map<String, HeaderEntry> headers = new LinkedHashMap<>();
 
     private Builder(int status) {
-      this.status = status;
+      this.status = validateStatus(status);
     }
 
     /**
-     * Adds or replaces a response header.
+     * Sets a response header, replacing any existing values for the same case-insensitive name.
      *
      * @param name The header name.
      * @param value The header value.
@@ -341,21 +406,37 @@ public final class Response<T> {
     public Builder header(String name, String value) {
       Objects.requireNonNull(name, "header name must not be null");
       Objects.requireNonNull(value, "header value must not be null");
-      this.headers.put(name, value);
+      putHeaderEntryMutable(this.headers, name, value);
+      return this;
+    }
+
+    /**
+     * Appends a response header value without replacing existing values for the same
+     * case-insensitive name.
+     *
+     * @param name The header name.
+     * @param value The header value.
+     * @return This builder instance.
+     */
+    public Builder addHeader(String name, String value) {
+      Objects.requireNonNull(name, "header name must not be null");
+      Objects.requireNonNull(value, "header value must not be null");
+      addHeaderEntryMutable(this.headers, name, value);
       return this;
     }
 
     /** Sets the {@code Cache-Control} response header. */
     public Builder cacheControl(CacheControl cacheControl) {
       Objects.requireNonNull(cacheControl, "cacheControl must not be null");
-      this.headers.put(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+      putHeaderEntryMutable(
+          this.headers, HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
       return this;
     }
 
     /** Sets the {@code ETag} response header. */
     public Builder etag(Etag etag) {
       Objects.requireNonNull(etag, "etag must not be null");
-      this.headers.put(HttpHeaderNames.ETAG, etag.value());
+      putHeaderEntryMutable(this.headers, HttpHeaderNames.ETAG, etag.value());
       return this;
     }
 
@@ -393,4 +474,25 @@ public final class Response<T> {
       return new Response<>(this.status, this.headers, null, null);
     }
   }
+
+  private static void putHeaderEntryMutable(
+      Map<String, HeaderEntry> target, String name, String value) {
+    target.put(name.toLowerCase(Locale.ROOT), new HeaderEntry(name, List.of(value)));
+  }
+
+  private static void addHeaderEntryMutable(
+      Map<String, HeaderEntry> target, String name, String value) {
+    String key = name.toLowerCase(Locale.ROOT);
+    HeaderEntry existing = target.get(key);
+    if (existing == null) {
+      target.put(key, new HeaderEntry(name, List.of(value)));
+    } else {
+      List<String> values = new ArrayList<>(existing.values().size() + 1);
+      values.addAll(existing.values());
+      values.add(value);
+      target.put(key, new HeaderEntry(existing.name(), Collections.unmodifiableList(values)));
+    }
+  }
+
+  private record HeaderEntry(String name, List<String> values) {}
 }

@@ -1,5 +1,6 @@
 package io.kestrel;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -9,6 +10,7 @@ import java.util.Objects;
 
 import io.kestrel.exception.ConstraintViolation;
 import io.kestrel.exception.MediaMappingException;
+import io.kestrel.exception.PayloadTooLargeException;
 import io.kestrel.media.JsonStrings;
 import io.kestrel.media.MediaCodec;
 
@@ -19,6 +21,8 @@ import io.kestrel.media.MediaCodec;
 final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
 
   static final ProblemDetailCodec INSTANCE = new ProblemDetailCodec();
+  private static final int MAX_PROBLEM_BYTES = 1_048_576;
+  private static final int MAX_EXTENSION_DEPTH = 32;
 
   private ProblemDetailCodec() {}
 
@@ -31,11 +35,27 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
   public ProblemDetail read(InputStream in) {
     Objects.requireNonNull(in, "in must not be null");
     try {
-      String raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+      String raw = new String(readBounded(in), StandardCharsets.UTF_8);
       return ProblemDetailJsonParser.parse(raw);
     } catch (IOException e) {
       throw new MediaMappingException("Failed to read ProblemDetail JSON", e);
     }
+  }
+
+  private static byte[] readBounded(InputStream in) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream(256);
+    byte[] buf = new byte[4096];
+    int total = 0;
+    int n;
+    while ((n = in.read(buf)) != -1) {
+      total += n;
+      if (total > MAX_PROBLEM_BYTES) {
+        throw new PayloadTooLargeException(
+            "ProblemDetail payload exceeds maximum of " + MAX_PROBLEM_BYTES + " bytes");
+      }
+      out.write(buf, 0, n);
+    }
+    return out.toByteArray();
   }
 
   @Override
@@ -57,13 +77,13 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
       json.append(',');
       appendJsonString(json, entry.getKey());
       json.append(':');
-      appendValue(json, entry.getValue());
+      appendValue(json, entry.getValue(), 0);
     }
     json.append('}');
     try {
       out.write(json.toString().getBytes(StandardCharsets.UTF_8));
     } catch (IOException e) {
-      throw new MediaMappingException("Failed to write ProblemDetail JSON", e);
+      throw MediaMappingException.serverWrite("Failed to write ProblemDetail JSON", e);
     }
   }
 
@@ -77,15 +97,19 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
     appendJsonString(json, value);
   }
 
-  private static void appendValue(StringBuilder json, Object value) {
+  private static void appendValue(StringBuilder json, Object value, int depth) {
+    if (depth > MAX_EXTENSION_DEPTH) {
+      throw new IllegalArgumentException(
+          "ProblemDetail extension nesting depth exceeds maximum of " + MAX_EXTENSION_DEPTH);
+    }
     switch (value) {
       case null -> json.append("null");
       case String s -> appendJsonString(json, s);
       case Boolean b -> json.append(b.booleanValue());
       case Number n -> appendNumber(json, n);
       case ConstraintViolation cv -> appendViolation(json, cv);
-      case Iterable<?> items -> appendArray(json, items);
-      case Map<?, ?> map -> appendMap(json, map);
+      case Iterable<?> items -> appendArray(json, items, depth + 1);
+      case Map<?, ?> map -> appendMap(json, map, depth + 1);
       default -> appendJsonString(json, String.valueOf(value));
     }
   }
@@ -109,7 +133,7 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
     json.append('}');
   }
 
-  private static void appendArray(StringBuilder json, Iterable<?> items) {
+  private static void appendArray(StringBuilder json, Iterable<?> items, int depth) {
     json.append('[');
     boolean first = true;
     for (Object item : items) {
@@ -117,12 +141,12 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
         json.append(',');
       }
       first = false;
-      appendValue(json, item);
+      appendValue(json, item, depth);
     }
     json.append(']');
   }
 
-  private static void appendMap(StringBuilder json, Map<?, ?> map) {
+  private static void appendMap(StringBuilder json, Map<?, ?> map, int depth) {
     json.append('{');
     boolean first = true;
     for (var entry : map.entrySet()) {
@@ -132,7 +156,7 @@ final class ProblemDetailCodec implements MediaCodec<ProblemDetail> {
       first = false;
       appendJsonString(json, String.valueOf(entry.getKey()));
       json.append(':');
-      appendValue(json, entry.getValue());
+      appendValue(json, entry.getValue(), depth);
     }
     json.append('}');
   }

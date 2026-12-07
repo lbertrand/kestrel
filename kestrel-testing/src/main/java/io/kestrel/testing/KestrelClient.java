@@ -4,7 +4,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 
 /** An HTTP client for making requests to a Kestrel application in a test. */
-public class KestrelClient {
+public class KestrelClient implements AutoCloseable {
 
   private final int port;
   private final String baseUri;
@@ -84,5 +84,10 @@ public class KestrelClient {
    */
   public KestrelClientRequest options(String path) {
     return new KestrelClientRequest(httpClient, "OPTIONS", URI.create(baseUri + path));
+  }
+
+  @Override
+  public void close() {
+    httpClient.close();
   }
 }

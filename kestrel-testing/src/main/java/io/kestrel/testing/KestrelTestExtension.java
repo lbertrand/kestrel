@@ -96,9 +96,16 @@ public class KestrelTestExtension
 
   @Override
   public void afterAll(ExtensionContext context) {
-    var kestrel = context.getStore(NAMESPACE).get(KESTREL_SERVER_KEY, Kestrel.class);
-    if (kestrel != null) {
-      kestrel.stop();
+    var client = context.getStore(NAMESPACE).remove(KESTREL_CLIENT_KEY, KestrelClient.class);
+    var kestrel = context.getStore(NAMESPACE).remove(KESTREL_SERVER_KEY, Kestrel.class);
+    try {
+      if (client != null) {
+        client.close();
+      }
+    } finally {
+      if (kestrel != null) {
+        kestrel.stop();
+      }
     }
   }
 

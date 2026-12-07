@@ -2,7 +2,9 @@ package io.kestrel.arch;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -65,6 +67,44 @@ final class PomTestSupport {
       }
     }
     return ids;
+  }
+
+  static Map<String, String> readManagedDependencyVersions(Document doc) {
+    Map<String, String> versions = new LinkedHashMap<>();
+    NodeList containers = doc.getElementsByTagName("dependencyManagement");
+    for (int i = 0; i < containers.getLength(); i++) {
+      NodeList deps = ((Element) containers.item(i)).getElementsByTagName("dependency");
+      for (int j = 0; j < deps.getLength(); j++) {
+        Element dep = (Element) deps.item(j);
+        String groupId = directChildText(dep, "groupId");
+        String artifactId = directChildText(dep, "artifactId");
+        String version = directChildText(dep, "version");
+        if (!groupId.isEmpty() && !artifactId.isEmpty()) {
+          versions.put(groupId + ":" + artifactId, version);
+        }
+      }
+    }
+    return versions;
+  }
+
+  static Map<String, String> readProperties(Document doc) {
+    Map<String, String> props = new LinkedHashMap<>();
+    for (Element propsEl : directChildElements(doc.getDocumentElement(), "properties")) {
+      NodeList children = propsEl.getChildNodes();
+      for (int i = 0; i < children.getLength(); i++) {
+        if (children.item(i) instanceof Element el) {
+          props.put(el.getTagName(), el.getTextContent().trim());
+        }
+      }
+    }
+    return props;
+  }
+
+  private static String directChildText(Element parent, String tagName) {
+    for (Element child : directChildElements(parent, tagName)) {
+      return child.getTextContent().trim();
+    }
+    return "";
   }
 
   static Set<Element> directChildElements(Element parent, String tagName) {

@@ -297,7 +297,8 @@ final class OpenApiRouteAnalyzer {
     Map<Integer, OpenApiResponse> byStatus = new LinkedHashMap<>();
     TypeMirror unwrapped = unwrapResponseType(method.getReturnType());
     boolean isSse = OpenApiHttpPrimitivesSupport.isSseMethod(method);
-    boolean isVoid = !isSse && unwrapped.getKind() == TypeKind.VOID;
+    boolean isVoid = isVoidResponse(isSse, unwrapped);
+    int defaultStatus = defaultPrimaryStatus(method, isVoid, isSse);
     String contentType =
         isSse ? "text/event-stream" : resolveResponseContentType(method, unwrapped);
     OpenApiSchema primarySchema =
@@ -308,13 +309,14 @@ final class OpenApiRouteAnalyzer {
             method.getAnnotationsByType(ApiResponse.class),
             byStatus,
             isVoid,
+            defaultStatus,
             contentType,
             primarySchema);
     byStatus.putIfAbsent(
         primaryStatus,
         new OpenApiResponse(
             primaryStatus,
-            isVoid ? "No Content" : (isSse ? "Server-Sent Events stream" : "OK"),
+            primaryDescription(isVoid, isSse, primaryStatus),
             isVoid ? null : contentType,
             primarySchema));
 
@@ -324,6 +326,28 @@ final class OpenApiRouteAnalyzer {
     }
     OpenApiHttpPrimitivesSupport.addConditionalCachingResponse(controller, method, byStatus);
     return List.copyOf(byStatus.values());
+  }
+
+  private static boolean isVoidResponse(boolean isSse, TypeMirror unwrapped) {
+    return !isSse
+        && (unwrapped.getKind() == TypeKind.VOID || "java.lang.Void".equals(unwrapped.toString()));
+  }
+
+  private static int defaultPrimaryStatus(ExecutableElement method, boolean isVoid, boolean isSse) {
+    if (isVoid) {
+      return 204;
+    }
+    return method.getAnnotation(Post.class) != null && !isSse ? 201 : 200;
+  }
+
+  private static String primaryDescription(boolean isVoid, boolean isSse, int primaryStatus) {
+    if (isVoid) {
+      return "No Content";
+    }
+    if (isSse) {
+      return "Server-Sent Events stream";
+    }
+    return primaryStatus == 201 ? "Created" : "OK";
   }
 
   private void addStandardErrorResponses(
@@ -375,9 +399,10 @@ final class OpenApiRouteAnalyzer {
       ApiResponse[] explicit,
       Map<Integer, OpenApiResponse> byStatus,
       boolean isVoid,
+      int defaultStatus,
       String contentType,
       @Nullable OpenApiSchema primarySchema) {
-    int primaryStatus = isVoid ? 204 : 200;
+    int primaryStatus = defaultStatus;
     for (ApiResponse ann : explicit) {
       if (ann.status() >= 200 && ann.status() < 300 && !isVoid) {
         primaryStatus = ann.status();

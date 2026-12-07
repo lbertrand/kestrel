@@ -40,6 +40,9 @@ final class JwksKeySource implements AutoCloseable {
 
   private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
 
+  private static final int MAX_JWKS_KEYS = 256;
+  private static final int MIN_RSA_KEY_BITS = 2048;
+
   private final String jwksUri;
   private final KestrelHttpClient httpClient;
   private final boolean ownsHttpClient;
@@ -47,6 +50,7 @@ final class JwksKeySource implements AutoCloseable {
   private final Duration refreshCooldown;
   private final Clock clock;
   private final AtomicReference<CachedKeys> cache = new AtomicReference<>(CachedKeys.EMPTY);
+  private final AtomicReference<@Nullable Instant> lastFailureAt = new AtomicReference<>();
   private final AtomicReference<@Nullable CompletableFuture<CachedKeys>> inFlight =
       new AtomicReference<>();
 
@@ -75,10 +79,14 @@ final class JwksKeySource implements AutoCloseable {
   }
 
   Optional<PublicKey> resolveKey(@Nullable String kid) {
+    return resolveEntry(kid).map(JwkEntry::key);
+  }
+
+  Optional<JwkEntry> resolveEntry(@Nullable String kid) {
     CachedKeys current = cache.get();
     Instant now = clock.instant();
     if (!current.isExpired(now)) {
-      Optional<PublicKey> match = findKey(current.keys(), kid);
+      Optional<JwkEntry> match = findEntry(current, kid);
       if (match.isPresent()) {
         return match;
       }
@@ -87,7 +95,7 @@ final class JwksKeySource implements AutoCloseable {
       }
     }
     CachedKeys refreshed = refreshKeys(kid);
-    return findKey(refreshed.keys(), kid);
+    return findEntry(refreshed, kid);
   }
 
   private CachedKeys refreshKeys(@Nullable String kid) {
@@ -95,9 +103,13 @@ final class JwksKeySource implements AutoCloseable {
       CachedKeys current = cache.get();
       Instant now = clock.instant();
       if (!current.isExpired(now)
-          && (findKey(current.keys(), kid).isPresent()
+          && (findEntry(current, kid).isPresent()
               || !current.canRefreshUnknownKid(now, refreshCooldown))) {
         return current;
+      }
+      Instant failedAt = lastFailureAt.get();
+      if (failedAt != null && now.isBefore(failedAt.plus(refreshCooldown))) {
+        throw new UnauthorizedException("JWKS refresh failed recently; in cooldown");
       }
       CompletableFuture<CachedKeys> existing = inFlight.get();
       if (existing != null) {
@@ -114,24 +126,26 @@ final class JwksKeySource implements AutoCloseable {
     try {
       HttpClientResponse<String> response = httpClient.get(jwksUri).exchange();
       if (!response.isSuccessful() || response.body() == null) {
-        throw new UnauthorizedException("JWKS endpoint returned HTTP " + response.status());
+        throw new UnauthorizedException("JWKS endpoint unavailable");
       }
       Map<String, @Nullable Object> doc = JwtJsonParser.parseObject(response.body());
-      Map<String, PublicKey> parsed = parseKeys(doc);
-      Instant fetchedAt = clock.instant();
-      CachedKeys updated = new CachedKeys(parsed, fetchedAt.plus(cacheTtl), fetchedAt);
+      CachedKeys updated = parseKeys(doc, clock.instant(), cacheTtl);
+      lastFailureAt.set(null);
       cache.set(updated);
       created.complete(updated);
       return updated;
     } catch (UnauthorizedException ex) {
+      lastFailureAt.set(clock.instant());
       created.completeExceptionally(ex);
       throw ex;
     } catch (HttpClientException | IllegalArgumentException ex) {
+      lastFailureAt.set(clock.instant());
       UnauthorizedException wrapped =
           new UnauthorizedException("Failed to fetch or parse JWKS keys", ex);
       created.completeExceptionally(wrapped);
       throw wrapped;
     } catch (Throwable ex) {
+      lastFailureAt.set(clock.instant());
       created.completeExceptionally(ex);
       throw ex;
     } finally {
@@ -157,38 +171,53 @@ final class JwksKeySource implements AutoCloseable {
     }
   }
 
-  private static Optional<PublicKey> findKey(Map<String, PublicKey> keys, @Nullable String kid) {
-    if (keys.isEmpty()) {
+  private static Optional<JwkEntry> findEntry(CachedKeys current, @Nullable String kid) {
+    Map<String, JwkEntry> keyed = current.keyed();
+    List<JwkEntry> unkeyed = current.unkeyed();
+    if (kid != null && !kid.isBlank()) {
+      return Optional.ofNullable(keyed.get(kid));
+    }
+    int total = keyed.size() + unkeyed.size();
+    if (total != 1) {
       return Optional.empty();
     }
-    if (kid != null && !kid.isBlank()) {
-      return Optional.ofNullable(keys.get(kid));
-    }
-    return keys.size() == 1 ? Optional.of(keys.values().iterator().next()) : Optional.empty();
+    return !unkeyed.isEmpty()
+        ? Optional.of(unkeyed.getFirst())
+        : Optional.of(keyed.values().iterator().next());
   }
 
   @SuppressWarnings("unchecked")
-  private static Map<String, PublicKey> parseKeys(Map<String, @Nullable Object> doc) {
+  private static CachedKeys parseKeys(
+      Map<String, @Nullable Object> doc, Instant fetchedAt, Duration cacheTtl) {
     Object keysObj = doc.get("keys");
     if (!(keysObj instanceof List<?> rawList)) {
-      return Map.of();
+      return new CachedKeys(Map.of(), List.of(), fetchedAt.plus(cacheTtl), fetchedAt);
     }
-    Map<String, PublicKey> result = new LinkedHashMap<>();
-    int fallbackIndex = 0;
+    Map<String, JwkEntry> keyed = new LinkedHashMap<>();
+    List<JwkEntry> unkeyed = new java.util.ArrayList<>();
+    int count = 0;
     for (Object item : rawList) {
+      if (count >= MAX_JWKS_KEYS) {
+        break;
+      }
       if (!(item instanceof Map<?, ?> rawMap)) {
         continue;
       }
       Map<String, @Nullable Object> jwk = (Map<String, @Nullable Object>) rawMap;
       Optional<PublicKey> key = toPublicKey(jwk);
       if (key.isPresent()) {
-        String kid =
-            jwk.get("kid") instanceof String s && !s.isBlank() ? s : "key-" + fallbackIndex;
-        result.put(kid, key.get());
-        fallbackIndex++;
+        String alg = jwk.get("alg") instanceof String s && !s.isBlank() ? s : null;
+        JwkEntry entry = new JwkEntry(key.get(), alg);
+        if (jwk.get("kid") instanceof String s && !s.isBlank()) {
+          keyed.put(s, entry);
+        } else {
+          unkeyed.add(entry);
+        }
+        count++;
       }
     }
-    return Map.copyOf(result);
+    return new CachedKeys(
+        Map.copyOf(keyed), List.copyOf(unkeyed), fetchedAt.plus(cacheTtl), fetchedAt);
   }
 
   private static Optional<PublicKey> toPublicKey(Map<String, @Nullable Object> jwk) {
@@ -218,6 +247,9 @@ final class JwksKeySource implements AutoCloseable {
       return Optional.empty();
     }
     BigInteger modulus = new BigInteger(1, URL_DECODER.decode(modulusEncoded));
+    if (modulus.bitLength() < MIN_RSA_KEY_BITS) {
+      return Optional.empty();
+    }
     BigInteger exponent = new BigInteger(1, URL_DECODER.decode(exponentEncoded));
     return Optional.of(
         KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent)));
@@ -269,9 +301,13 @@ final class JwksKeySource implements AutoCloseable {
     }
   }
 
-  private record CachedKeys(Map<String, PublicKey> keys, Instant expiresAt, Instant fetchedAt) {
+  record JwkEntry(PublicKey key, @Nullable String alg) {}
 
-    static final CachedKeys EMPTY = new CachedKeys(Map.of(), Instant.EPOCH, Instant.EPOCH);
+  private record CachedKeys(
+      Map<String, JwkEntry> keyed, List<JwkEntry> unkeyed, Instant expiresAt, Instant fetchedAt) {
+
+    static final CachedKeys EMPTY =
+        new CachedKeys(Map.of(), List.of(), Instant.EPOCH, Instant.EPOCH);
 
     boolean isExpired(Instant now) {
       return !now.isBefore(expiresAt);

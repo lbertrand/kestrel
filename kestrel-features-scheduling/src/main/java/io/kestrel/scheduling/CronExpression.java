@@ -14,7 +14,7 @@ import java.util.Objects;
  */
 public final class CronExpression {
 
-  private static final int MAX_SEARCH_YEARS = 4;
+  private static final int MAX_SEARCH_YEARS = 8;
 
   private final String expression;
   private final long minutes;
@@ -122,6 +122,10 @@ public final class CronExpression {
         continue;
       }
       if ((minutes & (1L << candidate.getMinute())) == 0L) {
+        candidate = candidate.plusMinutes(1);
+        continue;
+      }
+      if (candidate.toLocalDateTime().equals(after.toLocalDateTime())) {
         candidate = candidate.plusMinutes(1);
         continue;
       }

@@ -17,6 +17,8 @@ final class HttpClientConfigLoader {
     scoped.getDuration("request-timeout").ifPresent(builder::requestTimeout);
     scoped.getBoolean("propagate-trace-context").ifPresent(builder::propagateTraceContext);
     scoped.getBoolean("follow-redirects").ifPresent(builder::followRedirects);
+    scoped.getInt("max-response-body-bytes").ifPresent(builder::maxResponseBodyBytes);
+    scoped.getInt("max-redirects").ifPresent(builder::maxRedirects);
     applyRetryConfig(builder, scoped.prefixed("retry"));
     applyCircuitBreakerConfig(builder, scoped.prefixed("circuit-breaker"), prefix);
     applyBulkheadConfig(builder, scoped.prefixed("bulkhead"), prefix);

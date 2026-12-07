@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.util.Objects;
 
 import io.kestrel.KestrelResponse;
+import io.kestrel.ProblemDetail;
 import io.kestrel.exception.MediaMappingException;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaWriter;
@@ -17,8 +18,9 @@ public class HelidonKestrelResponse implements KestrelResponse {
   private final ServerResponse helidonResponse;
   private int statusCode = 200;
 
-  public HelidonKestrelResponse(ServerResponse helidonResponse) {
-    this.helidonResponse = helidonResponse;
+  HelidonKestrelResponse(ServerResponse helidonResponse) {
+    this.helidonResponse =
+        Objects.requireNonNull(helidonResponse, "helidonResponse must not be null");
   }
 
   @Override
@@ -35,7 +37,9 @@ public class HelidonKestrelResponse implements KestrelResponse {
 
   @Override
   public KestrelResponse header(String name, String value) {
-    this.helidonResponse.header(HelidonHeaders.resolve(name), value);
+    Objects.requireNonNull(name, "name must not be null");
+    Objects.requireNonNull(value, "value must not be null");
+    this.helidonResponse.headers().add(HelidonHeaders.resolve(name), value);
     return this;
   }
 
@@ -51,6 +55,7 @@ public class HelidonKestrelResponse implements KestrelResponse {
 
   @Override
   public void send(String body) {
+    Objects.requireNonNull(body, "body must not be null");
     this.helidonResponse.send(body);
   }
 
@@ -58,13 +63,29 @@ public class HelidonKestrelResponse implements KestrelResponse {
   public <T> void send(T body, MediaWriter<T> writer) {
     Objects.requireNonNull(writer, "writer must not be null");
     String contentType = writer.contentType();
-    if (contentType != null && !contentType.isBlank()) {
+    if (contentType != null
+        && !contentType.isBlank()
+        && !this.helidonResponse
+            .headers()
+            .contains(HelidonHeaders.resolve(HttpHeaderNames.CONTENT_TYPE))) {
       header(HttpHeaderNames.CONTENT_TYPE, contentType);
     }
     try (OutputStream out = outputStream()) {
       writer.write(body, out);
     } catch (IOException e) {
-      throw new MediaMappingException("Failed to write response body", e);
+      throw MediaMappingException.serverWrite("Failed to write response body", e);
     }
+  }
+
+  @Override
+  public void problem(ProblemDetail problem) {
+    Objects.requireNonNull(problem, "problem must not be null");
+    String contentType = ProblemDetail.codec().contentType();
+    if (contentType != null && !contentType.isBlank()) {
+      this.helidonResponse
+          .headers()
+          .set(HelidonHeaders.resolve(HttpHeaderNames.CONTENT_TYPE), contentType);
+    }
+    KestrelResponse.super.problem(problem);
   }
 }

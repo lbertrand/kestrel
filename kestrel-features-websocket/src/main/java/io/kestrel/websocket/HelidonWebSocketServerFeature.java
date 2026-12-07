@@ -39,7 +39,8 @@ final class HelidonWebSocketServerFeature implements ServerFeature {
                   reg.endpoint(),
                   reg.maxFrameBytes(),
                   reg.idleTimeout(),
-                  webSockets.upgradeHandler()));
+                  webSockets.upgradeHandler(),
+                  webSockets.allowedOrigins()));
     }
   }
 }

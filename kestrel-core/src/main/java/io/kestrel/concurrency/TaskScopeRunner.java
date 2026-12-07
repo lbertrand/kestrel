@@ -2,6 +2,8 @@ package io.kestrel.concurrency;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -105,7 +107,7 @@ final class TaskScopeRunner {
             });
       }
       scope.join();
-      return List.of(results);
+      return Collections.unmodifiableList(Arrays.asList(results));
     }
   }
 

@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.stream.Collectors;
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -60,7 +60,7 @@ class JsonRouteGenerationTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.JsonController_RouteProvider")
         .contentsAsUtf8String()
-        .contains("res.send(controller.create(input), LIST_STRING_ADAPTER)");
+        .contains("res.send(controller.create(kestrelParam_input), LIST_STRING_ADAPTER)");
 
     assertThat(compilation)
         .generatedSourceFile("com.example.JsonController_RouteProvider")

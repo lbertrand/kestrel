@@ -5,7 +5,9 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 
@@ -33,12 +35,14 @@ final class HelidonWebSocketListener implements WsListener {
   private final int maxFrameBytes;
   private final Duration idleTimeout;
   private final WebSocketUpgradeHandler upgradeHandler;
+  private final Set<String> allowedOrigins;
 
   private record TextAccumulator(StringBuilder buffer, int utf8Bytes) {}
 
   private volatile @Nullable WebSocketHandshake handshake;
   private volatile UnaryOperator<Runnable> scopeWrapper = UnaryOperator.identity();
-  private volatile @Nullable HelidonWebSocketSession session;
+  private final AtomicReference<@Nullable HelidonWebSocketSession> session =
+      new AtomicReference<>();
   private final AtomicReference<@Nullable Thread> idleWatcher = new AtomicReference<>();
 
   private final AtomicReference<@Nullable TextAccumulator> textBuffer = new AtomicReference<>();
@@ -51,11 +55,22 @@ final class HelidonWebSocketListener implements WsListener {
       int maxFrameBytes,
       Duration idleTimeout,
       WebSocketUpgradeHandler upgradeHandler) {
+    this(template, endpoint, maxFrameBytes, idleTimeout, upgradeHandler, Set.of());
+  }
+
+  HelidonWebSocketListener(
+      WebSocketPathTemplate template,
+      WebSocketEndpoint endpoint,
+      int maxFrameBytes,
+      Duration idleTimeout,
+      WebSocketUpgradeHandler upgradeHandler,
+      Set<String> allowedOrigins) {
     this.template = template;
     this.endpoint = endpoint;
     this.maxFrameBytes = maxFrameBytes;
     this.idleTimeout = idleTimeout;
     this.upgradeHandler = upgradeHandler;
+    this.allowedOrigins = allowedOrigins;
   }
 
   @Override
@@ -64,6 +79,12 @@ final class HelidonWebSocketListener implements WsListener {
     String path = prologue.uriPath().path();
     Map<String, String> pathParams = template.extract(path);
     Map<String, String> headerMap = extractHeaders(headers);
+    if (!allowedOrigins.isEmpty()) {
+      String origin = headerMap.get("origin");
+      if (origin == null || !allowedOrigins.contains(origin)) {
+        throw new WsUpgradeException("WebSocket Origin not allowed");
+      }
+    }
     Map<String, String> queryMap = extractQuery(prologue.query());
     TraceContext traceContext = resolveTraceContext(headerMap);
     WebSocketHandshake captured =
@@ -132,6 +153,7 @@ final class HelidonWebSocketListener implements WsListener {
     textBuffer.set(null);
     binaryBuffer.set(null);
     HelidonWebSocketSession active = resolveSession(wsSession);
+    active.markClosed();
     runScoped(active, () -> endpoint.onError(active, t));
   }
 
@@ -221,7 +243,7 @@ final class HelidonWebSocketListener implements WsListener {
   }
 
   private HelidonWebSocketSession resolveSession(WsSession wsSession) {
-    HelidonWebSocketSession existing = this.session;
+    HelidonWebSocketSession existing = this.session.get();
     if (existing != null) {
       return existing;
     }
@@ -230,8 +252,10 @@ final class HelidonWebSocketListener implements WsListener {
             ? this.handshake
             : fallbackHandshake(wsSession.prologue().uriPath().path());
     HelidonWebSocketSession created = new HelidonWebSocketSession(wsSession, activeHandshake);
-    this.session = created;
-    return created;
+    if (this.session.compareAndSet(null, created)) {
+      return created;
+    }
+    return Objects.requireNonNull(this.session.get());
   }
 
   private WebSocketHandshake fallbackHandshake(String path) {

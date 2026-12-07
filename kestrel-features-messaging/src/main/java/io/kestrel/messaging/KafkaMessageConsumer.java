@@ -23,6 +23,7 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.errors.RetriableException;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
@@ -34,13 +35,24 @@ import org.apache.kafka.common.serialization.StringDeserializer;
  */
 public final class KafkaMessageConsumer implements LifecycleComponent, AutoCloseable {
 
+  /** Strategy when a {@link MessageHandler} throws an uncaught exception. */
+  public enum FailurePolicy {
+    /** Invoke {@code errorHandler}, commit the batch, and continue polling. */
+    COMMIT_AND_CONTINUE,
+    /** Invoke {@code errorHandler}, mark unhealthy, and stop without committing the batch. */
+    STOP_CONSUMER
+  }
+
   private static final System.Logger LOGGER =
       System.getLogger(KafkaMessageConsumer.class.getName());
   private static final Duration DEFAULT_CLOSE_TIMEOUT = Duration.ofSeconds(10);
+  private static final long INITIAL_RETRY_BACKOFF_MILLIS = 100L;
+  private static final long MAX_RETRY_BACKOFF_MILLIS = 5_000L;
 
   private final MessagingConfig config;
   private final List<Subscription> subscriptions;
   private final BiConsumer<Message, Throwable> errorHandler;
+  private final FailurePolicy failurePolicy;
   private final BiFunction<String, String, Consumer<String, byte[]>> consumerFactory;
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean healthy = new AtomicBoolean(true);
@@ -54,10 +66,12 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
       MessagingConfig config,
       List<Subscription> subscriptions,
       BiConsumer<Message, Throwable> errorHandler,
+      FailurePolicy failurePolicy,
       BiFunction<String, String, Consumer<String, byte[]>> consumerFactory) {
     this.config = config;
     this.subscriptions = List.copyOf(subscriptions);
     this.errorHandler = errorHandler;
+    this.failurePolicy = failurePolicy;
     this.consumerFactory = consumerFactory;
   }
 
@@ -77,7 +91,11 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
       throw new IllegalStateException("At least one topic subscription is required");
     }
     return new KafkaMessageConsumer(
-        builder.config, builder.subscriptions, builder.errorHandler, factory);
+        builder.config,
+        builder.subscriptions,
+        builder.errorHandler,
+        builder.failurePolicy,
+        factory);
   }
 
   @Override
@@ -88,21 +106,56 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
         return;
       }
       healthy.set(true);
-      for (Subscription sub : subscriptions) {
-        for (int i = 0; i < sub.concurrency(); i++) {
-          String suffix = sub.topic() + "-" + i;
-          Consumer<String, byte[]> consumer = consumerFactory.apply(sub.groupId(), suffix);
-          activeConsumers.add(consumer);
-          Thread worker =
-              Thread.ofVirtual()
-                  .name("kestrel-kafka-" + suffix)
-                  .start(() -> runPollLoop(sub, consumer));
-          workerThreads.add(worker);
+      try {
+        for (Subscription sub : subscriptions) {
+          for (int i = 0; i < sub.concurrency(); i++) {
+            String suffix = sub.topic() + "-" + i;
+            Consumer<String, byte[]> consumer = consumerFactory.apply(sub.groupId(), suffix);
+            activeConsumers.add(consumer);
+            Thread worker =
+                Thread.ofVirtual()
+                    .name("kestrel-kafka-" + suffix)
+                    .start(() -> runPollLoop(sub, consumer));
+            workerThreads.add(worker);
+          }
         }
+      } catch (Throwable failure) {
+        cleanupPartialStart();
+        throw failure;
       }
     } finally {
       lifecycleLock.unlock();
     }
+  }
+
+  private void cleanupPartialStart() {
+    running.set(false);
+    for (Consumer<String, byte[]> consumer : activeConsumers) {
+      try {
+        consumer.wakeup();
+      } catch (RuntimeException ignored) {
+        // Best-effort wakeup on partial startup cleanup.
+      }
+    }
+    for (Thread worker : workerThreads) {
+      worker.interrupt();
+      try {
+        worker.join(Duration.ofSeconds(1));
+      } catch (InterruptedException ignored) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    if (workerThreads.size() < activeConsumers.size()) {
+      for (int i = workerThreads.size(); i < activeConsumers.size(); i++) {
+        try {
+          activeConsumers.get(i).close();
+        } catch (RuntimeException ignored) {
+          // Best-effort close for consumers whose worker thread never started.
+        }
+      }
+    }
+    activeConsumers.clear();
+    workerThreads.clear();
   }
 
   @Override
@@ -150,50 +203,100 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
 
   private void runPollLoop(Subscription sub, Consumer<String, byte[]> consumer) {
     boolean committing = false;
+    long backoffMillis = INITIAL_RETRY_BACKOFF_MILLIS;
     try {
       consumer.subscribe(List.of(sub.topic()));
       while (running.get()) {
-        ConsumerRecords<String, byte[]> records = consumer.poll(config.pollTimeout());
-        if (records.isEmpty()) {
-          continue;
+        try {
+          ConsumerRecords<String, byte[]> records = consumer.poll(config.pollTimeout());
+          backoffMillis = INITIAL_RETRY_BACKOFF_MILLIS;
+          if (records.isEmpty()) {
+            continue;
+          }
+          if (!processBatch(sub.handler(), records)) {
+            return;
+          }
+          if (!running.get()) {
+            break;
+          }
+          committing = true;
+          consumer.commitSync();
+          committing = false;
+        } catch (RetriableException retryEx) {
+          committing = false;
+          backoffMillis = sleepRetryBackoff(sub.topic(), backoffMillis, retryEx);
         }
-        for (ConsumerRecord<String, byte[]> record : records) {
-          dispatchRecord(sub.handler(), toMessage(record));
-        }
-        committing = true;
-        consumer.commitSync();
-        committing = false;
       }
     } catch (WakeupException ignored) {
-      if (committing) {
-        try {
-          consumer.commitSync();
-        } catch (RuntimeException commitEx) {
-          LOGGER.log(
-              System.Logger.Level.WARNING, "Failed final offset commit on shutdown", commitEx);
-        }
-      }
+      commitOnWakeup(consumer, committing);
     } catch (RuntimeException ex) {
       healthy.set(false);
-      LOGGER.log(System.Logger.Level.ERROR, "Kafka consumer loop failed for {0}", sub.topic(), ex);
+      LOGGER.log(System.Logger.Level.ERROR, "Kafka consumer loop failed for " + sub.topic(), ex);
     } finally {
-      try {
-        consumer.close();
-      } catch (RuntimeException ex) {
-        LOGGER.log(System.Logger.Level.WARNING, "Failed to close Kafka consumer cleanly", ex);
-      }
+      closeQuietly(consumer);
     }
   }
 
-  private void dispatchRecord(MessageHandler handler, Message message) {
+  private static void commitOnWakeup(Consumer<String, byte[]> consumer, boolean committing) {
+    if (!committing) {
+      return;
+    }
+    try {
+      consumer.commitSync();
+    } catch (RuntimeException commitEx) {
+      LOGGER.log(System.Logger.Level.WARNING, "Failed final offset commit on shutdown", commitEx);
+    }
+  }
+
+  private static void closeQuietly(Consumer<String, byte[]> consumer) {
+    Thread.interrupted();
+    try {
+      consumer.close();
+    } catch (RuntimeException ex) {
+      LOGGER.log(System.Logger.Level.WARNING, "Failed to close Kafka consumer cleanly", ex);
+    }
+  }
+
+  private boolean processBatch(MessageHandler handler, ConsumerRecords<String, byte[]> records) {
+    for (ConsumerRecord<String, byte[]> record : records) {
+      if (!running.get()) {
+        return false;
+      }
+      if (!dispatchRecord(handler, toMessage(record))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private long sleepRetryBackoff(String topic, long backoffMillis, RetriableException ex) {
+    LOGGER.log(
+        System.Logger.Level.WARNING,
+        "Retriable Kafka error for topic " + topic + "; backing off " + backoffMillis + "ms",
+        ex);
+    try {
+      Thread.sleep(backoffMillis);
+    } catch (InterruptedException ie) {
+      Thread.currentThread().interrupt();
+    }
+    return Math.min(MAX_RETRY_BACKOFF_MILLIS, backoffMillis * 2L);
+  }
+
+  private boolean dispatchRecord(MessageHandler handler, Message message) {
     TraceContext traceContext = resolveTraceContext(message);
-    traceContext.run(
+    return traceContext.call(
         () -> {
           try {
             handler.onMessage(message);
             processedCount.incrementAndGet();
+            return true;
           } catch (Throwable ex) {
             errorHandler.accept(message, ex);
+            if (failurePolicy == FailurePolicy.STOP_CONSUMER) {
+              healthy.set(false);
+              return false;
+            }
+            return true;
           }
         });
   }
@@ -224,12 +327,12 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
 
     private final MessagingConfig config;
     private final List<Subscription> subscriptions = new ArrayList<>();
+    private FailurePolicy failurePolicy = FailurePolicy.COMMIT_AND_CONTINUE;
     private BiConsumer<Message, Throwable> errorHandler =
         (msg, err) ->
             LOGGER.log(
                 System.Logger.Level.ERROR,
-                "Failed to handle Kafka message on topic {0}",
-                msg.topic(),
+                "Failed to handle Kafka message on topic " + msg.topic(),
                 err);
 
     private Builder(MessagingConfig config) {
@@ -266,6 +369,12 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
       return this;
     }
 
+    /** Configures the {@link FailurePolicy} applied when a {@link MessageHandler} throws. */
+    public Builder failurePolicy(FailurePolicy failurePolicy) {
+      this.failurePolicy = Objects.requireNonNull(failurePolicy, "failurePolicy must not be null");
+      return this;
+    }
+
     /** Builds the {@link KafkaMessageConsumer}. */
     public KafkaMessageConsumer build() {
       if (subscriptions.isEmpty()) {
@@ -277,7 +386,7 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
                   config.toConsumerProperties(groupId, suffix),
                   new StringDeserializer(),
                   new ByteArrayDeserializer());
-      return new KafkaMessageConsumer(config, subscriptions, errorHandler, factory);
+      return new KafkaMessageConsumer(config, subscriptions, errorHandler, failurePolicy, factory);
     }
   }
 }

@@ -123,7 +123,10 @@ public final class RetryPolicy {
   Duration computeDelay(
       int attemptNumber, @Nullable Duration retryAfterHeader, DoubleSupplier randomUnit) {
     if (retryAfterHeader != null && !retryAfterHeader.isNegative()) {
-      return retryAfterHeader.compareTo(maxBackoff) > 0 ? maxBackoff : retryAfterHeader;
+      long baseNanos = Math.min(saturateNanos(retryAfterHeader), saturateNanos(maxBackoff));
+      double spread = 0.25d * randomUnit.getAsDouble();
+      long jittered = Math.min(saturateNanos(maxBackoff), Math.round(baseNanos * (1.0d + spread)));
+      return Duration.ofNanos(jittered);
     }
     double exponent = Math.max(0, attemptNumber - 1);
     double rawNanos = initialBackoff.toNanos() * Math.pow(multiplier, exponent);
@@ -135,6 +138,14 @@ public final class RetryPolicy {
       clampedNanos = Math.clamp(jittered, 0L, maxNanos);
     }
     return Duration.ofNanos(clampedNanos);
+  }
+
+  private static long saturateNanos(Duration d) {
+    try {
+      return d.toNanos();
+    } catch (ArithmeticException overflow) {
+      return Long.MAX_VALUE;
+    }
   }
 
   static @Nullable Duration parseRetryAfter(Optional<String> headerValue) {

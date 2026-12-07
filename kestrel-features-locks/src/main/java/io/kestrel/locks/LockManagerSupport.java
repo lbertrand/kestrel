@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
@@ -13,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 final class LockManagerSupport {
 
   private static final System.Logger LOGGER = System.getLogger(LockManagerSupport.class.getName());
+  private static final long RENEWER_JOIN_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
   private LockManagerSupport() {}
 
@@ -92,8 +94,19 @@ final class LockManagerSupport {
       Duration leaseDuration,
       boolean autoRenew,
       Function<LockLease, T> work) {
+    return runWithOptionalAutoRenew(manager, initialLease, leaseDuration, autoRenew, null, work);
+  }
+
+  static <T> T runWithOptionalAutoRenew(
+      LockManager manager,
+      LockLease initialLease,
+      Duration leaseDuration,
+      boolean autoRenew,
+      @Nullable Consumer<LockLease> onLeaseLost,
+      Function<LockLease, T> work) {
     AtomicBoolean done = new AtomicBoolean(false);
-    Thread renewer = autoRenew ? startRenewer(manager, initialLease, leaseDuration, done) : null;
+    Thread renewer =
+        autoRenew ? startRenewer(manager, initialLease, leaseDuration, done, onLeaseLost) : null;
     Throwable primaryFailure = null;
     try {
       return work.apply(initialLease);
@@ -109,7 +122,11 @@ final class LockManagerSupport {
   }
 
   private static Thread startRenewer(
-      LockManager manager, LockLease initialLease, Duration leaseDuration, AtomicBoolean done) {
+      LockManager manager,
+      LockLease initialLease,
+      Duration leaseDuration,
+      AtomicBoolean done,
+      @Nullable Consumer<LockLease> onLeaseLost) {
     long intervalMillis = Math.max(1L, leaseDuration.toMillis() / 3L);
     return Thread.ofVirtual()
         .name("kestrel-lock-renew-" + initialLease.name())
@@ -126,6 +143,12 @@ final class LockManagerSupport {
                 }
                 try {
                   if (!manager.renew(initialLease, leaseDuration)) {
+                    LOGGER.log(
+                        System.Logger.Level.WARNING,
+                        "Lost lease ''{0}'' (token={1}); stopping auto-renewal",
+                        initialLease.name(),
+                        initialLease.fencingToken());
+                    notifyLeaseLost(onLeaseLost, initialLease);
                     break;
                   }
                 } catch (RuntimeException e) {
@@ -138,13 +161,32 @@ final class LockManagerSupport {
             });
   }
 
+  private static void notifyLeaseLost(@Nullable Consumer<LockLease> onLeaseLost, LockLease lease) {
+    if (onLeaseLost == null) {
+      return;
+    }
+    try {
+      onLeaseLost.accept(lease);
+    } catch (RuntimeException callbackFailure) {
+      LOGGER.log(
+          System.Logger.Level.WARNING,
+          "onLeaseLost callback failed for lease '" + lease.name() + "'",
+          callbackFailure);
+    }
+  }
+
   private static void stopRenewer(AtomicBoolean done, Thread renewer) {
     done.set(true);
     renewer.interrupt();
+    long deadlineNanos = System.nanoTime() + RENEWER_JOIN_TIMEOUT_NANOS;
     boolean interrupted = false;
     while (true) {
+      long remainingNanos = deadlineNanos - System.nanoTime();
+      if (remainingNanos <= 0L) {
+        break;
+      }
       try {
-        renewer.join();
+        renewer.join(Duration.ofNanos(remainingNanos));
         break;
       } catch (InterruptedException e) {
         interrupted = true;
@@ -152,6 +194,12 @@ final class LockManagerSupport {
     }
     if (interrupted) {
       Thread.currentThread().interrupt();
+    }
+    if (renewer.isAlive()) {
+      LOGGER.log(
+          System.Logger.Level.WARNING,
+          "Lock renewer thread ''{0}'' did not exit within 5s",
+          renewer.getName());
     }
   }
 

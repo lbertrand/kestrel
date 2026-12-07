@@ -8,7 +8,7 @@ import java.io.IOException;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -487,6 +487,27 @@ class ScheduledAotExtensionTest {
                 .withProcessors(new KestrelAotProcessor())
                 .compile(busyPolicy, lockAnn, lockMgr, inMemMgr, customApp))
         .succeeded();
+
+    JavaFileObject badLockApp =
+        JavaFileObjects.forSourceString(
+            "com.example.BadLockDurationApp",
+            """
+            package com.example;
+            import io.kestrel.aot.annotations.Kestrel;
+            import io.kestrel.aot.scheduling.Scheduled;
+            import io.kestrel.aot.locks.DistributedLock;
+
+            @Kestrel
+            public class BadLockDurationApp {
+              @Scheduled(every = "PT5S", name = "bad-lock-job")
+              @DistributedLock(name = "bad-lock", lease = "not-a-duration")
+              public void run() {}
+            }
+            """);
+    Compilation badLockComp =
+        javac().withProcessors(new KestrelAotProcessor()).compile(lockAnn, badLockApp);
+    assertThat(badLockComp).failed();
+    assertThat(badLockComp).hadErrorContaining("@DistributedLock lease");
   }
 
   private static void assertFailsWith(String source, String expectedError) {

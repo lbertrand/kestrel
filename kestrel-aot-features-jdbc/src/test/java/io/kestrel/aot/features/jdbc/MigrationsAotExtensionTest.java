@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 import io.kestrel.jdbc.Migration;
 
 import com.google.testing.compile.Compilation;
@@ -123,7 +123,9 @@ class MigrationsAotExtensionTest {
     JavaFileObject lifecycle =
         compilation
             .generatedFile(
-                StandardLocation.SOURCE_OUTPUT, "com.example", "DbFactory_MigrationsLifecycle.java")
+                StandardLocation.SOURCE_OUTPUT,
+                "com.example",
+                "AnalyticsApp_DbFactory_MigrationsLifecycle.java")
             .orElseThrow();
     String src = lifecycle.getCharContent(false).toString();
     assertThat(src).contains("@Named(\"analytics\") Database database");

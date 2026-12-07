@@ -10,6 +10,8 @@ import io.kestrel.ProblemDetail;
 /** Programmatic entry points for Kestrel authentication filters and RFC 9457 exception mapping. */
 public final class Security {
 
+  private static final System.Logger LOGGER = System.getLogger(Security.class.getName());
+
   private Security() {}
 
   /**
@@ -33,20 +35,23 @@ public final class Security {
 
   /**
    * Creates an {@link ExceptionMapper} converting {@link UnauthorizedException} (HTTP 401 with
-   * {@code WWW-Authenticate: Bearer}) and {@link ForbiddenException} (HTTP 403) into RFC 9457
-   * {@link ProblemDetail} responses.
+   * {@code WWW-Authenticate: Bearer}) and {@link ForbiddenException} (HTTP 403) into generic RFC
+   * 9457 {@link ProblemDetail} responses while logging failure details server-side.
    *
    * @return Security {@link ExceptionMapper}.
    */
   public static ExceptionMapper exceptionMapper() {
     return (throwable, req, res) -> {
       if (throwable instanceof UnauthorizedException unauthorized) {
+        LOGGER.log(
+            System.Logger.Level.DEBUG, "Authentication failed: {0}", unauthorized.getMessage());
         res.header("WWW-Authenticate", "Bearer");
-        res.problem(ProblemDetail.unauthorized(unauthorized.getMessage()));
+        res.problem(ProblemDetail.unauthorized("Authentication required"));
         return true;
       }
       if (throwable instanceof ForbiddenException forbidden) {
-        res.problem(ProblemDetail.forbidden(forbidden.getMessage()));
+        LOGGER.log(System.Logger.Level.DEBUG, "Authorization denied: {0}", forbidden.getMessage());
+        res.problem(ProblemDetail.forbidden("Access denied"));
         return true;
       }
       return false;

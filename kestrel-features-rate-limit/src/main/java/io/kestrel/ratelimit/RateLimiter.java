@@ -1,13 +1,18 @@
 package io.kestrel.ratelimit;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -30,6 +35,8 @@ public final class RateLimiter {
   /** Response header reporting remaining permits in the current window. */
   public static final String HEADER_REMAINING = "X-RateLimit-Remaining";
 
+  private static final int MAX_KEY_LENGTH = 128;
+
   private final int permits;
   private final int burst;
   private final Duration period;
@@ -41,6 +48,7 @@ public final class RateLimiter {
   private final Clock clock;
   private final ConcurrentHashMap<String, TokenBucket> buckets = new ConcurrentHashMap<>();
   private final ReentrantLock evictionLock = new ReentrantLock();
+  private final TokenBucket overflowBucket;
 
   private RateLimiter(Builder builder) {
     this.permits = builder.permits;
@@ -53,6 +61,7 @@ public final class RateLimiter {
     this.maxTrackedKeys = builder.maxTrackedKeys;
     this.keyExtractor = builder.resolveExtractor();
     this.clock = builder.clock;
+    this.overflowBucket = new TokenBucket(this.burst, this.clock.millis());
   }
 
   /**
@@ -72,7 +81,7 @@ public final class RateLimiter {
    */
   public RateLimitDecision tryAcquire(String key) {
     Objects.requireNonNull(key, "key must not be null");
-    String normalized = key.isBlank() ? "unknown" : key.trim();
+    String normalized = normalizeKey(key);
     long now = clock.millis();
     TokenBucket bucket = getOrCreateBucket(normalized, now);
     return bucket.tryAcquire(now, burst, tokensPerMilli);
@@ -88,6 +97,23 @@ public final class RateLimiter {
     Objects.requireNonNull(request, "request must not be null");
     String key = keyExtractor.apply(request);
     return tryAcquire(key == null ? "unknown" : key);
+  }
+
+  private static String normalizeKey(String key) {
+    String trimmed = key.trim();
+    if (trimmed.isEmpty()) {
+      return "unknown";
+    }
+    if (trimmed.length() <= MAX_KEY_LENGTH) {
+      return trimmed;
+    }
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      byte[] hash = digest.digest(trimmed.getBytes(StandardCharsets.UTF_8));
+      return "sha256:" + HexFormat.of().formatHex(hash);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 algorithm unavailable", e);
+    }
   }
 
   /**
@@ -204,40 +230,31 @@ public final class RateLimiter {
     if (existing != null) {
       return existing;
     }
-    if (buckets.size() >= maxTrackedKeys) {
-      evictBuckets(nowMillis);
-    }
-    return buckets.computeIfAbsent(key, ignored -> new TokenBucket(burst, nowMillis));
-  }
-
-  private void evictBuckets(long nowMillis) {
-    if (!evictionLock.tryLock()) {
-      return;
-    }
+    evictionLock.lock();
     try {
-      if (buckets.size() < maxTrackedKeys) {
-        return;
+      existing = buckets.get(key);
+      if (existing != null) {
+        return existing;
       }
-      int sampled = 0;
-      String oldestKey = null;
-      long oldestTs = Long.MAX_VALUE;
-      Iterator<Map.Entry<String, TokenBucket>> it = buckets.entrySet().iterator();
-      while (it.hasNext() && sampled < 32) {
-        Map.Entry<String, TokenBucket> entry = it.next();
-        long ts = entry.getValue().lastRefillMillis();
-        if (nowMillis - ts >= staleThresholdMillis) {
-          it.remove();
-        } else if (ts < oldestTs) {
-          oldestTs = ts;
-          oldestKey = entry.getKey();
-        }
-        sampled++;
+      if (buckets.size() >= maxTrackedKeys) {
+        evictStaleBuckets(nowMillis);
       }
-      if (buckets.size() >= maxTrackedKeys && oldestKey != null) {
-        buckets.remove(oldestKey);
+      if (buckets.size() >= maxTrackedKeys) {
+        return overflowBucket;
       }
+      return buckets.computeIfAbsent(key, ignored -> new TokenBucket(burst, nowMillis));
     } finally {
       evictionLock.unlock();
+    }
+  }
+
+  private void evictStaleBuckets(long nowMillis) {
+    Iterator<Map.Entry<String, TokenBucket>> it = buckets.entrySet().iterator();
+    while (it.hasNext()) {
+      Map.Entry<String, TokenBucket> entry = it.next();
+      if (nowMillis - entry.getValue().lastRefillMillis() >= staleThresholdMillis) {
+        it.remove();
+      }
     }
   }
 
@@ -261,19 +278,38 @@ public final class RateLimiter {
     return request.remoteAddress().orElse("unknown");
   }
 
-  private static String extractForwardedIpKey(KestrelRequest request) {
+  private static String extractForwardedIpKey(KestrelRequest request, int trustedProxyHops) {
     Optional<String> forwarded = request.header(HttpHeaderNames.X_FORWARDED_FOR);
     if (forwarded.isPresent()) {
       String raw = forwarded.get().trim();
       if (!raw.isEmpty()) {
-        int comma = raw.indexOf(',');
-        String first = (comma >= 0 ? raw.substring(0, comma) : raw).trim();
-        if (!first.isEmpty()) {
-          return first;
+        List<String> entries = parseForwardedEntries(raw);
+        if (!entries.isEmpty()) {
+          int index = Math.max(0, entries.size() - trustedProxyHops);
+          return entries.get(index);
         }
       }
     }
     return request.remoteAddress().orElse("unknown");
+  }
+
+  private static List<String> parseForwardedEntries(String raw) {
+    List<String> entries = new ArrayList<>();
+    int start = 0;
+    int len = raw.length();
+    while (start <= len) {
+      int comma = raw.indexOf(',', start);
+      int end = comma < 0 ? len : comma;
+      String entry = raw.substring(start, end).trim();
+      if (!entry.isEmpty()) {
+        entries.add(entry);
+      }
+      if (comma < 0) {
+        break;
+      }
+      start = comma + 1;
+    }
+    return entries;
   }
 
   private static String extractPrincipalKey() {
@@ -281,41 +317,6 @@ public final class RateLimiter {
       return SecurityPrincipalLookup.currentSubject().orElse("anonymous");
     } catch (NoClassDefFoundError ignored) {
       return "anonymous";
-    }
-  }
-
-  private record BucketState(double tokens, long lastRefillMillis) {}
-
-  private static final class TokenBucket {
-    private final AtomicReference<BucketState> state;
-
-    TokenBucket(int initialTokens, long nowMillis) {
-      this.state = new AtomicReference<>(new BucketState(initialTokens, nowMillis));
-    }
-
-    long lastRefillMillis() {
-      return state.get().lastRefillMillis();
-    }
-
-    RateLimitDecision tryAcquire(long nowMillis, int maxBurst, double tokensPerMilli) {
-      while (true) {
-        BucketState current = state.get();
-        long elapsed = Math.max(0L, nowMillis - current.lastRefillMillis());
-        long nextTimestamp = Math.max(current.lastRefillMillis(), nowMillis);
-        double refilled = Math.min(maxBurst, current.tokens() + (elapsed * tokensPerMilli));
-        if (refilled >= 1.0d) {
-          double nextTokens = refilled - 1.0d;
-          if (state.compareAndSet(current, new BucketState(nextTokens, nextTimestamp))) {
-            return RateLimitDecision.allowed((int) Math.floor(nextTokens), maxBurst);
-          }
-        } else {
-          long retryMillis = Math.max(1L, (long) Math.ceil((1.0d - refilled) / tokensPerMilli));
-          if (elapsed == 0L
-              || state.compareAndSet(current, new BucketState(refilled, nextTimestamp))) {
-            return RateLimitDecision.rejected(maxBurst, Duration.ofMillis(retryMillis));
-          }
-        }
-      }
     }
   }
 
@@ -327,7 +328,7 @@ public final class RateLimiter {
     private @org.jspecify.annotations.Nullable Duration period;
     private int maxTrackedKeys = 10_000;
     private RateLimitKey key = RateLimitKey.IP;
-    private boolean trustForwardedFor;
+    private int trustedProxyHops;
     private @org.jspecify.annotations.Nullable String headerName;
     private @org.jspecify.annotations.Nullable Function<KestrelRequest, String> customExtractor;
     private Clock clock = Clock.systemUTC();
@@ -408,12 +409,25 @@ public final class RateLimiter {
     }
 
     /**
+     * Configures the number of trusted reverse-proxy hops when extracting the client IP from {@code
+     * X-Forwarded-For} right-to-left (default {@code 0} to ignore {@code X-Forwarded-For} and use
+     * {@link KestrelRequest#remoteAddress()}).
+     */
+    public Builder trustedProxyHops(int trustedProxyHops) {
+      if (trustedProxyHops < 0) {
+        throw new IllegalArgumentException("trustedProxyHops must be >= 0");
+      }
+      this.trustedProxyHops = trustedProxyHops;
+      return this;
+    }
+
+    /**
      * Enables trusting {@code X-Forwarded-For} when partitioning by {@link RateLimitKey#IP}
-     * (default {@code false} to prevent client header spoofing).
+     * (default {@code false} to prevent client header spoofing). Equivalent to {@link
+     * #trustedProxyHops(int) trustedProxyHops(trustForwardedFor ? 1 : 0)}.
      */
     public Builder trustForwardedFor(boolean trustForwardedFor) {
-      this.trustForwardedFor = trustForwardedFor;
-      return this;
+      return trustedProxyHops(trustForwardedFor ? 1 : 0);
     }
 
     /** Builds the configured {@link RateLimiter}. */
@@ -432,8 +446,13 @@ public final class RateLimiter {
         return customExtractor;
       }
       return switch (key) {
-        case IP ->
-            trustForwardedFor ? RateLimiter::extractForwardedIpKey : RateLimiter::extractIpKey;
+        case IP -> {
+          if (trustedProxyHops == 0) {
+            yield RateLimiter::extractIpKey;
+          }
+          int hops = trustedProxyHops;
+          yield req -> extractForwardedIpKey(req, hops);
+        }
         case PRINCIPAL -> req -> extractPrincipalKey();
         case HEADER -> {
           String targetHeader = Objects.requireNonNull(headerName);

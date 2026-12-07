@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 
 import io.kestrel.Config;
 import io.kestrel.Defaults;
+import io.kestrel.exception.ConfigException;
 
 import io.helidon.config.ConfigSources;
 import org.jspecify.annotations.Nullable;
@@ -75,7 +76,9 @@ public final class DynamicConfig implements Config, AutoCloseable {
     this.shutdownHooks = List.copyOf(shutdownHooks);
     SnapshotConfig initialSnapshot =
         new SnapshotConfig(initialConfig, systemPropertyLookup, envLookup);
-    this.current = new AtomicReference<>(new SnapshotState(initialConfig, initialSnapshot));
+    this.current =
+        new AtomicReference<>(
+            new SnapshotState(initialConfig, initialSnapshot, flatten(initialConfig)));
     initialConfig.onChange(this::applyUpdatedConfig);
   }
 
@@ -146,6 +149,8 @@ public final class DynamicConfig implements Config, AutoCloseable {
         return;
       }
       applyUpdatedConfigLocked(snapshotSupplier.get());
+    } catch (io.helidon.config.ConfigException ex) {
+      throw new ConfigException("Failed to reload dynamic configuration", ex);
     } finally {
       updateLock.unlock();
     }
@@ -185,11 +190,13 @@ public final class DynamicConfig implements Config, AutoCloseable {
       return;
     }
     SnapshotConfig snapshot = new SnapshotConfig(updated, systemPropertyLookup, envLookup);
-    SnapshotState nextState = new SnapshotState(updated, snapshot);
+    Map<String, String> nextFlat = flatten(updated);
+    SnapshotState nextState = new SnapshotState(updated, snapshot, nextFlat);
     SnapshotState previous =
         current.getAndUpdate(
             existing -> Objects.equals(existing.helidon(), updated) ? existing : nextState);
-    if (Objects.equals(previous.helidon(), updated)) {
+    if (Objects.equals(previous.helidon(), updated)
+        || Objects.equals(previous.flatValues(), nextFlat)) {
       return;
     }
     for (Consumer<Config> listener : listeners) {
@@ -218,15 +225,19 @@ public final class DynamicConfig implements Config, AutoCloseable {
   }
 
   private static io.helidon.config.Config buildBaseClasspathProbe() {
-    return io.helidon.config.Config.builder()
-        .disableSystemPropertiesSource()
-        .disableEnvironmentVariablesSource()
-        .sources(
-            List.of(
-                ConfigSources.classpath("application.yaml").optional(),
-                ConfigSources.classpath("application.yml").optional(),
-                ConfigSources.classpath("application.properties").optional()))
-        .build();
+    try {
+      return io.helidon.config.Config.builder()
+          .disableSystemPropertiesSource()
+          .disableEnvironmentVariablesSource()
+          .sources(
+              List.of(
+                  ConfigSources.classpath("application.yaml").optional(),
+                  ConfigSources.classpath("application.yml").optional(),
+                  ConfigSources.classpath("application.properties").optional()))
+          .build();
+    } catch (io.helidon.config.ConfigException ex) {
+      throw new ConfigException("Failed to load base classpath configuration", ex);
+    }
   }
 
   private static void configureRefreshStrategy(
@@ -304,7 +315,16 @@ public final class DynamicConfig implements Config, AutoCloseable {
     return key.replace('.', '_').replace('-', '_').toUpperCase(Locale.ROOT);
   }
 
-  private record SnapshotState(io.helidon.config.Config helidon, SnapshotConfig snapshot) {}
+  private static Map<String, String> flatten(io.helidon.config.Config cfg) {
+    try {
+      return cfg.asMap().orElse(Map.of());
+    } catch (io.helidon.config.ConfigException ex) {
+      throw new ConfigException("Failed to inspect dynamic configuration snapshot", ex);
+    }
+  }
+
+  private record SnapshotState(
+      io.helidon.config.Config helidon, SnapshotConfig snapshot, Map<String, String> flatValues) {}
 
   record DynamicConfigState(
       io.helidon.config.Config helidonConfig,
@@ -334,8 +354,14 @@ public final class DynamicConfig implements Config, AutoCloseable {
       if (override.isPresent()) {
         return override;
       }
-      io.helidon.config.Config node = helidon.get(key);
-      return node.hasValue() ? Optional.ofNullable(node.asString().orElse(null)) : Optional.empty();
+      try {
+        io.helidon.config.Config node = helidon.get(key);
+        return node.hasValue()
+            ? Optional.ofNullable(node.asString().orElse(null))
+            : Optional.empty();
+      } catch (io.helidon.config.ConfigException ex) {
+        throw new ConfigException("Failed to read string config key: " + key, ex);
+      }
     }
 
     @Override
@@ -344,11 +370,15 @@ public final class DynamicConfig implements Config, AutoCloseable {
       if (lookupOverride(key).isPresent()) {
         return Config.super.getList(key);
       }
-      io.helidon.config.Config node = helidon.get(key);
-      if (node.exists() && node.isList()) {
-        return Optional.ofNullable(node.asList(String.class).orElse(null)).map(List::copyOf);
+      try {
+        io.helidon.config.Config node = helidon.get(key);
+        if (node.exists() && node.isList()) {
+          return Optional.ofNullable(node.asList(String.class).orElse(null)).map(List::copyOf);
+        }
+        return Config.super.getList(key);
+      } catch (io.helidon.config.ConfigException ex) {
+        throw new ConfigException("Failed to read list config key: " + key, ex);
       }
-      return Config.super.getList(key);
     }
 
     private Optional<String> lookupOverride(String key) {

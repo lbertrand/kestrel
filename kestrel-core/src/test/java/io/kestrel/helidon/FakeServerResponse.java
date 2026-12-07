@@ -4,9 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.UnaryOperator;
 
 import io.helidon.common.uri.UriQuery;
@@ -21,7 +19,7 @@ import io.helidon.webserver.http.ServerResponse;
 final class FakeServerResponse implements ServerResponse {
 
   private Status status = Status.OK_200;
-  private final Map<String, List<String>> headers = new LinkedHashMap<>();
+  private final ServerResponseHeaders responseHeaders = ServerResponseHeaders.create();
   private OutputStream outputStream = new ByteArrayOutputStream();
   private final List<String> sentStrings = new ArrayList<>();
   private int emptySendCount;
@@ -45,11 +43,14 @@ final class FakeServerResponse implements ServerResponse {
   }
 
   List<String> headerValues(String name) {
-    return headers.getOrDefault(name, List.of());
+    var headerName = io.helidon.http.HeaderNames.create(name);
+    return responseHeaders.contains(headerName)
+        ? responseHeaders.all(headerName, List::of)
+        : List.of();
   }
 
   boolean hasAnyHeader() {
-    return !headers.isEmpty();
+    return responseHeaders.size() > 0;
   }
 
   @Override
@@ -65,19 +66,19 @@ final class FakeServerResponse implements ServerResponse {
 
   @Override
   public ServerResponse header(HeaderName name, String... values) {
-    headers.put(name.defaultCase(), List.of(values));
+    responseHeaders.set(name, values);
     return this;
   }
 
   @Override
   public ServerResponse header(String name, String... values) {
-    headers.put(name, List.of(values));
+    responseHeaders.set(io.helidon.http.HeaderNames.create(name), values);
     return this;
   }
 
   @Override
   public ServerResponse header(Header header) {
-    headers.put(header.name(), List.of(header.values()));
+    responseHeaders.set(header);
     return this;
   }
 
@@ -136,7 +137,7 @@ final class FakeServerResponse implements ServerResponse {
 
   @Override
   public ServerResponseHeaders headers() {
-    return ServerResponseHeaders.create();
+    return responseHeaders;
   }
 
   @Override

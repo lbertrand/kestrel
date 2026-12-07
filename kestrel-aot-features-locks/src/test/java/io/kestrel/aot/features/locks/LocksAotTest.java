@@ -4,7 +4,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.Compiler;
@@ -230,5 +230,35 @@ class LocksAotTest {
     assertThat(badComp).hadErrorContaining("non-negative ISO-8601 duration");
     assertThat(badComp).hadErrorContaining("requires a void or Optional return type");
     assertThat(badComp).hadErrorContaining("waitTimeout must be zero (PT0S)");
+  }
+
+  @Test
+  void qualifiesDelegateAndLockManagerAgainstParameterCollisions() {
+    JavaFileObject bean =
+        JavaFileObjects.forSourceString(
+            "com.example.CollidingJob",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Singleton;
+            import io.kestrel.aot.locks.BusyPolicy;
+            import io.kestrel.aot.locks.DistributedLock;
+
+            @Singleton
+            public class CollidingJob {
+              @DistributedLock(name = "job", lease = "PT5S", onBusy = BusyPolicy.THROW)
+              public void run(String delegate, String lockManager) {}
+            }
+            """);
+    Compilation comp = Compiler.javac().withProcessors(new KestrelAotProcessor()).compile(bean);
+    assertThat(comp).succeeded();
+    assertThat(comp)
+        .generatedSourceFile("com.example.CollidingJob_Locked")
+        .contentsAsUtf8String()
+        .contains("this.lockManager.withLockVoid(\"job\"");
+    assertThat(comp)
+        .generatedSourceFile("com.example.CollidingJob_Locked")
+        .contentsAsUtf8String()
+        .contains("this.delegate.run(delegate, lockManager)");
   }
 }

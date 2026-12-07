@@ -5,11 +5,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 import io.kestrel.media.MediaWriter;
 
 /**
- * Lock-free concurrent room registry for grouping and broadcasting to {@link WebSocketSession}s.
+ * Thread-safe room registry for grouping and broadcasting to {@link WebSocketSession}s.
  *
  * <p>Instances are thread-safe and safe to share across virtual threads.
  */
@@ -19,6 +20,7 @@ public final class WebSocketRooms {
 
   private final ConcurrentHashMap<String, Set<WebSocketSession>> rooms = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, Set<String>> sessionRooms = new ConcurrentHashMap<>();
+  private final ReentrantLock membershipLock = new ReentrantLock();
 
   private WebSocketRooms() {}
 
@@ -27,58 +29,67 @@ public final class WebSocketRooms {
     return new WebSocketRooms();
   }
 
-  /** Adds {@code session} to {@code room}. */
+  /** Adds {@code session} to {@code room} if the session is still open. */
   public void join(String room, WebSocketSession session) {
     String normalized = validateRoom(room);
     Objects.requireNonNull(session, "session must not be null");
-    rooms.compute(
-        normalized,
-        (ignored, members) -> {
-          Set<WebSocketSession> set = members != null ? members : ConcurrentHashMap.newKeySet();
-          set.add(session);
-          return set;
-        });
-    sessionRooms.compute(
-        session.id(),
-        (ignored, joined) -> {
-          Set<String> set = joined != null ? joined : ConcurrentHashMap.newKeySet();
-          set.add(normalized);
-          return set;
-        });
+    membershipLock.lock();
+    try {
+      if (!session.isOpen()) {
+        return;
+      }
+      rooms.computeIfAbsent(normalized, ignored -> ConcurrentHashMap.newKeySet()).add(session);
+      sessionRooms
+          .computeIfAbsent(session.id(), ignored -> ConcurrentHashMap.newKeySet())
+          .add(normalized);
+    } finally {
+      membershipLock.unlock();
+    }
   }
 
   /** Removes {@code session} from {@code room}. */
   public void leave(String room, WebSocketSession session) {
     String normalized = validateRoom(room);
     Objects.requireNonNull(session, "session must not be null");
-    rooms.computeIfPresent(
-        normalized,
-        (ignored, members) -> {
-          members.remove(session);
-          return members.isEmpty() ? null : members;
-        });
-    sessionRooms.computeIfPresent(
-        session.id(),
-        (ignored, joined) -> {
-          joined.remove(normalized);
-          return joined.isEmpty() ? null : joined;
-        });
+    membershipLock.lock();
+    try {
+      removeFromRoomLocked(normalized, session);
+      Set<String> joined = sessionRooms.get(session.id());
+      if (joined != null) {
+        joined.remove(normalized);
+        if (joined.isEmpty()) {
+          sessionRooms.remove(session.id());
+        }
+      }
+    } finally {
+      membershipLock.unlock();
+    }
   }
 
   /** Removes {@code session} from every room it has joined. */
   public void leaveAll(WebSocketSession session) {
     Objects.requireNonNull(session, "session must not be null");
-    Set<String> joined = sessionRooms.remove(session.id());
-    if (joined == null || joined.isEmpty()) {
-      return;
+    membershipLock.lock();
+    try {
+      Set<String> joined = sessionRooms.remove(session.id());
+      if (joined == null || joined.isEmpty()) {
+        return;
+      }
+      for (String room : joined) {
+        removeFromRoomLocked(room, session);
+      }
+    } finally {
+      membershipLock.unlock();
     }
-    for (String room : joined) {
-      rooms.computeIfPresent(
-          room,
-          (ignored, members) -> {
-            members.remove(session);
-            return members.isEmpty() ? null : members;
-          });
+  }
+
+  private void removeFromRoomLocked(String room, WebSocketSession session) {
+    Set<WebSocketSession> members = rooms.get(room);
+    if (members != null) {
+      members.remove(session);
+      if (members.isEmpty()) {
+        rooms.remove(room);
+      }
     }
   }
 

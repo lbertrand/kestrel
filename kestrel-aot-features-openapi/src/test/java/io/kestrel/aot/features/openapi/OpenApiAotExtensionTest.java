@@ -5,7 +5,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.Compiler;
@@ -661,6 +661,65 @@ class OpenApiAotExtensionTest {
         public class TestUnit {}
         """,
         "@OpenApi uiPath must be distinct");
+  }
+
+  @Test
+  void supportsTypeUseNullableResponseVoidAndPost201Default() throws Exception {
+    Compilation comp =
+        Compiler.javac()
+            .withProcessors(new KestrelAotProcessor())
+            .compile(
+                JavaFileObjects.forSourceString(
+                    "com.example.RestApp",
+                    """
+                    package com.example;
+                    import io.kestrel.Response;
+                    import io.kestrel.aot.annotations.Get;
+                    import io.kestrel.aot.annotations.Kestrel;
+                    import io.kestrel.aot.annotations.Path;
+                    import io.kestrel.aot.annotations.Post;
+                    import io.kestrel.aot.annotations.Text;
+                    import io.kestrel.aot.openapi.OpenApi;
+                    import io.kestrel.json.Json;
+                    import org.jspecify.annotations.Nullable;
+
+                    @Kestrel
+                    @OpenApi(title = "Rest")
+                    @Path("/items")
+                    public class RestApp {
+                      @Json
+                      public record Item(String id, @Nullable String note) {}
+
+                      @Post
+                      @Json
+                      public Item create() {
+                        return new Item("1", null);
+                      }
+
+                      @Get("/maybe")
+                      @Text
+                      public @Nullable String maybe() {
+                        return null;
+                      }
+
+                      @Get("/void")
+                      public Response<Void> empty() {
+                        return Response.noContent();
+                      }
+                    }
+                    """));
+    assertThat(comp).succeeded();
+    String json =
+        comp.generatedFile(
+                javax.tools.StandardLocation.CLASS_OUTPUT, "", "META-INF/kestrel/openapi.json")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    org.assertj.core.api.Assertions.assertThat(json)
+        .contains("\"201\"")
+        .contains("\"Created\"")
+        .contains("\"204\"")
+        .contains("\"null\"");
   }
 
   private static void assertFails(String source, String expectedError) {

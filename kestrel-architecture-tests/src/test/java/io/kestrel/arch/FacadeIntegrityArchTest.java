@@ -138,7 +138,7 @@ class FacadeIntegrityArchTest {
       if (!method.getModifiers().contains(JavaModifier.PUBLIC)) {
         continue;
       }
-      if ("helidonFeature".equals(method.getName())
+      if (("helidonFeature".equals(method.getName()) || "configureServer".equals(method.getName()))
           && item.isAssignableTo("io.kestrel.helidon.HelidonServerFeature")) {
         continue;
       }

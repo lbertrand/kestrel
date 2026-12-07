@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.Compiler;

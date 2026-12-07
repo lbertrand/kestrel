@@ -1,6 +1,5 @@
 package io.kestrel.http;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -71,7 +70,7 @@ public final class SseEmitter implements AutoCloseable {
    */
   public <T> void sendJson(@Nullable String eventName, T payload, MediaWriter<T> writer) {
     Objects.requireNonNull(writer, "writer must not be null");
-    ByteArrayOutputStream buffer = new ByteArrayOutputStream(128);
+    ExposedByteArrayOutputStream buffer = new ExposedByteArrayOutputStream(128);
     writer.write(payload, buffer);
     String json = buffer.toString(StandardCharsets.UTF_8);
     send(new SseEvent(null, eventName, json, null));
@@ -108,13 +107,15 @@ public final class SseEmitter implements AutoCloseable {
   @Override
   public void close() {
     if (closed.compareAndSet(false, true)) {
-      writeLock.lock();
+      boolean locked = writeLock.tryLock();
       try {
         out.close();
       } catch (IOException ignored) {
         // Client already disconnected
       } finally {
-        writeLock.unlock();
+        if (locked) {
+          writeLock.unlock();
+        }
       }
     }
   }

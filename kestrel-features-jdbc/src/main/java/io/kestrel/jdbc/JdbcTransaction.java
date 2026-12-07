@@ -82,17 +82,19 @@ final class JdbcTransaction implements Transaction {
       Connection conn,
       boolean forbidSelectStar,
       boolean readOnly,
+      boolean onReaderPool,
       Function<Transaction, T> work)
       throws SQLException {
     boolean previousAutoCommit = conn.getAutoCommit();
     boolean previousReadOnly = conn.isReadOnly();
     JdbcTransaction tx = new JdbcTransaction(conn, forbidSelectStar, readOnly);
     try {
-      conn.setAutoCommit(false);
       if (readOnly) {
         conn.setReadOnly(true);
       }
-      T result = TransactionContext.runBound(owner, tx, readOnly, () -> work.apply(tx));
+      conn.setAutoCommit(false);
+      T result =
+          TransactionContext.runBound(owner, tx, readOnly, onReaderPool, () -> work.apply(tx));
       if (tx.isRollbackOnly()) {
         conn.rollback();
       } else {
@@ -121,9 +123,27 @@ final class JdbcTransaction implements Transaction {
             ? new ReadOnlyTransaction(active.transaction())
             : active.transaction();
     try {
-      return TransactionContext.runBound(owner, nestedTx, readOnly, () -> work.apply(nestedTx));
+      return TransactionContext.runBound(
+          owner, nestedTx, readOnly, active.onReaderPool(), () -> work.apply(nestedTx));
     } catch (Throwable thrown) {
       active.transaction().setRollbackOnly();
+      throw rethrow(thrown);
+    }
+  }
+
+  static <T> T executeStandaloneWrite(Connection conn, Function<Connection, T> action)
+      throws SQLException {
+    boolean manualCommit = !conn.getAutoCommit();
+    try {
+      T result = action.apply(conn);
+      if (manualCommit) {
+        conn.commit();
+      }
+      return result;
+    } catch (Throwable thrown) {
+      if (manualCommit) {
+        rollbackQuietly(conn, thrown);
+      }
       throw rethrow(thrown);
     }
   }

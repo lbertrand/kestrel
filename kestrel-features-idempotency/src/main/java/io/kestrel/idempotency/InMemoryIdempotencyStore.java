@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.jspecify.annotations.Nullable;
 
@@ -20,6 +21,7 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
   private final int maxEntries;
   private final Clock clock;
   private final ConcurrentHashMap<String, IdempotencyRecord> records = new ConcurrentHashMap<>();
+  private final ReentrantLock evictionLock = new ReentrantLock();
 
   private InMemoryIdempotencyStore(Builder builder) {
     this.maxEntries = builder.maxEntries;
@@ -47,7 +49,7 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
 
     Instant now = clock.instant();
     if (records.size() >= maxEntries) {
-      evictIfNeeded(now);
+      evictToMax(now, maxEntries - 1);
     }
     AtomicReference<ClaimResult> outcome = new AtomicReference<>();
     records.compute(
@@ -73,7 +75,11 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
               new byte[0],
               now.plus(ttl));
         });
-    return Objects.requireNonNull(outcome.get());
+    ClaimResult result = Objects.requireNonNull(outcome.get());
+    if (result instanceof ClaimResult.Acquired && records.size() > maxEntries) {
+      evictToMax(now, maxEntries);
+    }
+    return result;
   }
 
   @Override
@@ -125,6 +131,9 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
               body,
               now.plus(ttl));
         });
+    if (records.size() > maxEntries) {
+      evictToMax(now, maxEntries);
+    }
   }
 
   @Override
@@ -159,26 +168,44 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
     return records.size();
   }
 
-  private void evictIfNeeded(Instant now) {
-    int sampled = 0;
+  private void evictToMax(Instant now, int targetMax) {
+    evictionLock.lock();
+    try {
+      if (records.size() <= targetMax) {
+        return;
+      }
+      Iterator<Map.Entry<String, IdempotencyRecord>> it = records.entrySet().iterator();
+      while (it.hasNext()) {
+        if (!now.isBefore(it.next().getValue().expiresAt())) {
+          it.remove();
+        }
+      }
+      while (records.size() > targetMax) {
+        if (!evictEarliestCompleted()) {
+          break;
+        }
+      }
+    } finally {
+      evictionLock.unlock();
+    }
+  }
+
+  private boolean evictEarliestCompleted() {
     String earliestKey = null;
+    IdempotencyRecord earliestRecord = null;
     Instant earliest = Instant.MAX;
-    Iterator<Map.Entry<String, IdempotencyRecord>> it = records.entrySet().iterator();
-    while (it.hasNext() && sampled < 32) {
-      Map.Entry<String, IdempotencyRecord> entry = it.next();
+    for (Map.Entry<String, IdempotencyRecord> entry : records.entrySet()) {
       IdempotencyRecord record = entry.getValue();
-      if (!now.isBefore(record.expiresAt())) {
-        it.remove();
-      } else if (record.state() != IdempotencyRecord.State.IN_PROGRESS
+      if (record.state() != IdempotencyRecord.State.IN_PROGRESS
           && record.expiresAt().isBefore(earliest)) {
         earliest = record.expiresAt();
         earliestKey = entry.getKey();
+        earliestRecord = record;
       }
-      sampled++;
     }
-    if (records.size() >= maxEntries && earliestKey != null) {
-      records.remove(earliestKey);
-    }
+    return earliestKey != null
+        && earliestRecord != null
+        && records.remove(earliestKey, earliestRecord);
   }
 
   private static void validateTtl(Duration ttl) {

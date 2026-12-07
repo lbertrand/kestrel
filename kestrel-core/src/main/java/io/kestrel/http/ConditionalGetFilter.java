@@ -16,8 +16,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ConditionalGetFilter implements KestrelFilter {
 
+  private static final int DEFAULT_MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
+
   private final @Nullable CacheControl cacheControl;
   private final boolean etagEnabled;
+  private final int maxCaptureBytes;
   private final @Nullable String routeMethod;
   private final @Nullable List<String> routeSegments;
   private final @Nullable String pathPrefix;
@@ -25,6 +28,7 @@ public final class ConditionalGetFilter implements KestrelFilter {
   private ConditionalGetFilter(Builder builder) {
     this.cacheControl = builder.cacheControl;
     this.etagEnabled = builder.etagEnabled;
+    this.maxCaptureBytes = builder.maxCaptureBytes;
     this.routeMethod = builder.routeMethod;
     this.routeSegments = builder.routeSegments;
     this.pathPrefix = builder.pathPrefix;
@@ -41,7 +45,7 @@ public final class ConditionalGetFilter implements KestrelFilter {
       chain.next();
       return;
     }
-    CapturingResponse captured = CapturingResponse.wrapping(response);
+    CapturingResponse captured = CapturingResponse.wrapping(response, maxCaptureBytes);
     chain.next(request, captured);
     if (captured.isPassThrough()) {
       return;
@@ -64,6 +68,7 @@ public final class ConditionalGetFilter implements KestrelFilter {
       if (etag != null && etag.matches(request)) {
         captured.removeHeader(HttpHeaderNames.CONTENT_TYPE);
         captured.removeHeader(HttpHeaderNames.CONTENT_LENGTH);
+        captured.removeHeader(HttpHeaderNames.CONTENT_ENCODING);
         captured.status(304);
         captured.flushBytesTo(response, new byte[0]);
         return;
@@ -110,11 +115,24 @@ public final class ConditionalGetFilter implements KestrelFilter {
 
     private @Nullable CacheControl cacheControl;
     private boolean etagEnabled = true;
+    private int maxCaptureBytes = DEFAULT_MAX_CAPTURE_BYTES;
     private @Nullable String routeMethod;
     private @Nullable List<String> routeSegments;
     private @Nullable String pathPrefix;
 
     private Builder() {}
+
+    /**
+     * Sets the maximum captured response body size in bytes before switching to pass-through
+     * streaming (default 4 MiB).
+     */
+    public Builder maxCaptureBytes(int maxCaptureBytes) {
+      if (maxCaptureBytes <= 0) {
+        throw new IllegalArgumentException("maxCaptureBytes must be > 0");
+      }
+      this.maxCaptureBytes = maxCaptureBytes;
+      return this;
+    }
 
     /** Sets the default {@link CacheControl} header policy to emit when absent. */
     public Builder cacheControl(@Nullable CacheControl cacheControl) {

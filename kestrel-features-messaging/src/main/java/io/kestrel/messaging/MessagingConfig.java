@@ -124,9 +124,9 @@ public final class MessagingConfig {
         clientIdSuffix != null && !clientIdSuffix.isBlank()
             ? clientId + "-" + clientIdSuffix
             : clientId);
-    props.put("enable.auto.commit", "false");
     props.put("auto.offset.reset", "earliest");
     props.putAll(properties);
+    props.put("enable.auto.commit", "false");
     return props;
   }
 
@@ -165,21 +165,21 @@ public final class MessagingConfig {
       return this;
     }
 
-    /** Sets the consumer poll timeout. */
+    /** Sets the consumer poll timeout (must be {@code >= 1ms}). */
     public Builder pollTimeout(Duration pollTimeout) {
       Objects.requireNonNull(pollTimeout, "pollTimeout must not be null");
-      if (pollTimeout.isZero() || pollTimeout.isNegative()) {
-        throw new IllegalArgumentException("pollTimeout must be positive: " + pollTimeout);
+      if (pollTimeout.isZero() || pollTimeout.isNegative() || pollTimeout.toMillis() < 1L) {
+        throw new IllegalArgumentException("pollTimeout must be >= 1ms: " + pollTimeout);
       }
       this.pollTimeout = pollTimeout;
       return this;
     }
 
-    /** Sets the synchronous producer send timeout. */
+    /** Sets the synchronous producer send timeout (must be {@code >= 1ms}). */
     public Builder sendTimeout(Duration sendTimeout) {
       Objects.requireNonNull(sendTimeout, "sendTimeout must not be null");
-      if (sendTimeout.isZero() || sendTimeout.isNegative()) {
-        throw new IllegalArgumentException("sendTimeout must be positive: " + sendTimeout);
+      if (sendTimeout.isZero() || sendTimeout.isNegative() || sendTimeout.toMillis() < 1L) {
+        throw new IllegalArgumentException("sendTimeout must be >= 1ms: " + sendTimeout);
       }
       this.sendTimeout = sendTimeout;
       return this;

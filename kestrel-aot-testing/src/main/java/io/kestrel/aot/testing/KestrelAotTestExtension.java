@@ -42,7 +42,9 @@ public class KestrelAotTestExtension
     if (usesPerTestServer(context)) {
       return;
     }
-    startServer(context, collectOverrides(context.getRequiredTestClass(), null));
+    startServer(
+        context,
+        collectOverrides(context.getRequiredTestClass(), context.getTestInstance().orElse(null)));
   }
 
   @Override
@@ -90,9 +92,15 @@ public class KestrelAotTestExtension
 
   private void stopServer(ExtensionContext context) {
     Kestrel kestrel = context.getStore(NAMESPACE).remove(SERVER_KEY, Kestrel.class);
-    context.getStore(NAMESPACE).remove(CLIENT_KEY, KestrelClient.class);
-    if (kestrel != null) {
-      kestrel.stop();
+    KestrelClient client = context.getStore(NAMESPACE).remove(CLIENT_KEY, KestrelClient.class);
+    try {
+      if (client != null) {
+        client.close();
+      }
+    } finally {
+      if (kestrel != null) {
+        kestrel.stop();
+      }
     }
   }
 
@@ -101,9 +109,13 @@ public class KestrelAotTestExtension
     if (lifecycle.isPresent() && lifecycle.get() == TestInstance.Lifecycle.PER_CLASS) {
       return false;
     }
-    for (Field field : context.getRequiredTestClass().getDeclaredFields()) {
-      if (field.isAnnotationPresent(MockBean.class) && !Modifier.isStatic(field.getModifiers())) {
-        return true;
+    for (Class<?> c = context.getRequiredTestClass();
+        c != null && c != Object.class;
+        c = c.getSuperclass()) {
+      for (Field field : c.getDeclaredFields()) {
+        if (field.isAnnotationPresent(MockBean.class) && !Modifier.isStatic(field.getModifiers())) {
+          return true;
+        }
       }
     }
     return false;
@@ -120,25 +132,32 @@ public class KestrelAotTestExtension
 
   private static Map<Class<?>, Object> collectOverrides(
       Class<?> testClass, @Nullable Object testInstance) throws IllegalAccessException {
+    java.util.List<Class<?>> hierarchy = new java.util.ArrayList<>();
+    for (Class<?> c = testClass; c != null && c != Object.class; c = c.getSuperclass()) {
+      hierarchy.add(c);
+    }
+    java.util.Collections.reverse(hierarchy);
     Map<Class<?>, Object> overrides = new LinkedHashMap<>();
-    for (Field field : testClass.getDeclaredFields()) {
-      if (!field.isAnnotationPresent(MockBean.class)) {
-        continue;
+    for (Class<?> c : hierarchy) {
+      for (Field field : c.getDeclaredFields()) {
+        if (!field.isAnnotationPresent(MockBean.class)) {
+          continue;
+        }
+        boolean isStatic = Modifier.isStatic(field.getModifiers());
+        if (!isStatic && testInstance == null) {
+          continue;
+        }
+        field.setAccessible(true);
+        Object target = isStatic ? null : testInstance;
+        Object value = field.get(target);
+        if (value == null) {
+          throw new IllegalStateException(
+              "@MockBean field '"
+                  + field.getName()
+                  + "' must be initialized with a fake or stub instance");
+        }
+        overrides.put(field.getType(), value);
       }
-      boolean isStatic = Modifier.isStatic(field.getModifiers());
-      if (!isStatic && testInstance == null) {
-        continue;
-      }
-      field.setAccessible(true);
-      Object target = isStatic ? null : testInstance;
-      Object value = field.get(target);
-      if (value == null) {
-        throw new IllegalStateException(
-            "@MockBean field '"
-                + field.getName()
-                + "' must be initialized with a fake or stub instance");
-      }
-      overrides.put(field.getType(), value);
     }
     return overrides;
   }

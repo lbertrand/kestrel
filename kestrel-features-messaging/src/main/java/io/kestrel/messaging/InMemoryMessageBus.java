@@ -125,12 +125,26 @@ public final class InMemoryMessageBus implements MessagePublisher, LifecycleComp
     if (entries == null || entries.isEmpty()) {
       return;
     }
-    for (SubscriptionEntry entry : entries) {
-      if (async) {
+    if (async) {
+      for (SubscriptionEntry entry : entries) {
         dispatchAsync(normalized, entry, message, traceContext);
-      } else {
-        invokeHandler(entry.handler(), message, traceContext);
       }
+      return;
+    }
+    MessagingException firstFailure = null;
+    for (SubscriptionEntry entry : entries) {
+      try {
+        invokeHandler(entry.handler(), message, traceContext);
+      } catch (MessagingException failure) {
+        if (firstFailure == null) {
+          firstFailure = failure;
+        } else {
+          firstFailure.addSuppressed(failure);
+        }
+      }
+    }
+    if (firstFailure != null) {
+      throw firstFailure;
     }
   }
 
@@ -169,10 +183,16 @@ public final class InMemoryMessageBus implements MessagePublisher, LifecycleComp
         return;
       }
       activeAsyncThreads.add(thread);
+      try {
+        thread.start();
+      } catch (Throwable startFailure) {
+        activeAsyncThreads.remove(thread);
+        signalIfDrained();
+        throw startFailure;
+      }
     } finally {
       drainLock.unlock();
     }
-    thread.start();
   }
 
   private static void invokeAsyncWithPermit(

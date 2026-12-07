@@ -259,40 +259,34 @@ public final class TaskScope implements AutoCloseable {
   /**
    * Registers an additional {@link ScopedValue} (for example {@code SecurityContext.CURRENT}) to be
    * inherited by all subtasks forked from this scope.
-   *
-   * @param key Scoped value key to capture from the current thread if bound.
-   * @param <V> Scoped value type.
-   * @return This scope for chaining.
    */
   public <V> TaskScope inherit(ScopedValue<V> key) {
-    if (closed.get()) {
-      throw new IllegalStateException("TaskScope is already closed");
-    }
-    if (forkedAny.get()) {
-      throw new IllegalStateException("inherit() must be called before fork()");
-    }
-    scopedBindings.capture(key);
-    return this;
-  }
-
-  /**
-   * Forks {@code task} onto a new virtual thread bound to the captured {@link ScopedValue}
-   * bindings.
-   *
-   * @param task Callable to execute concurrently.
-   * @param <T> Subtask result type.
-   * @return Handle to the forked {@link Subtask}.
-   */
-  public <T> Subtask<T> fork(Callable<T> task) {
-    Objects.requireNonNull(task, "task must not be null");
-    VirtualSubtask<T> subtask = new VirtualSubtask<>();
     lock.lock();
     try {
       if (closed.get()) {
         throw new IllegalStateException("TaskScope is already closed");
       }
-      if (joined.get()) {
-        throw new IllegalStateException("Cannot fork after join() has been called");
+      if (forkedAny.get()) {
+        throw new IllegalStateException("inherit() must be called before fork()");
+      }
+      scopedBindings.capture(key);
+      return this;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** Forks {@code task} onto a new virtual thread bound to the captured {@link ScopedValue}s. */
+  public <T> Subtask<T> fork(Callable<T> task) {
+    Objects.requireNonNull(task, "task must not be null");
+    VirtualSubtask<T> subtask = new VirtualSubtask<>();
+    lock.lock();
+    try {
+      if (closed.get() || joined.get()) {
+        throw new IllegalStateException(
+            closed.get()
+                ? "TaskScope is already closed"
+                : "Cannot fork after join() has been called");
       }
       forkedAny.set(true);
       subtasks.add(subtask);
@@ -301,17 +295,22 @@ public final class TaskScope implements AutoCloseable {
         return subtask;
       }
       inFlight.incrementAndGet();
+      Thread thread =
+          Thread.ofVirtual()
+              .name("kestrel-task-", THREAD_SEQUENCE.incrementAndGet())
+              .unstarted(() -> scopedBindings.runInScope(() -> executeSubtask(subtask, task)));
+      subtask.setThread(thread);
+      try {
+        thread.start();
+      } catch (Throwable failure) {
+        inFlight.decrementAndGet();
+        doneCondition.signalAll();
+        throw failure;
+      }
+      return subtask;
     } finally {
       lock.unlock();
     }
-    long id = THREAD_SEQUENCE.incrementAndGet();
-    Thread thread =
-        Thread.ofVirtual()
-            .name("kestrel-task-", id)
-            .unstarted(() -> scopedBindings.runInScope(() -> executeSubtask(subtask, task)));
-    subtask.setThread(thread);
-    thread.start();
-    return subtask;
   }
 
   /**
@@ -397,8 +396,16 @@ public final class TaskScope implements AutoCloseable {
     }
   }
 
+  private static long saturateNanos(Duration duration) {
+    try {
+      return duration.toNanos();
+    } catch (ArithmeticException overflow) {
+      return Long.MAX_VALUE;
+    }
+  }
+
   private boolean awaitCompletion() {
-    long deadlineNanos = timeout != null ? System.nanoTime() + timeout.toNanos() : 0L;
+    long deadlineNanos = timeout != null ? System.nanoTime() + saturateNanos(timeout) : 0L;
     InterruptedException interrupted = null;
     boolean timedOut = false;
     lock.lock();

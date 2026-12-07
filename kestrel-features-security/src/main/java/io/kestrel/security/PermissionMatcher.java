@@ -20,12 +20,6 @@ final class PermissionMatcher {
     if ("*".equals(granted) || granted.equals(required)) {
       return true;
     }
-    if (granted.endsWith(":*")) {
-      String prefix = granted.substring(0, granted.length() - 1);
-      if (required.startsWith(prefix)) {
-        return true;
-      }
-    }
     if (granted.indexOf('*') < 0) {
       return false;
     }
@@ -42,21 +36,41 @@ final class PermissionMatcher {
       int requiredColon = required.indexOf(':', requiredStart);
       int grantedEnd = grantedColon < 0 ? grantedLen : grantedColon;
       int requiredEnd = requiredColon < 0 ? requiredLen : requiredColon;
-      if (!matchesSegment(
+      if (!isValidSegmentPair(
           granted, grantedStart, grantedEnd, required, requiredStart, requiredEnd)) {
         return false;
       }
-      boolean grantedHasMore = grantedColon >= 0;
-      boolean requiredHasMore = requiredColon >= 0;
-      if (grantedHasMore != requiredHasMore) {
-        return false;
+      if (grantedColon < 0) {
+        return isTailMatch(granted, grantedStart, grantedEnd, requiredColon >= 0);
       }
-      if (!grantedHasMore) {
-        return true;
+      if (requiredColon < 0) {
+        return false;
       }
       grantedStart = grantedColon + 1;
       requiredStart = requiredColon + 1;
     }
+  }
+
+  private static boolean isValidSegmentPair(
+      String granted,
+      int grantedStart,
+      int grantedEnd,
+      String required,
+      int requiredStart,
+      int requiredEnd) {
+    if (grantedEnd == grantedStart || requiredEnd == requiredStart) {
+      return false;
+    }
+    return matchesSegment(granted, grantedStart, grantedEnd, required, requiredStart, requiredEnd);
+  }
+
+  private static boolean isTailMatch(
+      String granted, int grantedStart, int grantedEnd, boolean requiredHasMore) {
+    return isWildcard(granted, grantedStart, grantedEnd) || !requiredHasMore;
+  }
+
+  private static boolean isWildcard(String value, int start, int end) {
+    return end - start == 1 && value.charAt(start) == '*';
   }
 
   private static boolean matchesSegment(

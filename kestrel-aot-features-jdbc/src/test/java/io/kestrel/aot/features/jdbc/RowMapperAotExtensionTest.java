@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -168,7 +168,7 @@ class RowMapperAotExtensionTest {
     Compilation blankColResult =
         javac().withProcessors(new KestrelAotProcessor()).compile(blankColumn);
     assertThat(blankColResult).failed();
-    assertThat(blankColResult).hadErrorContaining("@Column value must not be blank");
+    assertThat(blankColResult).hadErrorContaining("@Column value must be a valid SQL identifier");
 
     JavaFileObject unsupportedField =
         JavaFileObjects.forSourceString(

@@ -139,10 +139,10 @@ class RateLimiterIntegrationTest {
     try {
       KestrelClient client = new KestrelClient(server.actualPort());
 
-      // IP key with X-Forwarded-For
+      // IP key with X-Forwarded-For (right-to-left 1 trusted proxy hop selects 203.0.113.10)
       client
           .get("/ip/ping")
-          .header(HttpHeaderNames.X_FORWARDED_FOR, "203.0.113.10, 10.0.0.1")
+          .header(HttpHeaderNames.X_FORWARDED_FOR, "198.51.100.99, 203.0.113.10")
           .exchange()
           .expectStatus(200)
           .expectHeader(RateLimiter.HEADER_LIMIT, "2")

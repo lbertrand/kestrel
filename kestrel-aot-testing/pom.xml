@@ -40,7 +40,7 @@
                     <execution>
                         <id>add-test-classpath-elements</id>
                         <goals>
-                            <goal>add-resource</goal>
+                            <goal>add-test-resource</goal>
                         </goals>
                         <phase>generate-test-sources</phase>
                         <configuration>

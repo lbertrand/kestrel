@@ -211,7 +211,7 @@ public class LocksAotExtension extends AbstractKestrelAotExtension {
       mb.addParameter(ParameterSpec.builder(TypeName.get(param.asType()), name).build());
     }
     CodeBlock call =
-        CodeBlock.of("delegate.$L($L)", method.getSimpleName(), String.join(", ", argNames));
+        CodeBlock.of("this.delegate.$L($L)", method.getSimpleName(), String.join(", ", argNames));
     emitLockBody(mb, lm, method.getReturnType(), call);
     return mb.build();
   }
@@ -223,10 +223,10 @@ public class LocksAotExtension extends AbstractKestrelAotExtension {
     if (lm.onBusy() == BusyPolicy.SKIP) {
       if (isVoid) {
         mb.addStatement(
-            "lockManager.tryWithLockVoid($S, $L, () -> $L)", lm.lockName(), leaseExpr, call);
+            "this.lockManager.tryWithLockVoid($S, $L, () -> $L)", lm.lockName(), leaseExpr, call);
       } else {
         mb.addStatement(
-            "return lockManager.tryWithLock($S, $L, () -> $L).orElse($T.empty())",
+            "return this.lockManager.tryWithLock($S, $L, () -> $L).orElse($T.empty())",
             lm.lockName(),
             leaseExpr,
             call,
@@ -237,14 +237,14 @@ public class LocksAotExtension extends AbstractKestrelAotExtension {
     CodeBlock waitExpr = DurationSupport.toCodeBlock(lm.waitTimeout());
     if (isVoid) {
       mb.addStatement(
-          "lockManager.withLockVoid($S, $L, $L, () -> $L)",
+          "this.lockManager.withLockVoid($S, $L, $L, () -> $L)",
           lm.lockName(),
           leaseExpr,
           waitExpr,
           call);
     } else {
       mb.addStatement(
-          "return lockManager.withLock($S, $L, $L, () -> $L)",
+          "return this.lockManager.withLock($S, $L, $L, () -> $L)",
           lm.lockName(),
           leaseExpr,
           waitExpr,

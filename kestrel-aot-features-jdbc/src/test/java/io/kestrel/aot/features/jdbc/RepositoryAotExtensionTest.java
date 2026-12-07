@@ -13,7 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 import io.kestrel.jdbc.CrudRepository;
 import io.kestrel.jdbc.Database;
 import io.kestrel.jdbc.DatabaseConfig;

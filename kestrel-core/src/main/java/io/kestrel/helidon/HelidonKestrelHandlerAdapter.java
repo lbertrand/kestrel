@@ -147,6 +147,7 @@ class HelidonKestrelHandlerAdapter {
     private KestrelRequest currentRequest;
     private KestrelResponse currentResponse;
     private int index;
+    private boolean exceptionAttempted;
 
     FilterChainImpl(
         HelidonKestrelHandlerAdapter adapter,
@@ -180,6 +181,8 @@ class HelidonKestrelHandlerAdapter {
         this.currentResponse = nextResponse;
         try {
           current.filter(nextRequest, nextResponse, this);
+        } catch (Throwable ex) {
+          handleFilterFailure(ex, nextRequest, nextResponse);
         } finally {
           this.currentRequest = prevReq;
           this.currentResponse = prevRes;
@@ -188,17 +191,32 @@ class HelidonKestrelHandlerAdapter {
         try {
           dispatchHandler(handler, nextRequest, nextResponse, config);
         } catch (Throwable ex) {
+          exceptionAttempted = true;
           if (!adapter.tryMapException(scopedMappers, ex, nextRequest, nextResponse)) {
-            if (ex instanceof RuntimeException runtime) {
-              throw runtime;
-            }
-            if (ex instanceof Error err) {
-              throw err;
-            }
-            throw new RuntimeException(ex);
+            rethrowRuntimeOrError(ex);
           }
         }
       }
+    }
+
+    private void handleFilterFailure(Throwable ex, KestrelRequest req, KestrelResponse res) {
+      if (!exceptionAttempted) {
+        exceptionAttempted = true;
+        if (adapter.tryMapException(scopedMappers, ex, req, res)) {
+          return;
+        }
+      }
+      rethrowRuntimeOrError(ex);
+    }
+
+    private static void rethrowRuntimeOrError(Throwable ex) {
+      if (ex instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (ex instanceof Error err) {
+        throw err;
+      }
+      throw new RuntimeException(ex);
     }
   }
 
@@ -207,8 +225,14 @@ class HelidonKestrelHandlerAdapter {
       throw new IllegalStateException("ResponseHandler returned null");
     }
     res.status(result.status());
-    if (!result.headers().isEmpty()) {
-      result.headers().forEach(res::header);
+    var allHeaders = result.allHeaders();
+    if (!allHeaders.isEmpty()) {
+      allHeaders.forEach(
+          (name, values) -> {
+            for (String value : values) {
+              res.header(name, value);
+            }
+          });
     }
     Object body = result.body();
     if (body == null) {

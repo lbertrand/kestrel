@@ -51,7 +51,7 @@ final class RepositoryClassGenerator {
   JavaFile generate(RepoSpec spec) {
     TypeElement iface = spec.interfaceType();
     String pkg = processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
-    ClassName implClass = ClassName.get(pkg, iface.getSimpleName() + "_Impl");
+    ClassName implClass = ClassName.get(pkg, ElementSupport.enclosingSafeName(iface, "_Impl"));
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(implClass.simpleName())
@@ -137,7 +137,7 @@ final class RepositoryClassGenerator {
     }
 
     String opsTarget =
-        spec.txParam() != null ? spec.txParam().getSimpleName().toString() : "operations";
+        spec.txParam() != null ? spec.txParam().getSimpleName().toString() : "this.operations";
     CodeBlock argsCode = buildArgsCode(spec.boundArgs());
     emitMethodBody(mb, spec, sqlConst, opsTarget, argsCode);
     typeBuilder.addMethod(mb.build());
@@ -231,7 +231,7 @@ final class RepositoryClassGenerator {
       CodeBlock argsCode) {
     if ("java.util.OptionalLong".equals(retType.toString())) {
       mb.addStatement(
-          "return $L.queryOne($L, row -> row.getNullableLong($S)$L)"
+          "return $L.queryOne($L, kestrelRow -> kestrelRow.getNullableLong($S)$L)"
               + ".map($T::of).orElseGet($T::empty)",
           opsTarget,
           sqlConst,
@@ -249,7 +249,7 @@ final class RepositoryClassGenerator {
             default -> "getString";
           };
       mb.addStatement(
-          "return $L.queryOne($L, row -> row.$L($S)$L)",
+          "return $L.queryOne($L, kestrelRow -> kestrelRow.$L($S)$L)",
           opsTarget,
           sqlConst,
           reader,
@@ -265,7 +265,7 @@ final class RepositoryClassGenerator {
           default -> "getString";
         };
     mb.addStatement(
-        "return $L.queryOne($L, row -> row.$L($S)$L).orElseThrow(() -> new $T($S))",
+        "return $L.queryOne($L, kestrelRow -> kestrelRow.$L($S)$L).orElseThrow(() -> new $T($S))",
         opsTarget,
         sqlConst,
         reader,

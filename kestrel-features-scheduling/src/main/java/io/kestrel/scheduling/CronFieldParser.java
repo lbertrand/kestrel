@@ -67,15 +67,27 @@ final class CronFieldParser {
     int slash = part.indexOf('/');
     String rangeStr = slash < 0 ? part : part.substring(0, slash);
     int step = slash < 0 ? 1 : parseStep(part, slash);
+    int effectiveMax = max == 7 ? 6 : max;
     if ("*".equals(rangeStr)) {
-      return rangeMask(min, max, step, max);
+      return rangeMask(min, effectiveMax, step, max);
     }
     int dash = rangeStr.indexOf('-');
     if (dash < 0) {
       int value = resolveValue(rangeStr, min, max, names);
-      int end = slash < 0 ? value : max;
+      int end = slash < 0 ? value : effectiveMax;
       return rangeMask(value, end, step, max);
     }
+    return parseRange(rangeStr, dash, part, min, max, step, names);
+  }
+
+  private static long parseRange(
+      String rangeStr,
+      int dash,
+      String part,
+      int min,
+      int max,
+      int step,
+      Map<String, Integer> names) {
     String startStr = rangeStr.substring(0, dash);
     String endStr = rangeStr.substring(dash + 1);
     if (startStr.isEmpty() || endStr.isEmpty()) {
@@ -83,6 +95,9 @@ final class CronFieldParser {
     }
     int rangeStart = resolveValue(startStr, min, max, names);
     int rangeEnd = resolveValue(endStr, min, max, names);
+    if (max == 7 && rangeStart > 0 && rangeEnd == 0 && "SUN".equalsIgnoreCase(endStr)) {
+      rangeEnd = 7;
+    }
     if (rangeStart > rangeEnd) {
       throw new IllegalArgumentException("Cron range start exceeds end: " + part);
     }
@@ -124,14 +139,17 @@ final class CronFieldParser {
     if (token.isEmpty()) {
       throw new IllegalArgumentException("Empty number in cron field");
     }
-    int value = 0;
+    long value = 0L;
     for (int i = 0; i < token.length(); i++) {
       char c = token.charAt(i);
       if (c < '0' || c > '9') {
         throw new IllegalArgumentException("Invalid numeric token in cron field: " + token);
       }
-      value = value * 10 + (c - '0');
+      value = value * 10L + (c - '0');
+      if (value > Integer.MAX_VALUE) {
+        throw new IllegalArgumentException("Numeric token out of range in cron field: " + token);
+      }
     }
-    return value;
+    return (int) value;
   }
 }

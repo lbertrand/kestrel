@@ -141,7 +141,7 @@ class WebSocketsUnitTest {
     StubSession openA = new StubSession("a", true, sentA, new AtomicInteger(), false);
     StubSession openB = new StubSession("b", true, sentB, new AtomicInteger(), false);
     StubSession closed =
-        new StubSession("c", false, new AtomicReference<>(), new AtomicInteger(), false);
+        new StubSession("c", true, new AtomicReference<>(), new AtomicInteger(), false);
     StubSession failing =
         new StubSession("d", true, new AtomicReference<>(), new AtomicInteger(), true);
 
@@ -149,6 +149,7 @@ class WebSocketsUnitTest {
     rooms.join("lobby", openB);
     rooms.join("lobby", closed);
     rooms.join("lobby", failing);
+    closed.close(1000, "done");
     assertThat(rooms.roomSize("lobby")).isEqualTo(4);
 
     rooms.broadcast("lobby", "ping", STRING_WRITER);

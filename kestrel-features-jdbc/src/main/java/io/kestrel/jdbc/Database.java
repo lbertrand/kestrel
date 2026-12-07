@@ -123,7 +123,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
       return active.transaction().update(sql, params);
     }
     try (Connection conn = acquireWriterConnection()) {
-      return JdbcSupport.update(conn, sql, params);
+      return JdbcTransaction.executeStandaloneWrite(conn, c -> JdbcSupport.update(c, sql, params));
     } catch (SQLException e) {
       throw new DatabaseException("Failed to close JDBC connection", e);
     }
@@ -136,7 +136,8 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
       return active.transaction().insertAndReturnKey(sql, params);
     }
     try (Connection conn = acquireWriterConnection()) {
-      return JdbcSupport.insertAndReturnKey(conn, sql, params);
+      return JdbcTransaction.executeStandaloneWrite(
+          conn, c -> JdbcSupport.insertAndReturnKey(c, sql, params));
     } catch (SQLException e) {
       throw new DatabaseException("Failed to close JDBC connection", e);
     }
@@ -149,7 +150,8 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
       return active.transaction().batchUpdate(sql, batchParams);
     }
     try (Connection conn = acquireWriterConnection()) {
-      return JdbcSupport.batchUpdate(conn, sql, batchParams);
+      return JdbcTransaction.executeStandaloneWrite(
+          conn, c -> JdbcSupport.batchUpdate(c, sql, batchParams));
     } catch (SQLException e) {
       throw new DatabaseException("Failed to close JDBC connection", e);
     }
@@ -163,7 +165,12 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
       return;
     }
     try (Connection conn = acquireWriterConnection()) {
-      JdbcSupport.execute(conn, sql);
+      JdbcTransaction.executeStandaloneWrite(
+          conn,
+          c -> {
+            JdbcSupport.execute(c, sql);
+            return Boolean.TRUE;
+          });
     } catch (SQLException e) {
       throw new DatabaseException("Failed to close JDBC connection", e);
     }
@@ -177,6 +184,19 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
    */
   public QueryOperations writer() {
     return new WriterQueryOperations(this);
+  }
+
+  /**
+   * Executes {@code work} in a brand-new independent writer transaction, ignoring any outer ambient
+   * transaction bound to the current scope.
+   */
+  public <T> T inNewTransaction(Function<Transaction, T> work) {
+    Objects.requireNonNull(work, "work must not be null");
+    try (Connection conn = acquireWriterConnection()) {
+      return JdbcTransaction.runNew(this, conn, config.forbidSelectStar(), false, false, work);
+    } catch (SQLException e) {
+      throw new DatabaseException("Transaction failed: " + e.getMessage(), e);
+    }
   }
 
   /**
@@ -392,7 +412,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
 
   <T> List<T> queryOnWriter(String sql, RowMapper<T> mapper, Object... params) {
     TransactionContext.ActiveTx active = TransactionContext.currentFor(this);
-    if (active != null && (!active.readOnly() || readerDataSource == null)) {
+    if (active != null && !active.onReaderPool()) {
       return active.transaction().query(sql, mapper, params);
     }
     SqlGuard.validateQuery(sql, config.forbidSelectStar());
@@ -405,7 +425,7 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
 
   <T> Optional<T> queryOneOnWriter(String sql, RowMapper<T> mapper, Object... params) {
     TransactionContext.ActiveTx active = TransactionContext.currentFor(this);
-    if (active != null && (!active.readOnly() || readerDataSource == null)) {
+    if (active != null && !active.onReaderPool()) {
       return active.transaction().queryOne(sql, mapper, params);
     }
     SqlGuard.validateQuery(sql, config.forbidSelectStar());
@@ -423,15 +443,20 @@ public final class Database implements QueryOperations, LifecycleComponent, Auto
     }
     HikariDataSource targetDs =
         (readOnly && readerDataSource != null) ? readerDataSource : dataSource;
+    boolean onReaderPool = readOnly && readerDataSource != null;
     boolean forbidSelectStar =
         (readOnly && readerConfig != null)
             ? readerConfig.forbidSelectStar()
             : config.forbidSelectStar();
     try (Connection conn = acquireFrom(targetDs)) {
-      return JdbcTransaction.runNew(this, conn, forbidSelectStar, readOnly, work);
+      return JdbcTransaction.runNew(this, conn, forbidSelectStar, readOnly, onReaderPool, work);
     } catch (SQLException e) {
       throw new DatabaseException("Transaction failed: " + e.getMessage(), e);
     }
+  }
+
+  int maximumPoolSize() {
+    return config.maximumPoolSize();
   }
 
   private boolean readGuardFlag() {

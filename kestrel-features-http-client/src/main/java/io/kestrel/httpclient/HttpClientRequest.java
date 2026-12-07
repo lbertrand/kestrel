@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -37,7 +38,8 @@ public final class HttpClientRequest {
   private final String pathOrUrl;
   private final Map<String, String> pathParams = new LinkedHashMap<>();
   private final Map<String, List<String>> queryParams = new LinkedHashMap<>();
-  private final Map<String, String> headers = new LinkedHashMap<>();
+  private final Map<String, String> headersByLowerName = new LinkedHashMap<>();
+  private final Map<String, String> canonicalHeaderNames = new LinkedHashMap<>();
   private HttpRequest.BodyPublisher bodyPublisher = HttpRequest.BodyPublishers.noBody();
   private @Nullable String contentType;
   private Duration timeout;
@@ -53,14 +55,18 @@ public final class HttpClientRequest {
     this.timeout = config.requestTimeout();
     this.retryPolicy = config.retryPolicy();
     this.bulkhead = config.bulkhead();
-    this.headers.putAll(config.defaultHeaders());
+    config.defaultHeaders().forEach(this::putHeaderIgnoreCase);
   }
 
   /** Substitutes a {@code {name}} path placeholder with an URL-encoded value. */
   public HttpClientRequest pathParam(String name, Object value) {
     Objects.requireNonNull(name, "name must not be null");
     Objects.requireNonNull(value, "value must not be null");
-    this.pathParams.put(name, encodePathSegment(String.valueOf(value)));
+    String raw = String.valueOf(value);
+    if (".".equals(raw) || "..".equals(raw) || raw.indexOf('/') >= 0 || raw.indexOf('\\') >= 0) {
+      throw new IllegalArgumentException("Invalid pathParam segment: " + raw);
+    }
+    this.pathParams.put(name, encodePathSegment(raw));
     return this;
   }
 
@@ -73,13 +79,19 @@ public final class HttpClientRequest {
     return this;
   }
 
-  /** Sets a request header; {@code null} values are ignored. */
+  /** Sets a request header (case-insensitive); {@code null} values are ignored. */
   public HttpClientRequest header(String name, @Nullable String value) {
     Objects.requireNonNull(name, "name must not be null");
     if (value != null) {
-      this.headers.put(name, value);
+      putHeaderIgnoreCase(name, value);
     }
     return this;
+  }
+
+  private void putHeaderIgnoreCase(String name, String value) {
+    String lower = name.toLowerCase(Locale.ROOT);
+    canonicalHeaderNames.putIfAbsent(lower, name);
+    headersByLowerName.put(lower, value);
   }
 
   /** Sets the {@code Content-Type} header for this request. */
@@ -224,26 +236,22 @@ public final class HttpClientRequest {
             .method(method.name(), bodyPublisher);
     applyHeaders(builder);
     return ResilientHttpExecutor.execute(
-        jdkClient, builder.build(), method, retryPolicy, config.circuitBreaker(), bulkhead);
+        jdkClient, builder.build(), method, retryPolicy, bulkhead, config);
   }
 
   private void applyHeaders(HttpRequest.Builder builder) {
     if (contentType != null && !hasHeaderIgnoreCase(HttpHeaderNames.CONTENT_TYPE)) {
       builder.header(HttpHeaderNames.CONTENT_TYPE, contentType);
     }
-    headers.forEach(builder::header);
+    headersByLowerName.forEach(
+        (lower, value) -> builder.header(canonicalHeaderNames.getOrDefault(lower, lower), value));
     if (config.propagateTraceContext()) {
       TraceContext.injectIfPresent(this::hasHeaderIgnoreCase, builder::header);
     }
   }
 
   private boolean hasHeaderIgnoreCase(String target) {
-    for (String key : headers.keySet()) {
-      if (target.equalsIgnoreCase(key)) {
-        return true;
-      }
-    }
-    return false;
+    return headersByLowerName.containsKey(target.toLowerCase(Locale.ROOT));
   }
 
   private URI buildUri() {
@@ -269,10 +277,14 @@ public final class HttpClientRequest {
   }
 
   private String prependBaseUrl(String target) {
+    String base = config.baseUrl();
     if (target.startsWith("http://") || target.startsWith("https://")) {
+      if (base != null) {
+        throw new IllegalArgumentException(
+            "Absolute URL cannot override configured baseUrl: " + target);
+      }
       return target;
     }
-    String base = config.baseUrl();
     if (base == null) {
       throw new IllegalStateException("Relative path requires baseUrl: " + target);
     }

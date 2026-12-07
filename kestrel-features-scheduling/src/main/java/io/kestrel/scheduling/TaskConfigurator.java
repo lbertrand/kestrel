@@ -168,8 +168,8 @@ public final class TaskConfigurator {
   }
 
   private static void validatePositive(Duration duration, String label) {
-    if (duration.isZero() || duration.isNegative()) {
-      throw new IllegalArgumentException(label + " must be positive: " + duration);
+    if (duration.isZero() || duration.isNegative() || duration.toMillis() < 1L) {
+      throw new IllegalArgumentException(label + " must be >= 1ms: " + duration);
     }
   }
 

@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -37,8 +38,8 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
   private final Clock clock;
   private final ConcurrentHashMap<K, CacheEntry<V>> entries = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<K, InFlightLoad<V>> inFlight = new ConcurrentHashMap<>();
-  private final AtomicLong accessSequence = new AtomicLong();
   private final AtomicLong clearEpoch = new AtomicLong();
+  private final AtomicLong writeCounter = new AtomicLong();
   private final LongAdder hits = new LongAdder();
   private final LongAdder misses = new LongAdder();
   private final LongAdder coalescedMisses = new LongAdder();
@@ -121,8 +122,21 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
   public void put(K key, V value) {
     Objects.requireNonNull(key, "key must not be null");
     Objects.requireNonNull(value, "value must not be null");
-    long expiresAt = clock.millis() + ttlMillis;
-    entries.put(key, new CacheEntry<>(value, expiresAt, accessSequence.incrementAndGet()));
+    if (closed.get()) {
+      return;
+    }
+    InFlightLoad<V> load = inFlight.get(key);
+    if (load != null) {
+      load.invalidate();
+    }
+    long now = clock.millis();
+    maybeSweepExpiredOnWrite(now);
+    CacheEntry<V> fresh = new CacheEntry<>(value, now + ttlMillis, System.nanoTime());
+    entries.put(key, fresh);
+    if (closed.get()) {
+      entries.remove(key, fresh);
+      return;
+    }
     evictIfNeeded();
   }
 
@@ -213,8 +227,14 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
       entries.remove(key, entry);
       return null;
     }
-    entry.touch(accessSequence.incrementAndGet());
+    entry.touch(System.nanoTime());
     return entry.value();
+  }
+
+  private void maybeSweepExpiredOnWrite(long nowMillis) {
+    if ((writeCounter.incrementAndGet() & 0xFFL) == 0L) {
+      entries.entrySet().removeIf(entry -> entry.getValue().isExpired(nowMillis));
+    }
   }
 
   private void evictIfNeeded() {
@@ -226,37 +246,60 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
     int maxAttempts = maxSize + EVICTION_SAMPLE_SIZE;
     while (entries.size() > maxSize && attempts < maxAttempts) {
       attempts++;
-      if (!evictOneSampled(now)) {
+      if (evictOneSampled(now) == EvictOutcome.NOTHING_EVICTABLE) {
         break;
       }
     }
   }
 
-  private boolean evictOneSampled(long nowMillis) {
+  private EvictOutcome evictOneSampled(long nowMillis) {
     K victimKey = null;
     CacheEntry<V> victimEntry = null;
-    long oldestSeq = Long.MAX_VALUE;
+    long oldestNanos = 0L;
     Iterator<Map.Entry<K, CacheEntry<V>>> it = entries.entrySet().iterator();
+    skipRandomPrefix(it);
     int sampled = 0;
     while (it.hasNext() && sampled < EVICTION_SAMPLE_SIZE) {
       Map.Entry<K, CacheEntry<V>> candidate = it.next();
       CacheEntry<V> entry = candidate.getValue();
       if (entry.isExpired(nowMillis)) {
-        entries.remove(candidate.getKey(), entry);
-        return true;
+        return entries.remove(candidate.getKey(), entry)
+            ? EvictOutcome.EVICTED
+            : EvictOutcome.RACE_RETRY;
       }
-      if (entry.lastAccessSeq() < oldestSeq) {
-        oldestSeq = entry.lastAccessSeq();
+      if (victimEntry == null || (entry.lastAccessNanos() - oldestNanos) < 0L) {
+        oldestNanos = entry.lastAccessNanos();
         victimKey = candidate.getKey();
         victimEntry = entry;
       }
       sampled++;
     }
-    if (victimKey != null && victimEntry != null && entries.remove(victimKey, victimEntry)) {
-      evictions.increment();
-      return true;
+    if (victimEntry == null || victimKey == null) {
+      return EvictOutcome.NOTHING_EVICTABLE;
     }
-    return false;
+    if (entries.remove(victimKey, victimEntry)) {
+      evictions.increment();
+      return EvictOutcome.EVICTED;
+    }
+    return EvictOutcome.RACE_RETRY;
+  }
+
+  private void skipRandomPrefix(Iterator<Map.Entry<K, CacheEntry<V>>> it) {
+    int currentSize = entries.size();
+    if (currentSize <= EVICTION_SAMPLE_SIZE) {
+      return;
+    }
+    int skip = ThreadLocalRandom.current().nextInt(currentSize - EVICTION_SAMPLE_SIZE + 1);
+    while (skip > 0 && it.hasNext()) {
+      it.next();
+      skip--;
+    }
+  }
+
+  private enum EvictOutcome {
+    EVICTED,
+    RACE_RETRY,
+    NOTHING_EVICTABLE
   }
 
   private V executeLoad(K key, Callable<V> loader, InFlightLoad<V> created) {
@@ -273,8 +316,9 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
         throw new IllegalStateException("Cache loader returned null for key: " + key);
       }
       if (!closed.get() && !created.invalidated && clearEpoch.get() == startEpoch) {
-        CacheEntry<V> fresh =
-            new CacheEntry<>(loaded, clock.millis() + ttlMillis, accessSequence.incrementAndGet());
+        long now = clock.millis();
+        maybeSweepExpiredOnWrite(now);
+        CacheEntry<V> fresh = new CacheEntry<>(loaded, now + ttlMillis, System.nanoTime());
         entries.put(key, fresh);
         if (closed.get() || created.invalidated || clearEpoch.get() != startEpoch) {
           entries.remove(key, fresh);
@@ -335,24 +379,24 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
 
     private final V value;
     private final long expiresAtMillis;
-    private volatile long lastAccessSeq;
+    private volatile long lastAccessNanos;
 
-    private CacheEntry(V value, long expiresAtMillis, long lastAccessSeq) {
+    private CacheEntry(V value, long expiresAtMillis, long lastAccessNanos) {
       this.value = value;
       this.expiresAtMillis = expiresAtMillis;
-      this.lastAccessSeq = lastAccessSeq;
+      this.lastAccessNanos = lastAccessNanos;
     }
 
     V value() {
       return value;
     }
 
-    long lastAccessSeq() {
-      return lastAccessSeq;
+    long lastAccessNanos() {
+      return lastAccessNanos;
     }
 
-    void touch(long seq) {
-      this.lastAccessSeq = seq;
+    void touch(long nanos) {
+      this.lastAccessNanos = nanos;
     }
 
     boolean isExpired(long nowMillis) {
@@ -384,11 +428,11 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
       return this;
     }
 
-    /** Sets the entry time-to-live (must be positive, default {@code 5 minutes}). */
+    /** Sets the entry time-to-live (must be {@code >= 1ms}, default {@code 5 minutes}). */
     public Builder<K, V> ttl(Duration ttl) {
       Objects.requireNonNull(ttl, "ttl must not be null");
-      if (ttl.isZero() || ttl.isNegative()) {
-        throw new IllegalArgumentException("ttl must be positive");
+      if (ttl.isZero() || ttl.isNegative() || ttl.toMillis() < 1L) {
+        throw new IllegalArgumentException("ttl must be >= 1ms");
       }
       this.ttl = ttl;
       return this;

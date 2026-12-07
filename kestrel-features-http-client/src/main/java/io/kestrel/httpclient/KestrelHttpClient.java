@@ -31,8 +31,7 @@ public final class KestrelHttpClient implements LifecycleComponent, AutoCloseabl
         HttpClient.newBuilder()
             .executor(executor)
             .connectTimeout(config.connectTimeout())
-            .followRedirects(
-                config.followRedirects() ? HttpClient.Redirect.NORMAL : HttpClient.Redirect.NEVER)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
   }
 

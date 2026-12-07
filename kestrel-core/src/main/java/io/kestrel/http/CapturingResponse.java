@@ -36,6 +36,7 @@ public final class CapturingResponse implements KestrelResponse {
   private final ExposedByteArrayOutputStream buffer = new ExposedByteArrayOutputStream();
   private int statusCode = 200;
   private boolean passThrough;
+  private @Nullable OutputStream spilledOut;
 
   private CapturingResponse(
       @Nullable KestrelResponse delegate,
@@ -67,8 +68,19 @@ public final class CapturingResponse implements KestrelResponse {
    * streams directly through.
    */
   public static CapturingResponse wrapping(KestrelResponse delegate) {
+    return wrapping(delegate, Integer.MAX_VALUE);
+  }
+
+  /**
+   * Creates a {@link CapturingResponse} wrapping {@code delegate} that switches to immediate
+   * pass-through streaming once captured body bytes exceed {@code maxCaptureBytes}.
+   */
+  public static CapturingResponse wrapping(KestrelResponse delegate, int maxCaptureBytes) {
     Objects.requireNonNull(delegate, "delegate must not be null");
-    return new CapturingResponse(delegate, null, Integer.MAX_VALUE);
+    if (maxCaptureBytes <= 0) {
+      throw new IllegalArgumentException("maxCaptureBytes must be > 0");
+    }
+    return new CapturingResponse(delegate, null, maxCaptureBytes);
   }
 
   /**
@@ -77,9 +89,24 @@ public final class CapturingResponse implements KestrelResponse {
    */
   public static CapturingResponse wrapping(
       KestrelResponse delegate, BiPredicate<String, String> passThroughOnHeader) {
+    return wrapping(delegate, passThroughOnHeader, Integer.MAX_VALUE);
+  }
+
+  /**
+   * Creates a {@link CapturingResponse} wrapping {@code delegate} that switches to immediate
+   * pass-through when {@code passThroughOnHeader} matches or captured bytes exceed {@code
+   * maxCaptureBytes}.
+   */
+  public static CapturingResponse wrapping(
+      KestrelResponse delegate,
+      BiPredicate<String, String> passThroughOnHeader,
+      int maxCaptureBytes) {
     Objects.requireNonNull(delegate, "delegate must not be null");
     Objects.requireNonNull(passThroughOnHeader, "passThroughOnHeader must not be null");
-    return new CapturingResponse(delegate, passThroughOnHeader, Integer.MAX_VALUE);
+    if (maxCaptureBytes <= 0) {
+      throw new IllegalArgumentException("maxCaptureBytes must be > 0");
+    }
+    return new CapturingResponse(delegate, passThroughOnHeader, maxCaptureBytes);
   }
 
   @Override
@@ -133,9 +160,29 @@ public final class CapturingResponse implements KestrelResponse {
       delegate.send(body);
       return;
     }
-    putHeaderIfAbsent(HttpHeaderNames.CONTENT_TYPE, MimeTypes.TEXT_PLAIN);
+    if (delegate != null && buffer.length() == 0 && !hasHeader(HttpHeaderNames.CONTENT_TYPE)) {
+      putHeaderIfAbsent(HttpHeaderNames.CONTENT_TYPE, MimeTypes.TEXT_PLAIN);
+      if (shouldPassThrough(HttpHeaderNames.CONTENT_TYPE, MimeTypes.TEXT_PLAIN)) {
+        enablePassThrough();
+        delegate.send(body);
+        return;
+      }
+    } else {
+      putHeaderIfAbsent(HttpHeaderNames.CONTENT_TYPE, MimeTypes.TEXT_PLAIN);
+    }
     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-    ensureWithinLimit(bytes.length);
+    if (additionalExceedsLimit(bytes.length)) {
+      if (delegate != null) {
+        try (OutputStream out = spillToPassThrough()) {
+          out.write(bytes);
+        } catch (IOException e) {
+          throw MediaMappingException.serverWrite("Failed to write response body", e);
+        }
+        return;
+      }
+      throw new PayloadTooLargeException(
+          "Captured response body exceeds maximum size of " + maxBodyBytes + " bytes");
+    }
     buffer.writeBytes(bytes);
   }
 
@@ -147,18 +194,22 @@ public final class CapturingResponse implements KestrelResponse {
       return;
     }
     String contentType = writer.contentType();
-    if (contentType != null && !contentType.isBlank()) {
+    if (contentType != null && !contentType.isBlank() && !hasHeader(HttpHeaderNames.CONTENT_TYPE)) {
       header(HttpHeaderNames.CONTENT_TYPE, contentType);
     }
     if (passThrough && delegate != null) {
       try (OutputStream out = delegate.outputStream()) {
         writer.write(body, out);
       } catch (IOException e) {
-        throw new MediaMappingException("Failed to write response body", e);
+        throw MediaMappingException.serverWrite("Failed to write response body", e);
       }
       return;
     }
-    writer.write(body, outputStream());
+    try (OutputStream out = outputStream()) {
+      writer.write(body, out);
+    } catch (IOException e) {
+      throw MediaMappingException.serverWrite("Failed to write response body", e);
+    }
   }
 
   /** Returns whether this response switched to immediate pass-through streaming. */
@@ -170,18 +221,30 @@ public final class CapturingResponse implements KestrelResponse {
    * Returns the first captured header value for {@code name} (case-insensitive), or {@code null}.
    */
   public @Nullable String firstHeader(String name) {
+    Objects.requireNonNull(name, "name must not be null");
     List<String> values = headersByLowerName.get(name.toLowerCase(Locale.ROOT));
     return values == null || values.isEmpty() ? null : values.getFirst();
   }
 
+  /**
+   * Returns an unmodifiable list of all captured header values for {@code name} (case-insensitive).
+   */
+  public List<String> headers(String name) {
+    Objects.requireNonNull(name, "name must not be null");
+    List<String> values = headersByLowerName.get(name.toLowerCase(Locale.ROOT));
+    return values == null ? List.of() : Collections.unmodifiableList(values);
+  }
+
   /** Returns whether a header with {@code name} (case-insensitive) has been captured. */
   public boolean hasHeader(String name) {
+    Objects.requireNonNull(name, "name must not be null");
     List<String> values = headersByLowerName.get(name.toLowerCase(Locale.ROOT));
     return values != null && !values.isEmpty();
   }
 
   /** Removes all captured values for {@code name} (case-insensitive). */
   public void removeHeader(String name) {
+    Objects.requireNonNull(name, "name must not be null");
     String key = name.toLowerCase(Locale.ROOT);
     headersByLowerName.remove(key);
     canonicalHeaderNames.remove(key);
@@ -209,11 +272,11 @@ public final class CapturingResponse implements KestrelResponse {
   }
 
   /** Returns the backing buffer array (valid up to {@link #capturedBodyLength()}). */
-  public byte[] rawBodyBuffer() {
+  byte[] rawBodyBuffer() {
     return buffer.rawBuffer();
   }
 
-  /** Returns the number of captured body bytes currently in {@link #rawBodyBuffer()}. */
+  /** Returns the number of captured body bytes currently in the buffer. */
   public int capturedBodyLength() {
     return buffer.length();
   }
@@ -225,6 +288,7 @@ public final class CapturingResponse implements KestrelResponse {
 
   /** Flushes the captured status and multi-value headers with {@code body} to {@code target}. */
   public void flushBytesTo(KestrelResponse target, byte[] body) {
+    Objects.requireNonNull(body, "body must not be null");
     flushRangeTo(target, body, 0, body.length);
   }
 
@@ -245,6 +309,8 @@ public final class CapturingResponse implements KestrelResponse {
    * {@code target}.
    */
   public void flushRangeTo(KestrelResponse target, byte[] body, int offset, int length) {
+    Objects.requireNonNull(body, "body must not be null");
+    Objects.checkFromIndexSize(offset, length, body.length);
     flushHeadersTo(target);
     if (length == 0) {
       target.send();
@@ -253,7 +319,7 @@ public final class CapturingResponse implements KestrelResponse {
     try (OutputStream out = target.outputStream()) {
       out.write(body, offset, length);
     } catch (IOException e) {
-      throw new MediaMappingException("Failed to write response", e);
+      throw MediaMappingException.serverWrite("Failed to write response", e);
     }
   }
 
@@ -291,8 +357,25 @@ public final class CapturingResponse implements KestrelResponse {
     }
   }
 
+  private boolean additionalExceedsLimit(int additionalBytes) {
+    return additionalBytes > maxBodyBytes - buffer.length();
+  }
+
+  private OutputStream spillToPassThrough() throws IOException {
+    if (spilledOut == null) {
+      enablePassThrough();
+      OutputStream out = Objects.requireNonNull(delegate).outputStream();
+      if (buffer.length() > 0) {
+        out.write(buffer.rawBuffer(), 0, buffer.length());
+        buffer.reset();
+      }
+      spilledOut = out;
+    }
+    return spilledOut;
+  }
+
   private void ensureWithinLimit(int additionalBytes) {
-    if (additionalBytes > maxBodyBytes - buffer.length()) {
+    if (additionalExceedsLimit(additionalBytes)) {
       throw new PayloadTooLargeException(
           "Captured response body exceeds maximum size of " + maxBodyBytes + " bytes");
     }
@@ -305,19 +388,43 @@ public final class CapturingResponse implements KestrelResponse {
     }
 
     @Override
-    public void write(int b) {
-      ensureWithinLimit(1);
+    public void write(int b) throws IOException {
+      if (spilledOut != null) {
+        spilledOut.write(b);
+        return;
+      }
+      if (additionalExceedsLimit(1)) {
+        if (delegate != null) {
+          spillToPassThrough().write(b);
+          return;
+        }
+        ensureWithinLimit(1);
+      }
       buffer.write(b);
     }
 
     @Override
-    public void write(byte[] b, int off, int len) {
+    public void write(byte[] b, int off, int len) throws IOException {
       Objects.checkFromIndexSize(off, len, b.length);
-      ensureWithinLimit(len);
+      if (spilledOut != null) {
+        spilledOut.write(b, off, len);
+        return;
+      }
+      if (additionalExceedsLimit(len)) {
+        if (delegate != null) {
+          spillToPassThrough().write(b, off, len);
+          return;
+        }
+        ensureWithinLimit(len);
+      }
       buffer.write(b, off, len);
     }
 
     @Override
-    public void close() {}
+    public void close() throws IOException {
+      if (spilledOut != null) {
+        spilledOut.close();
+      }
+    }
   }
 }

@@ -45,17 +45,43 @@ class PackagingAndBomArchTest {
     assertThat(PomTestSupport.textOf(bomDoc, "packaging")).isEqualTo("pom");
     assertThat(PomTestSupport.directChildElements(bomDoc.getDocumentElement(), "dependencies"))
         .isEmpty();
-    assertThat(PomTestSupport.textOf(bomDoc, "version"))
-        .isEqualTo(PomTestSupport.textOf(rootDoc, "version"));
+    String rootVersion = PomTestSupport.textOf(rootDoc, "version");
+    assertThat(PomTestSupport.textOf(bomDoc, "version")).isEqualTo(rootVersion);
 
     Set<String> bomManaged = PomTestSupport.readArtifactIds(bomDoc, "dependencyManagement");
     assertThat(bomManaged).contains("avaje-jsonb-generator", "jspecify");
+
+    var bomVersions = PomTestSupport.readManagedDependencyVersions(bomDoc);
+    var rootVersions = PomTestSupport.readManagedDependencyVersions(rootDoc);
+    var rootProps = PomTestSupport.readProperties(rootDoc);
+    bomVersions.forEach(
+        (coord, ver) -> {
+          String resolved = resolveVersion(ver, rootVersion, rootProps);
+          if (coord.startsWith("io.kestrel:")) {
+            assertThat(resolved).as("BOM version for %s", coord).isEqualTo(rootVersion);
+          } else if (rootVersions.containsKey(coord)) {
+            assertThat(resolved)
+                .as("BOM version for %s", coord)
+                .isEqualTo(resolveVersion(rootVersions.get(coord), rootVersion, rootProps));
+          }
+        });
 
     for (String module : PomTestSupport.readValues(rootDoc, "module")) {
       if (!NON_PUBLISHABLE_MODULES.contains(module)) {
         assertThat(bomManaged).as("kestrel-bom should pin %s", module).contains(module);
       }
     }
+  }
+
+  private static String resolveVersion(
+      String raw, String projectVersion, java.util.Map<String, String> props) {
+    if ("${project.version}".equals(raw)) {
+      return projectVersion;
+    }
+    if (raw.startsWith("${") && raw.endsWith("}")) {
+      return props.getOrDefault(raw.substring(2, raw.length() - 1), raw);
+    }
+    return raw;
   }
 
   @Test

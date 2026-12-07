@@ -1,7 +1,9 @@
 package io.kestrel;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -29,6 +31,7 @@ public record ProblemDetail(
     @Nullable String instance,
     Map<String, @Nullable Object> extensions) {
 
+  private static final int MAX_EXTENSION_DEPTH = 32;
   private static final String DEFAULT_TYPE = "about:blank";
   private static final Set<String> RESERVED_KEYS =
       Set.of("type", "title", "status", "detail", "instance");
@@ -58,9 +61,31 @@ public record ProblemDetail(
       if (RESERVED_KEYS.contains(key)) {
         throw new IllegalArgumentException("extension key collides with RFC 9457 member: " + key);
       }
-      copy.put(key, entry.getValue());
+      copy.put(key, copyExtensionValue(entry.getValue(), 0));
     }
     return Collections.unmodifiableMap(copy);
+  }
+
+  private static @Nullable Object copyExtensionValue(@Nullable Object value, int depth) {
+    if (depth > MAX_EXTENSION_DEPTH) {
+      throw new IllegalArgumentException(
+          "extension nesting depth exceeds maximum of " + MAX_EXTENSION_DEPTH);
+    }
+    if (value instanceof List<?> list) {
+      List<@Nullable Object> copy = new ArrayList<>(list.size());
+      for (Object item : list) {
+        copy.add(copyExtensionValue(item, depth + 1));
+      }
+      return Collections.unmodifiableList(copy);
+    }
+    if (value instanceof Map<?, ?> map) {
+      Map<String, @Nullable Object> copy = new LinkedHashMap<>(map.size());
+      for (var entry : map.entrySet()) {
+        copy.put(String.valueOf(entry.getKey()), copyExtensionValue(entry.getValue(), depth + 1));
+      }
+      return Collections.unmodifiableMap(copy);
+    }
+    return value;
   }
 
   /**

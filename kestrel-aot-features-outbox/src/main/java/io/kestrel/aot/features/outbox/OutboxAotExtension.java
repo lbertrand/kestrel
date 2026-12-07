@@ -328,7 +328,7 @@ public class OutboxAotExtension extends AbstractKestrelAotExtension {
     if (pkg.isEmpty()) {
       pkg = GENERATED_DEFAULT_PACKAGE;
     }
-    String factoryName = spec.owner().getSimpleName() + "_OutboxFactory";
+    String factoryName = ElementSupport.enclosingSafeName(spec.owner(), "_OutboxFactory");
     MethodSpec beanMethod =
         MethodSpec.methodBuilder("outbox")
             .addAnnotation(Bean.class)

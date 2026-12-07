@@ -58,6 +58,9 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder port(int port) {
+    if (port < 0 || port > 65535) {
+      throw new IllegalArgumentException("port must be between 0 and 65535, got: " + port);
+    }
     this.port = port;
     return this;
   }
@@ -84,7 +87,11 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder shutdownTimeout(Duration duration) {
-    this.shutdownTimeout = Objects.requireNonNull(duration, "duration must not be null");
+    Objects.requireNonNull(duration, "duration must not be null");
+    if (duration.isNegative()) {
+      throw new IllegalArgumentException("shutdownTimeout must not be negative");
+    }
+    this.shutdownTimeout = duration;
     return this;
   }
 
@@ -128,7 +135,7 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder addComponent(LifecycleComponent component) {
-    this.components.add(component);
+    this.components.add(Objects.requireNonNull(component, "component must not be null"));
     return this;
   }
 
@@ -139,7 +146,7 @@ public abstract class KestrelBuilder {
    * @return This builder instance for chaining.
    */
   public KestrelBuilder feature(ServerFeature feature) {
-    this.serverFeatures.add(feature);
+    this.serverFeatures.add(Objects.requireNonNull(feature, "feature must not be null"));
     return this;
   }
 

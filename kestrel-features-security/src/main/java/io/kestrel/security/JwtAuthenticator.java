@@ -31,8 +31,10 @@ import org.jspecify.annotations.Nullable;
 public final class JwtAuthenticator implements Authenticator, LifecycleComponent, AutoCloseable {
 
   private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
-  private static final String BEARER_PREFIX = "Bearer ";
+  private static final String BEARER_WORD = "Bearer";
   private static final int MAX_TOKEN_LENGTH = 32_768;
+  private static final long MIN_EPOCH_SECOND = -10_000_000_000L;
+  private static final long MAX_EPOCH_SECOND = 253_402_300_799L;
 
   private final @Nullable Key staticKey;
   private final @Nullable JwksKeySource jwksSource;
@@ -40,6 +42,7 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
   private final @Nullable String audience;
   private final Duration clockSkew;
   private final Clock clock;
+  private final boolean requireExpiration;
   private final String[] rolesClaimSegments;
   private final String[] permissionsClaimSegments;
   private final RolePermissionResolver rolePermissionResolver;
@@ -50,7 +53,13 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
         builder.jwksUri != null
             ? new JwksKeySource(
                 builder.jwksUri,
-                builder.httpClient != null ? builder.httpClient : KestrelHttpClient.create(),
+                builder.httpClient != null
+                    ? builder.httpClient
+                    : KestrelHttpClient.create(
+                        KestrelHttpClient.builder()
+                            .maxResponseBodyBytes(1_048_576)
+                            .followRedirects(false)
+                            .build()),
                 builder.httpClient == null,
                 builder.jwksCacheTtl,
                 builder.jwksRefreshCooldown,
@@ -60,6 +69,7 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
     this.audience = builder.audience;
     this.clockSkew = builder.clockSkew;
     this.clock = builder.clock;
+    this.requireExpiration = builder.requireExpiration;
     this.rolesClaimSegments = splitDottedPath(builder.rolesClaim);
     this.permissionsClaimSegments = splitDottedPath(builder.permissionsClaim);
     this.rolePermissionResolver = builder.rolePermissionResolver;
@@ -101,13 +111,18 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
       return Optional.empty();
     }
     String rawHeader = header.get().trim();
-    if ("Bearer".equalsIgnoreCase(rawHeader)) {
+    if (BEARER_WORD.equalsIgnoreCase(rawHeader)) {
       throw new UnauthorizedException("Empty Bearer token");
     }
-    if (!rawHeader.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
+    if (rawHeader.length() <= BEARER_WORD.length()
+        || !rawHeader.regionMatches(true, 0, BEARER_WORD, 0, BEARER_WORD.length())) {
       return Optional.empty();
     }
-    String token = rawHeader.substring(BEARER_PREFIX.length()).trim();
+    char sep = rawHeader.charAt(BEARER_WORD.length());
+    if (sep != ' ' && sep != '\t') {
+      return Optional.empty();
+    }
+    String token = rawHeader.substring(BEARER_WORD.length() + 1).trim();
     if (token.isEmpty()) {
       throw new UnauthorizedException("Empty Bearer token");
     }
@@ -117,9 +132,12 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
   private Principal verifyAndExtract(String token) {
     String[] parts = splitJwt(token);
     Map<String, @Nullable Object> header = decodeJsonSegment(parts[0], "header");
+    if (header.containsKey("crit")) {
+      throw new UnauthorizedException("Unsupported critical JWT header");
+    }
     String alg = header.get("alg") instanceof String s ? s : "";
     String kid = header.get("kid") instanceof String s ? s : null;
-    Key key = resolveKey(kid);
+    Key key = resolveKey(kid, alg);
 
     byte[] signingInput = JwtSignatureVerifier.utf8(parts[0] + "." + parts[1]);
     byte[] signature = decodeBase64Url(parts[2], "signature");
@@ -133,31 +151,47 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
     return toPrincipal(claims);
   }
 
-  private Key resolveKey(@Nullable String kid) {
+  private Key resolveKey(@Nullable String kid, String tokenAlg) {
     if (jwksSource != null) {
-      return jwksSource
-          .resolveKey(kid)
-          .orElseThrow(() -> new UnauthorizedException("No matching JWK found"));
+      JwksKeySource.JwkEntry entry =
+          jwksSource
+              .resolveEntry(kid)
+              .orElseThrow(() -> new UnauthorizedException("No matching JWK found"));
+      if (entry.alg() != null && !entry.alg().equals(tokenAlg)) {
+        throw new UnauthorizedException("JWT alg does not match JWK alg");
+      }
+      return entry.key();
     }
     return Objects.requireNonNull(staticKey);
   }
 
   private void validateTimeClaims(Map<String, @Nullable Object> claims) {
     Instant now = clock.instant();
-    Object expObj = claims.get("exp");
-    if (expObj instanceof Number expNum) {
-      Instant exp = Instant.ofEpochSecond(expNum.longValue());
-      if (!now.minus(clockSkew).isBefore(exp)) {
+    if (claims.containsKey("exp")) {
+      long expEpoch = parseEpochSecond(claims.get("exp"), "exp");
+      if (!now.minus(clockSkew).isBefore(Instant.ofEpochSecond(expEpoch))) {
         throw new UnauthorizedException("JWT token expired");
       }
+    } else if (requireExpiration) {
+      throw new UnauthorizedException("Missing required JWT exp claim");
     }
-    Object nbfObj = claims.get("nbf");
-    if (nbfObj instanceof Number nbfNum) {
-      Instant nbf = Instant.ofEpochSecond(nbfNum.longValue());
-      if (now.plus(clockSkew).isBefore(nbf)) {
+    if (claims.containsKey("nbf")) {
+      long nbfEpoch = parseEpochSecond(claims.get("nbf"), "nbf");
+      if (now.plus(clockSkew).isBefore(Instant.ofEpochSecond(nbfEpoch))) {
         throw new UnauthorizedException("JWT token not yet valid");
       }
     }
+  }
+
+  private static long parseEpochSecond(@Nullable Object value, String claimName) {
+    if (!(value instanceof Number num)) {
+      throw new UnauthorizedException("Invalid JWT " + claimName + " claim");
+    }
+    double d = num.doubleValue();
+    if (!Double.isFinite(d) || d < MIN_EPOCH_SECOND || d > MAX_EPOCH_SECOND) {
+      throw new UnauthorizedException("Invalid JWT " + claimName + " claim");
+    }
+    return num.longValue();
   }
 
   private void validateIssuerAndAudience(Map<String, @Nullable Object> claims) {
@@ -329,6 +363,7 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
     private String rolesClaim = "roles";
     private String permissionsClaim = "permissions";
     private RolePermissionResolver rolePermissionResolver = roles -> Set.of();
+    private boolean requireExpiration;
 
     private Builder() {}
 
@@ -441,6 +476,12 @@ public final class JwtAuthenticator implements Authenticator, LifecycleComponent
     /** Configures an optional {@link RolePermissionResolver} expanding roles into permissions. */
     public Builder rolePermissionResolver(RolePermissionResolver resolver) {
       this.rolePermissionResolver = Objects.requireNonNull(resolver, "resolver must not be null");
+      return this;
+    }
+
+    /** Configures whether tokens must include an {@code exp} claim (default {@code false}). */
+    public Builder requireExpiration(boolean requireExpiration) {
+      this.requireExpiration = requireExpiration;
       return this;
     }
 

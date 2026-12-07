@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.stream.Collectors;
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -116,11 +116,11 @@ class JsonResponseReturnTest {
     routeProvider.contains("JsonCodec.of(OrderDto.class)");
     routeProvider.contains("MediaCodec<List<OrderDto>>");
     routeProvider.contains("JsonCodec.of(JsonTypes.listOf(OrderDto.class))");
-    routeProvider.contains("res.status(response.status());");
-    routeProvider.contains("response.headers().forEach(res::header);");
-    routeProvider.contains("if (response.body() != null)");
-    routeProvider.contains("res.send(response.body(), ORDER_DTO_ADAPTER);");
-    routeProvider.contains("res.send(response.body(), LIST_ORDER_DTO_ADAPTER);");
+    routeProvider.contains("res.status(kestrelResponse.status());");
+    routeProvider.contains("kestrelResponse.allHeaders().forEach(");
+    routeProvider.contains("if (kestrelResponse.body() != null)");
+    routeProvider.contains("res.send(kestrelResponse.body(), ORDER_DTO_ADAPTER);");
+    routeProvider.contains("res.send(kestrelResponse.body(), LIST_ORDER_DTO_ADAPTER);");
     routeProvider.contains("res.send();");
 
     var mapper =
@@ -130,10 +130,10 @@ class JsonResponseReturnTest {
     mapper.doesNotContain("io.avaje");
     mapper.contains("MediaCodec<ErrorDto>");
     mapper.contains("JsonCodec.of(ErrorDto.class)");
-    mapper.contains("res.status(response.status());");
-    mapper.contains("response.headers().forEach(res::header);");
-    mapper.contains("if (response.body() != null)");
-    mapper.contains("res.send(response.body(), ERROR_DTO_ADAPTER);");
+    mapper.contains("res.status(kestrelResponse.status());");
+    mapper.contains("kestrelResponse.allHeaders().forEach(");
+    mapper.contains("if (kestrelResponse.body() != null)");
+    mapper.contains("res.send(kestrelResponse.body(), ERROR_DTO_ADAPTER);");
     mapper.contains("res.send();");
   }
 }

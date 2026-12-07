@@ -3,6 +3,8 @@ package io.kestrel;
 import java.util.Map;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Service Provider Interface implemented by AOT-generated application bootstraps to construct a
  * configured {@link Kestrel} instance without runtime reflection.
@@ -25,7 +27,8 @@ public interface KestrelApplication {
    * @param overrides Optional map of bean type to replacement instance.
    * @return The configured {@link Kestrel} instance.
    */
-  default Kestrel createApp(Set<Class<?>> controllers, Map<Class<?>, Object> overrides) {
+  default Kestrel createApp(
+      @Nullable Set<Class<?>> controllers, @Nullable Map<Class<?>, Object> overrides) {
     return createApp();
   }
 }

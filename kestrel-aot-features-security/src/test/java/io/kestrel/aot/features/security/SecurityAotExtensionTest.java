@@ -4,7 +4,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.Compiler;
@@ -127,11 +127,11 @@ class SecurityAotExtensionTest {
     assertThat(compilation)
         .generatedSourceFile("com.example.SecRoutes_RouteProvider")
         .contentsAsUtf8String()
-        .contains("var principal = kestrelPrincipal");
+        .contains("var kestrelParam_principal = kestrelPrincipal");
     assertThat(compilation)
         .generatedSourceFile("com.example.SecRoutes_RouteProvider")
         .contentsAsUtf8String()
-        .contains("var principal = SecurityContext.current()");
+        .contains("var kestrelParam_principal = SecurityContext.current()");
   }
 
   @Test

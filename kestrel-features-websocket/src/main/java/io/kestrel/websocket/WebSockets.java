@@ -2,14 +2,19 @@ package io.kestrel.websocket;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import io.kestrel.helidon.HelidonServerFeature;
 
+import io.helidon.webserver.WebServerConfig;
 import io.helidon.webserver.spi.ServerFeature;
+import io.helidon.webserver.websocket.WsConfig;
 
 /**
  * Configures virtual-thread-native WebSocket endpoints for Kestrel applications.
@@ -28,16 +33,19 @@ public final class WebSockets implements HelidonServerFeature {
   private final int maxFrameBytes;
   private final Duration idleTimeout;
   private final WebSocketUpgradeHandler upgradeHandler;
+  private final Set<String> allowedOrigins;
 
   private WebSockets(
       List<EndpointRegistration> endpoints,
       int maxFrameBytes,
       Duration idleTimeout,
-      WebSocketUpgradeHandler upgradeHandler) {
+      WebSocketUpgradeHandler upgradeHandler,
+      Set<String> allowedOrigins) {
     this.endpoints = List.copyOf(endpoints);
     this.maxFrameBytes = maxFrameBytes;
     this.idleTimeout = idleTimeout;
     this.upgradeHandler = upgradeHandler;
+    this.allowedOrigins = Set.copyOf(allowedOrigins);
   }
 
   /** Creates a new {@link Builder} for configuring WebSocket endpoints. */
@@ -72,9 +80,30 @@ public final class WebSockets implements HelidonServerFeature {
     return upgradeHandler;
   }
 
+  /** Returns the configured allowed WebSocket {@code Origin} values (empty allows all origins). */
+  public Set<String> allowedOrigins() {
+    return allowedOrigins;
+  }
+
   @Override
   public ServerFeature helidonFeature() {
     return new HelidonWebSocketServerFeature(this);
+  }
+
+  @Override
+  public void configureServer(WebServerConfig.Builder builder) {
+    int maxConfiguredFrame = maxFrameBytes;
+    for (EndpointRegistration reg : endpoints) {
+      if (reg.maxFrameBytes() > maxConfiguredFrame) {
+        maxConfiguredFrame = reg.maxFrameBytes();
+      }
+    }
+    WsConfig.Builder wsConfig = WsConfig.builder().maxFrameLength(maxConfiguredFrame);
+    if (!allowedOrigins.isEmpty()) {
+      wsConfig.origins(allowedOrigins);
+    }
+    builder.addProtocol(wsConfig.build());
+    builder.addFeature(helidonFeature());
   }
 
   record EndpointRegistration(
@@ -90,6 +119,7 @@ public final class WebSockets implements HelidonServerFeature {
     private int maxFrameBytes = DEFAULT_MAX_FRAME_BYTES;
     private Duration idleTimeout = DEFAULT_IDLE_TIMEOUT;
     private WebSocketUpgradeHandler upgradeHandler = WebSocketUpgradeHandler.passThrough();
+    private final Set<String> allowedOrigins = new LinkedHashSet<>();
 
     private Builder() {}
 
@@ -145,6 +175,30 @@ public final class WebSockets implements HelidonServerFeature {
       return this;
     }
 
+    /** Restricts WebSocket upgrade requests to the given exact {@code Origin} header values. */
+    public Builder allowedOrigins(String... origins) {
+      Objects.requireNonNull(origins, "origins must not be null");
+      for (String origin : origins) {
+        if (origin == null || origin.isBlank()) {
+          throw new IllegalArgumentException("allowedOrigin must not be null or blank");
+        }
+        this.allowedOrigins.add(origin.trim());
+      }
+      return this;
+    }
+
+    /** Restricts WebSocket upgrade requests to the given exact {@code Origin} header values. */
+    public Builder allowedOrigins(Collection<String> origins) {
+      Objects.requireNonNull(origins, "origins must not be null");
+      for (String origin : origins) {
+        if (origin == null || origin.isBlank()) {
+          throw new IllegalArgumentException("allowedOrigin must not be null or blank");
+        }
+        this.allowedOrigins.add(origin.trim());
+      }
+      return this;
+    }
+
     /** Builds an immutable {@link WebSockets} server feature. */
     public WebSockets build() {
       if (endpoints.isEmpty()) {
@@ -158,7 +212,7 @@ public final class WebSockets implements HelidonServerFeature {
             new EndpointRegistration(
                 reg.template(), reg.endpoint(), effectiveFrame, effectiveIdle));
       }
-      return new WebSockets(resolved, maxFrameBytes, idleTimeout, upgradeHandler);
+      return new WebSockets(resolved, maxFrameBytes, idleTimeout, upgradeHandler, allowedOrigins);
     }
   }
 }

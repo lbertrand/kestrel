@@ -135,7 +135,13 @@ public final class Bulkhead {
       acquired = semaphore.tryAcquire();
     } else {
       try {
-        acquired = semaphore.tryAcquire(maxWait.toNanos(), TimeUnit.NANOSECONDS);
+        long nanos;
+        try {
+          nanos = maxWait.toNanos();
+        } catch (ArithmeticException overflow) {
+          nanos = Long.MAX_VALUE;
+        }
+        acquired = semaphore.tryAcquire(nanos, TimeUnit.NANOSECONDS);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new ScopeException("Interrupted while waiting for bulkhead '" + name + "' permit", e);

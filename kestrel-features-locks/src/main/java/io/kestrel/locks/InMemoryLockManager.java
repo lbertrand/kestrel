@@ -9,7 +9,11 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Lock-free CAS {@link LockManager} backed by {@link ConcurrentHashMap} and monotonic fencing
@@ -21,6 +25,7 @@ public final class InMemoryLockManager implements LockManager {
   private final Clock clock;
   private final Duration retryInterval;
   private final boolean autoRenew;
+  private final @Nullable Consumer<LockLease> onLeaseLost;
   private final ConcurrentHashMap<String, LockLease> leases = new ConcurrentHashMap<>();
   private final AtomicLong fencingSequence = new AtomicLong();
   private final AtomicLong acquireCounter = new AtomicLong();
@@ -30,6 +35,7 @@ public final class InMemoryLockManager implements LockManager {
     this.clock = builder.clock;
     this.retryInterval = builder.retryInterval;
     this.autoRenew = builder.autoRenew;
+    this.onLeaseLost = builder.onLeaseLost;
   }
 
   /** Creates a default {@link InMemoryLockManager}. */
@@ -109,7 +115,40 @@ public final class InMemoryLockManager implements LockManager {
       String name, Duration lease, Duration waitTimeout, Function<LockLease, T> work) {
     Objects.requireNonNull(work, "work must not be null");
     LockLease acquired = acquire(name, lease, waitTimeout);
-    return LockManagerSupport.runWithOptionalAutoRenew(this, acquired, lease, autoRenew, work);
+    return LockManagerSupport.runWithOptionalAutoRenew(
+        this, acquired, lease, autoRenew, onLeaseLost, work);
+  }
+
+  @Override
+  public <T> Optional<T> tryWithLock(String name, Duration lease, Supplier<T> work) {
+    Objects.requireNonNull(work, "work must not be null");
+    Optional<LockLease> acquired = tryAcquire(name, lease);
+    if (acquired.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.ofNullable(
+        LockManagerSupport.runWithOptionalAutoRenew(
+            this, acquired.get(), lease, autoRenew, onLeaseLost, ignored -> work.get()));
+  }
+
+  @Override
+  public boolean tryWithLockVoid(String name, Duration lease, Runnable work) {
+    Objects.requireNonNull(work, "work must not be null");
+    Optional<LockLease> acquired = tryAcquire(name, lease);
+    if (acquired.isEmpty()) {
+      return false;
+    }
+    LockManagerSupport.runWithOptionalAutoRenew(
+        this,
+        acquired.get(),
+        lease,
+        autoRenew,
+        onLeaseLost,
+        ignored -> {
+          work.run();
+          return Boolean.TRUE;
+        });
+    return true;
   }
 
   @Override
@@ -125,6 +164,7 @@ public final class InMemoryLockManager implements LockManager {
     private Clock clock = Clock.systemUTC();
     private Duration retryInterval = Duration.ofMillis(25);
     private boolean autoRenew;
+    private @Nullable Consumer<LockLease> onLeaseLost;
 
     private Builder() {}
 
@@ -150,6 +190,12 @@ public final class InMemoryLockManager implements LockManager {
     /** Enables background virtual-thread lease renewal during {@code withLock*} calls. */
     public Builder autoRenew(boolean autoRenew) {
       this.autoRenew = autoRenew;
+      return this;
+    }
+
+    /** Registers a callback invoked if background auto-renewal detects a lost/expired lease. */
+    public Builder onLeaseLost(Consumer<LockLease> onLeaseLost) {
+      this.onLeaseLost = Objects.requireNonNull(onLeaseLost, "onLeaseLost must not be null");
       return this;
     }
 

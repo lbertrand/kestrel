@@ -8,7 +8,7 @@ import java.io.IOException;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -77,9 +77,9 @@ class HttpClientResilienceAotTest {
     assertThat(src).contains("applyConfig(config, \"payments\")");
     assertThat(src).contains("circuitBreaker(CircuitBreaker.builder(\"PaymentsClient\")");
     assertThat(src).contains("Bulkhead.of(\"PaymentsClient\", 10");
-    assertThat(src).contains("req.timeout(Duration.ofNanos(");
-    assertThat(src).contains("req.bulkhead(this.bulkhead_0)");
-    assertThat(src).contains("req.retryPolicy(RETRY_1)");
+    assertThat(src).contains("kestrelReq.timeout(Duration.ofNanos(");
+    assertThat(src).contains("kestrelReq.bulkhead(this.bulkhead_0)");
+    assertThat(src).contains("kestrelReq.retryPolicy(RETRY_1)");
   }
 
   @Test

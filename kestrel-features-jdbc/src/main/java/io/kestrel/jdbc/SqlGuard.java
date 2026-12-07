@@ -1,7 +1,5 @@
 package io.kestrel.jdbc;
 
-import java.util.Locale;
-
 /**
  * Zero-reflection SQL guardrails for programmatic and AOT {@link Database} queries.
  *
@@ -24,14 +22,55 @@ final class SqlGuard {
   }
 
   static boolean hasTopLevelSelectStar(String sql) {
-    int selectStart = findTopLevelKeyword(sql, "SELECT", 0);
-    if (selectStart < 0) {
-      return false;
+    int pos = 0;
+    while (pos < sql.length()) {
+      int selectStart = findTopLevelKeyword(sql, "SELECT", pos);
+      if (selectStart < 0) {
+        return false;
+      }
+      int projStart = selectStart + "SELECT".length();
+      int projectionEnd = findProjectionEnd(sql, projStart);
+      if (containsWildcardProjection(sql, projStart, projectionEnd)) {
+        return true;
+      }
+      pos = projectionEnd;
     }
-    int pos = selectStart + "SELECT".length();
-    int fromPos = findTopLevelKeyword(sql, "FROM", pos);
-    int projectionEnd = fromPos >= 0 ? fromPos : sql.length();
-    return containsWildcardProjection(sql, pos, projectionEnd);
+    return false;
+  }
+
+  private static int findProjectionEnd(String sql, int start) {
+    int end = sql.length();
+    end = Math.min(end, orLen(findTopLevelKeyword(sql, "FROM", start), end));
+    end = Math.min(end, orLen(findTopLevelKeyword(sql, "UNION", start), end));
+    end = Math.min(end, orLen(findTopLevelKeyword(sql, "INTERSECT", start), end));
+    end = Math.min(end, orLen(findTopLevelKeyword(sql, "EXCEPT", start), end));
+    end = Math.min(end, orLen(findTopLevelSemicolon(sql, start), end));
+    return end;
+  }
+
+  private static int orLen(int index, int fallback) {
+    return index >= 0 ? index : fallback;
+  }
+
+  private static int findTopLevelSemicolon(String sql, int start) {
+    int depth = 0;
+    int len = sql.length();
+    for (int i = start; i < len; i++) {
+      int skipped = skipLiteralOrComment(sql, i, len);
+      if (skipped > i) {
+        i = skipped;
+        continue;
+      }
+      char c = sql.charAt(i);
+      if (c == '(') {
+        depth++;
+      } else if (c == ')' && depth > 0) {
+        depth--;
+      } else if (depth == 0 && c == ';') {
+        return i;
+      }
+    }
+    return -1;
   }
 
   private static boolean containsWildcardProjection(String sql, int start, int end) {
@@ -41,7 +80,7 @@ final class SqlGuard {
       char c = sql.charAt(i);
       int skipped = skipLiteralOrComment(sql, i, end);
       if (skipped > i) {
-        token.setLength(0);
+        appendSkippedPlaceholder(token, depth, c);
         i = skipped;
         continue;
       }
@@ -61,15 +100,36 @@ final class SqlGuard {
     return isWildcardItem(token.toString());
   }
 
+  private static void appendSkippedPlaceholder(StringBuilder token, int depth, char c) {
+    if (depth == 0) {
+      token.append((c == '\'' || c == '"') ? 'X' : ' ');
+    }
+  }
+
   private static boolean isWildcardItem(String rawItem) {
     String trimmed = rawItem.trim();
-    String upper = trimmed.toUpperCase(Locale.ROOT);
-    if (upper.startsWith("DISTINCT ") || upper.startsWith("DISTINCT\t")) {
-      trimmed = trimmed.substring("DISTINCT".length()).trim();
-    } else if (upper.startsWith("ALL ") || upper.startsWith("ALL\t")) {
-      trimmed = trimmed.substring("ALL".length()).trim();
+    String afterDistinct = stripLeadingKeyword(trimmed, "DISTINCT");
+    if (afterDistinct != null) {
+      String afterOn = stripLeadingKeyword(afterDistinct, "ON");
+      trimmed = afterOn != null ? afterOn : afterDistinct;
+    } else {
+      String afterAll = stripLeadingKeyword(trimmed, "ALL");
+      if (afterAll != null) {
+        trimmed = afterAll;
+      }
     }
     return "*".equals(trimmed) || trimmed.endsWith(".*");
+  }
+
+  private static @org.jspecify.annotations.Nullable String stripLeadingKeyword(
+      String text, String keyword) {
+    int kwLen = keyword.length();
+    if (text.length() <= kwLen
+        || !text.regionMatches(true, 0, keyword, 0, kwLen)
+        || !Character.isWhitespace(text.charAt(kwLen))) {
+      return null;
+    }
+    return text.substring(kwLen).trim();
   }
 
   private static int findTopLevelKeyword(String sql, String keyword, int start) {

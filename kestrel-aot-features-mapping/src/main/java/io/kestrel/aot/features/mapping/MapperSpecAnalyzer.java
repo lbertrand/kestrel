@@ -256,7 +256,7 @@ final class MapperSpecAnalyzer {
       List<ComponentBinding> bindings =
           resolver.bindRecordComponents(
               exec,
-              List.of(new ParamSpec("item", srcElem)),
+              List.of(new ParamSpec("kestrelItem", srcElem)),
               targetRecord,
               new Mapping[0],
               new LinkedHashSet<>(),

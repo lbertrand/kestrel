@@ -91,11 +91,13 @@ final class HelidonWebSocketSession implements WebSocketSession {
     if (!open.compareAndSet(true, false)) {
       return;
     }
-    sendLock.lock();
+    boolean locked = sendLock.tryLock();
     try {
       delegate.close(code, reason == null ? "" : reason);
     } finally {
-      sendLock.unlock();
+      if (locked) {
+        sendLock.unlock();
+      }
     }
   }
 

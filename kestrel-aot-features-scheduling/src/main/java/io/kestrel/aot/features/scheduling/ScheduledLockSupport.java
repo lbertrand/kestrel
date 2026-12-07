@@ -60,6 +60,16 @@ final class ScheduledLockSupport {
     return name.isEmpty() ? null : new LockSpec(name, lease, waitTimeout, onBusy);
   }
 
+  static @Nullable String validateLockSpec(LockSpec lock) {
+    try {
+      DurationSupport.parsePositiveMillis(lock.lease(), "@DistributedLock lease");
+      DurationSupport.parseNonNegative(lock.waitTimeout(), "@DistributedLock waitTimeout");
+      return null;
+    } catch (IllegalArgumentException e) {
+      return e.getMessage();
+    }
+  }
+
   static CodeBlock resolveOrHoistLockManager(
       ProcessingEnvironment env, @Nullable BeanWiringContext wiring, CodeBlock.Builder preamble) {
     Optional<CodeBlock> wired =

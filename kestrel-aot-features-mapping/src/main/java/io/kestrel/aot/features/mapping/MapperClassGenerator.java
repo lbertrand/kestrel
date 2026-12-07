@@ -52,7 +52,7 @@ final class MapperClassGenerator {
   JavaFile generate(MapperSpec spec) {
     TypeElement iface = spec.interfaceType();
     String pkg = processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
-    ClassName implClass = ClassName.get(pkg, iface.getSimpleName() + "_Impl");
+    ClassName implClass = ClassName.get(pkg, ElementSupport.enclosingSafeName(iface, "_Impl"));
 
     TypeSpec.Builder typeBuilder =
         TypeSpec.classBuilder(implClass.simpleName())
@@ -138,10 +138,11 @@ final class MapperClassGenerator {
       mb.beginControlFlow("if ($L == null || $L.isEmpty())", plan.paramName(), plan.paramName());
       mb.addStatement("return $T.empty()", Optional.class);
       mb.endControlFlow();
+      mb.addStatement("var kestrelItem = $L.get()", plan.paramName());
       mb.addStatement(
           "return $T.ofNullable($L)",
           Optional.class,
-          emitElementCall(plan.elementPlan(), plan.paramName() + ".get()"));
+          emitElementCall(plan.elementPlan(), "kestrelItem"));
       return mb.build();
     }
     boolean isList = plan.kind() == ContainerKind.LIST;
@@ -151,25 +152,27 @@ final class MapperClassGenerator {
     mb.endControlFlow();
     if (isList) {
       mb.addStatement(
-          "$T<$T> result = new $T<>($L.size())",
+          "$T<$T> kestrelResult = new $T<>($L.size())",
           List.class,
           TypeName.get(plan.targetElemType()),
           ArrayList.class,
           plan.paramName());
     } else {
       mb.addStatement(
-          "$T<$T> result = $T.newLinkedHashSet($L.size())",
+          "$T<$T> kestrelResult = $T.newLinkedHashSet($L.size())",
           Set.class,
           TypeName.get(plan.targetElemType()),
           LinkedHashSet.class,
           plan.paramName());
     }
     mb.beginControlFlow(
-        "for ($T item : $L)", TypeName.get(plan.sourceElemType()), plan.paramName());
-    mb.addStatement("result.add($L)", emitElementCall(plan.elementPlan(), "item"));
+        "for ($T kestrelItem : $L)", TypeName.get(plan.sourceElemType()), plan.paramName());
+    mb.addStatement("kestrelResult.add($L)", emitElementCall(plan.elementPlan(), "kestrelItem"));
     mb.endControlFlow();
     mb.addStatement(
-        "return $T.$L(result)", Collections.class, isList ? "unmodifiableList" : "unmodifiableSet");
+        "return $T.$L(kestrelResult)",
+        Collections.class,
+        isList ? "unmodifiableList" : "unmodifiableSet");
     return mb.build();
   }
 
@@ -177,7 +180,7 @@ final class MapperClassGenerator {
     return switch (plan) {
       case SelfCallElement self -> CodeBlock.of("$L($L)", self.methodName(), itemExpr);
       case CollaboratorCallElement collab ->
-          CodeBlock.of("$L.$L($L)", collab.fieldName(), collab.methodName(), itemExpr);
+          CodeBlock.of("this.$L.$L($L)", collab.fieldName(), collab.methodName(), itemExpr);
       case IdentityElement ignored -> CodeBlock.of("$L", itemExpr);
       case DirectRecordElement direct -> {
         CodeBlock.Builder call = CodeBlock.builder();
@@ -187,7 +190,8 @@ final class MapperClassGenerator {
           if (i > 0) {
             call.add(", ");
           }
-          String expr = bindings.get(i).expression().toString().replace("item.", itemExpr + ".");
+          String expr =
+              bindings.get(i).expression().toString().replace("kestrelItem.", itemExpr + ".");
           call.add("$L", expr);
         }
         call.add(")");

@@ -184,7 +184,8 @@ public class MigrationsAotExtension extends AbstractKestrelAotExtension {
     if (overrideDir != null && !overrideDir.isBlank()) {
       return new ResolvedDirectory(Path.of(overrideDir.trim()).resolve(normalizedLocation), null);
     }
-    String manifestPath = "META-INF/kestrel/migrations-" + owner.getSimpleName() + ".manifest";
+    String manifestPath =
+        "META-INF/kestrel/migrations-" + ElementSupport.enclosingSafeName(owner, "") + ".manifest";
     try {
       FileObject manifestFile =
           env.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "", manifestPath, owner);
@@ -229,7 +230,7 @@ public class MigrationsAotExtension extends AbstractKestrelAotExtension {
     ProcessingEnvironment env = requireEnv();
     String pkg = env.getElementUtils().getPackageOf(unit.owner).getQualifiedName().toString();
     String targetPkg = pkg.isEmpty() ? GENERATED_DEFAULT_PACKAGE : pkg;
-    String className = unit.owner.getSimpleName() + "_MigrationsLifecycle";
+    String className = ElementSupport.enclosingSafeName(unit.owner, "_MigrationsLifecycle");
 
     ParameterSpec.Builder dbParam =
         ParameterSpec.builder(ClassName.get(Database.class), "database");

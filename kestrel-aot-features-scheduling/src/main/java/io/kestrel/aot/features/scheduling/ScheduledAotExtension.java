@@ -164,6 +164,11 @@ public class ScheduledAotExtension extends AbstractKestrelAotExtension {
     }
     ScheduledLockSupport.LockSpec lock = ScheduledLockSupport.extractLockSpec(method);
     if (lock != null) {
+      String lockError = ScheduledLockSupport.validateLockSpec(lock);
+      if (lockError != null) {
+        reportError(lockError, method);
+        return;
+      }
       lockSpecs.put(spec.name(), lock);
     }
     specs.add(spec);

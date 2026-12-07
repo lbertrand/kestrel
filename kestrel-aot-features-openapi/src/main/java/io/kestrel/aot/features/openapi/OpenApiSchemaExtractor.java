@@ -65,7 +65,10 @@ final class OpenApiSchemaExtractor {
     boolean optional = isOptional(env, type);
     TypeMirror effective = optional ? unwrapFirstTypeArg(type) : type;
     OpenApiSchema base = extractCore(effective);
-    if (optional || (annotatedElement != null && isNullable(annotatedElement))) {
+    if (optional
+        || isTypeNullable(type)
+        || isTypeNullable(effective)
+        || (annotatedElement != null && isNullable(annotatedElement))) {
       base = base.nullable();
     }
     if (annotatedElement != null) {
@@ -353,7 +356,15 @@ final class OpenApiSchemaExtractor {
   }
 
   private static boolean isNullable(Element element) {
-    for (AnnotationMirror mirror : element.getAnnotationMirrors()) {
+    return hasNullableMirror(element.getAnnotationMirrors());
+  }
+
+  private static boolean isTypeNullable(TypeMirror type) {
+    return hasNullableMirror(type.getAnnotationMirrors());
+  }
+
+  private static boolean hasNullableMirror(List<? extends AnnotationMirror> mirrors) {
+    for (AnnotationMirror mirror : mirrors) {
       if (mirror.getAnnotationType().asElement() instanceof TypeElement annType
           && NULLABLE_SHORT.equals(annType.getSimpleName().toString())) {
         return true;

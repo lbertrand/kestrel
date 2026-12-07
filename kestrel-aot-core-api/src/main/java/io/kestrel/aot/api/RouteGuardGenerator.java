@@ -90,6 +90,21 @@ public interface RouteGuardGenerator {
   }
 
   /**
+   * Generates an optional wrapping transform around the inner route body using chained {@link
+   * RouteWrapperContext} request/response variable names and constructor-hoisted helper fields.
+   */
+  default Optional<UnaryOperator<CodeBlock>> generateRouteWrapper(
+      TypeElement controller, ExecutableElement method, RouteWrapperContext context) {
+    return generateRouteWrapper(
+        controller,
+        method,
+        context.providerBuilder(),
+        context.collaboratorFields(),
+        context.innerReqVar(),
+        context.innerResVar());
+  }
+
+  /**
    * Generates optional parameter binding statements for a route method parameter not handled by
    * core Kestrel parameter annotations.
    *

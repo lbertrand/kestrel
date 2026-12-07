@@ -8,7 +8,7 @@ import java.io.IOException;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -83,7 +83,8 @@ class QualifiedRepositoryAotTest {
 
     JavaFileObject repoImpl =
         compilation
-            .generatedFile(StandardLocation.SOURCE_OUTPUT, "com.example", "AnalyticsRepo_Impl.java")
+            .generatedFile(
+                StandardLocation.SOURCE_OUTPUT, "com.example", "App_AnalyticsRepo_Impl.java")
             .orElseThrow();
     assertThat(repoImpl.getCharContent(false).toString())
         .contains("@Named(\"analytics\") Database database");

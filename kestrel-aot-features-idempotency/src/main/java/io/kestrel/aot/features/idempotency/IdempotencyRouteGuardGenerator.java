@@ -8,16 +8,18 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 
 import io.kestrel.aot.api.RouteGuardGenerator;
+import io.kestrel.aot.api.RouteWrapperContext;
 import io.kestrel.aot.idempotency.Idempotent;
 import io.kestrel.aot.support.DurationSupport;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import com.palantir.javapoet.TypeSpec;
+import com.palantir.javapoet.FieldSpec;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,10 +41,12 @@ public final class IdempotencyRouteGuardGenerator implements RouteGuardGenerator
   private static final ClassName PRINCIPAL = ClassName.get("io.kestrel.security", "Principal");
 
   private @Nullable ProcessingEnvironment processingEnv;
+  private int filterCounter;
 
   @Override
   public void init(ProcessingEnvironment processingEnv) {
     this.processingEnv = processingEnv;
+    this.filterCounter = 0;
   }
 
   @Override
@@ -67,14 +71,9 @@ public final class IdempotencyRouteGuardGenerator implements RouteGuardGenerator
 
   @Override
   public Optional<UnaryOperator<CodeBlock>> generateRouteWrapper(
-      TypeElement controller,
-      ExecutableElement method,
-      TypeSpec.Builder providerBuilder,
-      Map<String, String> collaboratorFields,
-      String innerReqVar,
-      String innerResVar) {
+      TypeElement controller, ExecutableElement method, RouteWrapperContext context) {
     Idempotent ann = method.getAnnotation(Idempotent.class);
-    String storeField = collaboratorFields.get(STORE_FQN);
+    String storeField = context.collaboratorFields().get(STORE_FQN);
     if (ann == null || storeField == null || ann.header().isBlank()) {
       return Optional.empty();
     }
@@ -88,21 +87,35 @@ public final class IdempotencyRouteGuardGenerator implements RouteGuardGenerator
     CodeBlock keyScopeExpr = resolveKeyScopeExpression();
     boolean required = ann.required();
     String header = ann.header().trim();
+    String filterField = "kestrelIdempotencyFilter" + filterCounter++;
+
+    context
+        .providerBuilder()
+        .addField(
+            FieldSpec.builder(IDEMPOTENCY_FILTER, filterField, Modifier.PRIVATE, Modifier.FINAL)
+                .build());
+    context
+        .constructorBuilder()
+        .addStatement(
+            "this.$L = $T.builder($L).ttl($L).required($L).headerName($S).build()",
+            filterField,
+            IDEMPOTENCY_FILTER,
+            storeField,
+            ttlLiteral,
+            required,
+            header);
 
     return Optional.of(
         innerBody ->
             CodeBlock.builder()
                 .beginControlFlow(
-                    "$T.builder($L).ttl($L).required($L).headerName($S).build()"
-                        + ".execute(req, res, $L, ($L, $L) ->",
-                    IDEMPOTENCY_FILTER,
-                    storeField,
-                    ttlLiteral,
-                    required,
-                    header,
+                    "this.$L.execute($L, $L, $L, ($L, $L) ->",
+                    filterField,
+                    context.outerReqVar(),
+                    context.outerResVar(),
                     keyScopeExpr,
-                    innerReqVar,
-                    innerResVar)
+                    context.innerReqVar(),
+                    context.innerResVar())
                 .add(innerBody)
                 .unindent()
                 .add("});\n")

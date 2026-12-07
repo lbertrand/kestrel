@@ -68,6 +68,14 @@ class HelidonKestrelResponseTest {
   }
 
   @Test
+  void testMultiValueHeadersAreAppendedNotOverwritten() {
+    kestrelResponse.header("Set-Cookie", "a=1; HttpOnly");
+    kestrelResponse.header("Set-Cookie", "b=2; HttpOnly");
+    assertThat(helidonResponse.headerValues("Set-Cookie"))
+        .containsExactly("a=1; HttpOnly", "b=2; HttpOnly");
+  }
+
+  @Test
   void testSendEmpty() {
     kestrelResponse.send();
     assertThat(helidonResponse.emptySendCount()).isEqualTo(1);

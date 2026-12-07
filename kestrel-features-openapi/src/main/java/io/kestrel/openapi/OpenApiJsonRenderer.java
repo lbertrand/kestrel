@@ -286,15 +286,23 @@ final class OpenApiJsonRenderer {
     if (refTarget == null) {
       return;
     }
-    if (!schema.isNullable()) {
+    boolean hasSiblings = schema.description() != null || schema.example() != null;
+    if (!schema.isNullable() && !hasSiblings) {
       out.append("{ \"$ref\": ").append(quote(refTarget)).append(" }");
       return;
     }
     out.append("{\n");
-    indent(out, level + 1).append("\"oneOf\": [\n");
-    indent(out, level + 2).append("{ \"$ref\": ").append(quote(refTarget)).append(" },\n");
-    indent(out, level + 2).append("{ \"type\": \"null\" }\n");
-    indent(out, level + 1).append("]\n");
+    if (!schema.isNullable()) {
+      indent(out, level + 1).append("\"$ref\": ").append(quote(refTarget));
+    } else {
+      indent(out, level + 1).append("\"oneOf\": [\n");
+      indent(out, level + 2).append("{ \"$ref\": ").append(quote(refTarget)).append(" },\n");
+      indent(out, level + 2).append("{ \"type\": \"null\" }\n");
+      indent(out, level + 1).append(']');
+    }
+    appendOptStringField(out, level + 1, "description", schema.description());
+    appendOptStringField(out, level + 1, "example", schema.example());
+    out.append('\n');
     indent(out, level).append("}");
   }
 

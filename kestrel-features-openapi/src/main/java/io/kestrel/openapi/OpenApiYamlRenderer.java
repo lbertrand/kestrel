@@ -5,9 +5,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** Pure, deterministic, zero-reflection OpenAPI 3.1 YAML renderer. */
 final class OpenApiYamlRenderer {
+
+  private static final Set<String> RESERVED_KEYWORDS =
+      Set.of(
+          "y", "n", "yes", "no", "on", "off", "true", "false", "null", "~", ".nan", ".inf", "+.inf",
+          "-.inf");
 
   private OpenApiYamlRenderer() {}
 
@@ -185,11 +191,15 @@ final class OpenApiYamlRenderer {
     }
     if (!schema.isNullable()) {
       indent(out, level).append("$ref: ").append(scalar(refTarget)).append('\n');
+      writeOptScalar(out, level, "description", schema.description());
+      writeOptScalar(out, level, "example", schema.example());
       return;
     }
     indent(out, level).append("oneOf:\n");
     indent(out, level + 1).append("- $ref: ").append(scalar(refTarget)).append('\n');
     indent(out, level + 1).append("- type: \"null\"\n");
+    writeOptScalar(out, level, "description", schema.description());
+    writeOptScalar(out, level, "example", schema.example());
   }
 
   private static void writeSchemaConstraintsAndMembers(
@@ -271,14 +281,34 @@ final class OpenApiYamlRenderer {
     if (isPlainSafe(value)) {
       return value;
     }
-    return '"'
-        + value
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
-            .replace("\t", "\\t")
-        + '"';
+    StringBuilder quoted = new StringBuilder(value.length() + 8);
+    quoted.append('"');
+    for (int i = 0; i < value.length(); i++) {
+      appendEscapedChar(quoted, value.charAt(i));
+    }
+    quoted.append('"');
+    return quoted.toString();
+  }
+
+  private static void appendEscapedChar(StringBuilder out, char c) {
+    switch (c) {
+      case '\\' -> out.append("\\\\");
+      case '"' -> out.append("\\\"");
+      case '\b' -> out.append("\\b");
+      case '\f' -> out.append("\\f");
+      case '\n' -> out.append("\\n");
+      case '\r' -> out.append("\\r");
+      case '\t' -> out.append("\\t");
+      default -> {
+        if (c < 0x20 || c == 0x7F) {
+          out.append("\\u00");
+          out.append(Character.forDigit((c >> 4) & 0xF, 16));
+          out.append(Character.forDigit(c & 0xF, 16));
+        } else {
+          out.append(c);
+        }
+      }
+    }
   }
 
   private static boolean isPlainSafe(String value) {
@@ -287,7 +317,7 @@ final class OpenApiYamlRenderer {
     }
     for (int i = 0; i < value.length(); i++) {
       char c = value.charAt(i);
-      if (c < 0x20 || ":{}[],&*#?|-<>=!%@`\"'\\".indexOf(c) >= 0) {
+      if (c < 0x20 || c == 0x7F || ":{}[],&*#?|-<>=!%@`\"'\\".indexOf(c) >= 0) {
         return false;
       }
     }
@@ -295,13 +325,10 @@ final class OpenApiYamlRenderer {
   }
 
   private static boolean isReservedKeywordOrNumeric(String value) {
-    if (Character.isDigit(value.charAt(0)) || value.charAt(0) == '-') {
+    char first = value.charAt(0);
+    if (Character.isDigit(first) || first == '-' || first == '+' || first == '.') {
       return true;
     }
-    String lower = value.toLowerCase(Locale.ROOT);
-    return "true".equals(lower)
-        || "false".equals(lower)
-        || "null".equals(lower)
-        || "~".equals(lower);
+    return RESERVED_KEYWORDS.contains(value.toLowerCase(Locale.ROOT));
   }
 }

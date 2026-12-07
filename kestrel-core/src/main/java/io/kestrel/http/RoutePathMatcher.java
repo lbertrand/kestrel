@@ -1,6 +1,7 @@
 package io.kestrel.http;
 
 import java.util.List;
+import java.util.Objects;
 
 /** Public zero-allocation route segment and path-prefix matching helpers. */
 public final class RoutePathMatcher {
@@ -41,6 +42,8 @@ public final class RoutePathMatcher {
    * {@code /} or {@code /*} suffixes on {@code prefix} without allocating.
    */
   public static boolean matchesPrefix(String prefix, String path) {
+    Objects.requireNonNull(prefix, "prefix must not be null");
+    Objects.requireNonNull(path, "path must not be null");
     int effectiveEnd = effectivePrefixEnd(prefix);
     if (effectiveEnd <= 1) {
       return prefix.startsWith("/");
@@ -65,6 +68,8 @@ public final class RoutePathMatcher {
    * {param}} placeholders) without allocating intermediate lists or segment strings.
    */
   public static boolean matchesSegments(List<String> patternSegments, String actualPath) {
+    Objects.requireNonNull(patternSegments, "patternSegments must not be null");
+    Objects.requireNonNull(actualPath, "actualPath must not be null");
     int expectedCount = patternSegments.size();
     int pos = actualPath.startsWith("/") ? 1 : 0;
     int effectiveEnd = stripTrailingSlashes(actualPath, pos);

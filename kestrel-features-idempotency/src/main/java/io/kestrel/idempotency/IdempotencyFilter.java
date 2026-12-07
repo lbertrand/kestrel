@@ -9,10 +9,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 import io.kestrel.FilterChain;
 import io.kestrel.KestrelFilter;
@@ -40,16 +44,31 @@ public final class IdempotencyFilter implements KestrelFilter {
   /** Response header added with value {@code "true"} when a cached response is replayed. */
   public static final String HEADER_REPLAYED = "Idempotency-Replayed";
 
+  private static final System.Logger LOGGER = System.getLogger(IdempotencyFilter.class.getName());
+  private static final int MAX_KEY_LENGTH = 255;
   private static final Set<String> SAFE_OR_IDEMPOTENT_METHODS =
       Set.of("GET", "HEAD", "OPTIONS", "DELETE");
+  private static final Set<String> STRIPPED_HEADERS_LOWER =
+      Set.of(
+          "set-cookie",
+          "www-authenticate",
+          "proxy-authenticate",
+          "authorization",
+          "connection",
+          "keep-alive",
+          "transfer-encoding",
+          "date",
+          "x-trace-id");
 
   private final IdempotencyStore store;
   private final String headerName;
   private final Duration ttl;
   private final boolean required;
   private final int maxBodyBytes;
+  private final int maxResponseBodyBytes;
   private final @Nullable String routeMethod;
   private final @Nullable List<String> routeSegments;
+  private final @Nullable Function<KestrelRequest, @Nullable String> keyScopeExtractor;
 
   private IdempotencyFilter(Builder builder) {
     this.store = builder.store;
@@ -57,8 +76,10 @@ public final class IdempotencyFilter implements KestrelFilter {
     this.ttl = builder.ttl;
     this.required = builder.required;
     this.maxBodyBytes = builder.maxBodyBytes;
+    this.maxResponseBodyBytes = builder.maxResponseBodyBytes;
     this.routeMethod = builder.routeMethod;
     this.routeSegments = builder.routeSegments;
+    this.keyScopeExtractor = builder.keyScopeExtractor;
   }
 
   /**
@@ -77,7 +98,8 @@ public final class IdempotencyFilter implements KestrelFilter {
       chain.next();
       return;
     }
-    processIdempotent(request, response, null, chain::next, chain::next);
+    String keyScope = keyScopeExtractor != null ? keyScopeExtractor.apply(request) : null;
+    processIdempotent(request, response, keyScope, chain::next, chain::next);
   }
 
   /**
@@ -132,7 +154,11 @@ public final class IdempotencyFilter implements KestrelFilter {
     }
 
     String rawKey = keyOpt.get();
-    String key = (keyScope != null && !keyScope.isEmpty()) ? keyScope + "\0" + rawKey : rawKey;
+    if (!isValidIdempotencyKey(rawKey)) {
+      response.problem(ProblemDetail.of(400, "Bad Request", "Invalid " + headerName + " header"));
+      return;
+    }
+    String key = scopeKey(keyScope, rawKey);
     byte[] bodyBytes = readBoundedBody(request.inputStream(), maxBodyBytes);
     String requestHash = fingerprint(request.method(), request.uri(), bodyBytes);
     switch (store.claim(key, requestHash, ttl)) {
@@ -167,7 +193,7 @@ public final class IdempotencyFilter implements KestrelFilter {
       KestrelResponse response,
       RequestHandler action) {
     BufferedKestrelRequest bufferedReq = new BufferedKestrelRequest(request, bodyBytes);
-    CapturingResponse capturingRes = CapturingResponse.buffering();
+    CapturingResponse capturingRes = CapturingResponse.buffering(maxResponseBodyBytes);
     try {
       action.handle(bufferedReq, capturingRes);
     } catch (Throwable failure) {
@@ -185,12 +211,14 @@ public final class IdempotencyFilter implements KestrelFilter {
           key,
           requestHash,
           status,
-          capturingRes.capturedHeaders(),
+          sanitizeHeaders(capturingRes.capturedHeaders()),
           capturingRes.capturedBody(),
           ttl);
-    } catch (Throwable completeFailure) {
-      abandonSafely(key, requestHash, completeFailure);
-      throw completeFailure;
+    } catch (RuntimeException completeFailure) {
+      LOGGER.log(
+          System.Logger.Level.WARNING,
+          "Failed to persist completed idempotency record after handler execution; returning live response",
+          completeFailure);
     }
     capturingRes.flushTo(response);
   }
@@ -208,7 +236,7 @@ public final class IdempotencyFilter implements KestrelFilter {
 
   private static void writeReplay(KestrelResponse response, IdempotencyRecord record) {
     response.status(record.status());
-    record.headers().forEach(response::header);
+    sanitizeHeaders(record.headers()).forEach(response::header);
     response.header(HEADER_REPLAYED, "true");
     byte[] body = record.body();
     if (body.length == 0) {
@@ -218,8 +246,51 @@ public final class IdempotencyFilter implements KestrelFilter {
     try (OutputStream out = response.outputStream()) {
       out.write(body);
     } catch (IOException e) {
-      throw new MediaMappingException("Failed to write replayed response", e);
+      throw MediaMappingException.serverWrite("Failed to write replayed response", e);
     }
+  }
+
+  private static boolean isValidIdempotencyKey(String key) {
+    int len = key.length();
+    if (len == 0 || len > MAX_KEY_LENGTH) {
+      return false;
+    }
+    for (int i = 0; i < len; i++) {
+      char c = key.charAt(i);
+      if (c < 0x21 || c > 0x7E) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static String scopeKey(@Nullable String keyScope, String rawKey) {
+    if (keyScope == null || keyScope.isEmpty()) {
+      return rawKey;
+    }
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      digest.update(keyScope.getBytes(StandardCharsets.UTF_8));
+      digest.update((byte) '\n');
+      digest.update(rawKey.getBytes(StandardCharsets.UTF_8));
+      return "s:" + HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 algorithm unavailable", e);
+    }
+  }
+
+  private static Map<String, String> sanitizeHeaders(Map<String, String> headers) {
+    if (headers.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, String> filtered = new LinkedHashMap<>();
+    for (Map.Entry<String, String> entry : headers.entrySet()) {
+      String lower = entry.getKey().toLowerCase(Locale.ROOT);
+      if (!STRIPPED_HEADERS_LOWER.contains(lower) && !lower.startsWith("x-ratelimit-")) {
+        filtered.put(entry.getKey(), entry.getValue());
+      }
+    }
+    return Map.copyOf(filtered);
   }
 
   private static byte[] readBoundedBody(InputStream in, int maxBytes) {
@@ -264,8 +335,10 @@ public final class IdempotencyFilter implements KestrelFilter {
     private Duration ttl = Duration.ofHours(24);
     private boolean required;
     private int maxBodyBytes = 1_048_576;
+    private int maxResponseBodyBytes = 1_048_576;
     private @Nullable String routeMethod;
     private @Nullable List<String> routeSegments;
+    private @Nullable Function<KestrelRequest, @Nullable String> keyScopeExtractor;
 
     private Builder(IdempotencyStore store) {
       this.store = Objects.requireNonNull(store, "store must not be null");
@@ -304,6 +377,25 @@ public final class IdempotencyFilter implements KestrelFilter {
         throw new IllegalArgumentException("maxBodyBytes must be >= 1");
       }
       this.maxBodyBytes = maxBodyBytes;
+      return this;
+    }
+
+    /** Sets the maximum response body size in bytes buffered for replay storage (default 1 MiB). */
+    public Builder maxResponseBodyBytes(int maxResponseBodyBytes) {
+      if (maxResponseBodyBytes < 1) {
+        throw new IllegalArgumentException("maxResponseBodyBytes must be >= 1");
+      }
+      this.maxResponseBodyBytes = maxResponseBodyBytes;
+      return this;
+    }
+
+    /**
+     * Configures an optional scope extractor (e.g., tenant or authenticated principal) used by
+     * {@link #filter(KestrelRequest, KestrelResponse, FilterChain)} to isolate idempotency keys.
+     */
+    public Builder keyScopeExtractor(Function<KestrelRequest, @Nullable String> keyScopeExtractor) {
+      this.keyScopeExtractor =
+          Objects.requireNonNull(keyScopeExtractor, "keyScopeExtractor must not be null");
       return this;
     }
 

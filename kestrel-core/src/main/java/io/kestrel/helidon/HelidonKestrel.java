@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 import io.kestrel.CompositeExceptionMapper;
 import io.kestrel.Config;
@@ -42,6 +43,7 @@ public final class HelidonKestrel implements Kestrel {
   private final AtomicReference<@Nullable Thread> shutdownHook = new AtomicReference<>();
   private final AtomicReference<LifecycleState> lifecycleState =
       new AtomicReference<>(LifecycleState.NEW);
+  private final ReentrantLock lifecycleLock = new ReentrantLock();
   private final List<LifecycleComponent> components;
   private final Config config;
   private final List<RouteProvider> routeProviders;
@@ -64,7 +66,7 @@ public final class HelidonKestrel implements Kestrel {
    * @param components The list of user-defined lifecycle components.
    * @param serverFeatures The list of user-defined server features.
    */
-  public HelidonKestrel(
+  HelidonKestrel(
       Optional<Integer> port,
       Optional<String> host,
       Optional<Duration> shutdownTimeout,
@@ -97,7 +99,7 @@ public final class HelidonKestrel implements Kestrel {
    * @param exceptionMappers General-purpose exception mappers.
    * @param exceptionHandlers Typed exception handlers.
    */
-  public HelidonKestrel(
+  HelidonKestrel(
       Optional<Integer> port,
       Optional<String> host,
       Optional<Duration> shutdownTimeout,
@@ -134,7 +136,7 @@ public final class HelidonKestrel implements Kestrel {
    * @param exceptionHandlers Typed exception handlers.
    * @param config Optional explicit configuration overriding service discovery.
    */
-  public HelidonKestrel(
+  HelidonKestrel(
       Optional<Integer> port,
       Optional<String> host,
       Optional<Duration> shutdownTimeout,
@@ -187,12 +189,16 @@ public final class HelidonKestrel implements Kestrel {
 
     // 3. Build Helidon Server
     var serverConfigBuilder =
-        WebServerConfig.builder().port(port).host(host).routing(helidonRouterBuilder);
+        WebServerConfig.builder()
+            .port(port)
+            .host(host)
+            .shutdownHook(false)
+            .routing(helidonRouterBuilder);
 
     // 3.1 Process ServerFeatures and add them to the Helidon WebServer.Builder
     for (ServerFeature serverFeature : serverFeatures) {
       if (serverFeature instanceof HelidonServerFeature helidonServerFeature) {
-        serverConfigBuilder.addFeature(helidonServerFeature.helidonFeature());
+        helidonServerFeature.configureServer(serverConfigBuilder);
       } else {
         throw new IllegalArgumentException(
             "Unknown ServerFeature type: "
@@ -235,54 +241,64 @@ public final class HelidonKestrel implements Kestrel {
 
   @Override
   public void start(int port) {
-    if (!lifecycleState.compareAndSet(LifecycleState.NEW, LifecycleState.STARTING)) {
-      throw new IllegalStateException("Kestrel server has already been started or stopped");
-    }
-    this.port = port;
-    int startedCount = 0;
+    lifecycleLock.lock();
     try {
-      for (LifecycleComponent component : components) {
-        component.start();
-        startedCount++;
+      if (!lifecycleState.compareAndSet(LifecycleState.NEW, LifecycleState.STARTING)) {
+        throw new IllegalStateException("Kestrel server has already been started or stopped");
       }
-      buildAndStartServer();
-      lifecycleState.set(LifecycleState.RUNNING);
-    } catch (Throwable failure) {
-      lifecycleState.set(LifecycleState.STOPPED);
-      stopServerQuietly(failure);
-      stopComponentsQuietly(startedCount - 1, failure);
-      throw failure;
+      this.port = port;
+      int startedCount = 0;
+      try {
+        for (LifecycleComponent component : components) {
+          component.start();
+          startedCount++;
+        }
+        buildAndStartServer();
+        lifecycleState.set(LifecycleState.RUNNING);
+        Thread hook = new Thread(this::stop, "kestrel-shutdown");
+        this.shutdownHook.set(hook);
+        Runtime.getRuntime().addShutdownHook(hook);
+      } catch (Throwable failure) {
+        lifecycleState.set(LifecycleState.STOPPED);
+        stopServerQuietly(failure);
+        stopComponentsQuietly(startedCount - 1, failure);
+        closeConfigQuietly();
+        throw failure;
+      }
+      LOGGER.log(
+          System.Logger.Level.INFO,
+          "Kestrel server starting on host {0} and port {1}",
+          this.host,
+          Integer.toString(actualPort()));
+    } finally {
+      lifecycleLock.unlock();
     }
-    LOGGER.log(
-        System.Logger.Level.INFO,
-        "Kestrel server starting on host {0} and port {1}",
-        this.host,
-        Integer.toString(actualPort()));
-
-    Thread hook = new Thread(this::stop, "kestrel-shutdown");
-    this.shutdownHook.set(hook);
-    Runtime.getRuntime().addShutdownHook(hook);
   }
 
   @Override
   public void stop() {
-    LifecycleState previous = lifecycleState.getAndSet(LifecycleState.STOPPED);
-    if (previous == LifecycleState.NEW || previous == LifecycleState.STOPPED) {
-      return;
-    }
-    Thread hook = this.shutdownHook.getAndSet(null);
-    if (hook != null) {
-      try {
-        Runtime.getRuntime().removeShutdownHook(hook);
-      } catch (IllegalStateException ignored) {
-        // JVM shutdown is already in progress.
+    lifecycleLock.lock();
+    try {
+      LifecycleState previous = lifecycleState.getAndSet(LifecycleState.STOPPED);
+      if (previous == LifecycleState.NEW || previous == LifecycleState.STOPPED) {
+        return;
       }
+      Thread hook = this.shutdownHook.getAndSet(null);
+      if (hook != null) {
+        try {
+          Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException ignored) {
+          // JVM shutdown is already in progress.
+        }
+      }
+      LOGGER.log(System.Logger.Level.INFO, "Kestrel server shutting down...");
+      stopServerQuietly(null);
+      stopComponentsQuietly(components.size() - 1, null);
+      closeConfigQuietly();
+      LOGGER.log(System.Logger.Level.INFO, "Kestrel server shut down.");
+    } finally {
+      lifecycleLock.unlock();
     }
-    LOGGER.log(System.Logger.Level.INFO, "Kestrel server shutting down...");
-    stopServerQuietly(null);
-    stopComponentsQuietly(components.size() - 1, null);
-    closeConfigQuietly();
-    LOGGER.log(System.Logger.Level.INFO, "Kestrel server shut down.");
   }
 
   private void stopServerQuietly(@Nullable Throwable primaryFailure) {

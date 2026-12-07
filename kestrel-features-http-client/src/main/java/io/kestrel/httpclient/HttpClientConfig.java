@@ -14,6 +14,12 @@ import org.jspecify.annotations.Nullable;
 /** Immutable configuration for {@link KestrelHttpClient}. */
 public final class HttpClientConfig {
 
+  /** Default maximum outbound response body size in bytes (10 MiB). */
+  public static final int DEFAULT_MAX_RESPONSE_BODY_BYTES = 10 * 1024 * 1024;
+
+  /** Default maximum number of HTTP redirects followed when {@link #followRedirects()} is true. */
+  public static final int DEFAULT_MAX_REDIRECTS = 5;
+
   private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
@@ -23,6 +29,8 @@ public final class HttpClientConfig {
   private final Map<String, String> defaultHeaders;
   private final boolean propagateTraceContext;
   private final boolean followRedirects;
+  private final int maxResponseBodyBytes;
+  private final int maxRedirects;
   private final @Nullable RetryPolicy retryPolicy;
   private final @Nullable CircuitBreaker circuitBreaker;
   private final @Nullable Bulkhead bulkhead;
@@ -34,6 +42,8 @@ public final class HttpClientConfig {
     this.defaultHeaders = Collections.unmodifiableMap(new LinkedHashMap<>(builder.defaultHeaders));
     this.propagateTraceContext = builder.propagateTraceContext;
     this.followRedirects = builder.followRedirects;
+    this.maxResponseBodyBytes = builder.maxResponseBodyBytes;
+    this.maxRedirects = builder.maxRedirects;
     this.retryPolicy = builder.retryPolicy;
     this.circuitBreaker = builder.circuitBreaker;
     this.bulkhead = builder.bulkhead;
@@ -80,6 +90,16 @@ public final class HttpClientConfig {
     return followRedirects;
   }
 
+  /** Returns the maximum permitted response body size in bytes (default 10 MiB). */
+  public int maxResponseBodyBytes() {
+    return maxResponseBodyBytes;
+  }
+
+  /** Returns the maximum number of redirect hops when {@link #followRedirects()} is enabled. */
+  public int maxRedirects() {
+    return maxRedirects;
+  }
+
   /** Returns the optional client-wide {@link RetryPolicy}, or {@code null} if none. */
   public @Nullable RetryPolicy retryPolicy() {
     return retryPolicy;
@@ -117,7 +137,9 @@ public final class HttpClientConfig {
     private Duration requestTimeout = DEFAULT_REQUEST_TIMEOUT;
     private final Map<String, String> defaultHeaders = new LinkedHashMap<>();
     private boolean propagateTraceContext = true;
-    private boolean followRedirects = true;
+    private boolean followRedirects = false;
+    private int maxResponseBodyBytes = DEFAULT_MAX_RESPONSE_BODY_BYTES;
+    private int maxRedirects = DEFAULT_MAX_REDIRECTS;
     private @Nullable RetryPolicy retryPolicy;
     private @Nullable CircuitBreaker circuitBreaker;
     private @Nullable Bulkhead bulkhead;
@@ -153,6 +175,24 @@ public final class HttpClientConfig {
 
     public Builder followRedirects(boolean followRedirects) {
       this.followRedirects = followRedirects;
+      return this;
+    }
+
+    /** Sets the maximum permitted response body size in bytes (must be {@code > 0}). */
+    public Builder maxResponseBodyBytes(int maxResponseBodyBytes) {
+      if (maxResponseBodyBytes <= 0) {
+        throw new IllegalArgumentException("maxResponseBodyBytes must be > 0");
+      }
+      this.maxResponseBodyBytes = maxResponseBodyBytes;
+      return this;
+    }
+
+    /** Sets the maximum number of redirect hops when {@code followRedirects} is enabled. */
+    public Builder maxRedirects(int maxRedirects) {
+      if (maxRedirects < 1) {
+        throw new IllegalArgumentException("maxRedirects must be >= 1");
+      }
+      this.maxRedirects = maxRedirects;
       return this;
     }
 

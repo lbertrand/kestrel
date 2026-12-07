@@ -30,18 +30,28 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
 
   private static final HexFormat HEX = HexFormat.of();
   private static final int TRACEPARENT_LENGTH = 55;
+  private static final int MAX_TRACE_ID_LENGTH = 64;
 
   /** Validates and normalizes trace context identifiers. */
   public TraceContext {
-    if (traceId == null || traceId.isBlank()) {
-      throw new IllegalArgumentException("traceId must not be null or blank");
+    traceId = requireSafeToken(traceId, "traceId");
+    spanId = requireSafeToken(spanId, "spanId");
+    parentSpanId =
+        (parentSpanId == null || parentSpanId.isBlank())
+            ? null
+            : requireSafeToken(parentSpanId, "parentSpanId");
+  }
+
+  private static String requireSafeToken(@Nullable String raw, String field) {
+    if (raw == null || raw.isBlank()) {
+      throw new IllegalArgumentException(field + " must not be null or blank");
     }
-    if (spanId == null || spanId.isBlank()) {
-      throw new IllegalArgumentException("spanId must not be null or blank");
+    String trimmed = raw.trim();
+    if (!isSafeTraceToken(trimmed)) {
+      throw new IllegalArgumentException(
+          field + " contains invalid characters or exceeds 64 chars");
     }
-    traceId = traceId.trim();
-    spanId = spanId.trim();
-    parentSpanId = (parentSpanId == null || parentSpanId.isBlank()) ? null : parentSpanId.trim();
+    return trimmed;
   }
 
   /** Returns the currently bound {@link TraceContext}, if any. */
@@ -65,7 +75,7 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
    * @param header The raw {@code traceparent} header value.
    * @return A {@link TraceContext} with a fresh child span ID, or empty if malformed.
    */
-  public static Optional<TraceContext> fromTraceparent(String header) {
+  public static Optional<TraceContext> fromTraceparent(@Nullable String header) {
     if (header == null) {
       return Optional.empty();
     }
@@ -108,11 +118,15 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
    * @param header The raw trace ID header value.
    * @return A {@link TraceContext} preserving the trace ID with a fresh span ID, or empty if blank.
    */
-  public static Optional<TraceContext> fromTraceId(String header) {
+  public static Optional<TraceContext> fromTraceId(@Nullable String header) {
     if (header == null || header.isBlank()) {
       return Optional.empty();
     }
-    return Optional.of(new TraceContext(header.trim(), generateSpanId(), null));
+    String trimmed = header.trim();
+    if (!isSafeTraceToken(trimmed)) {
+      return Optional.empty();
+    }
+    return Optional.of(new TraceContext(trimmed, generateSpanId(), null));
   }
 
   /**
@@ -153,7 +167,33 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
 
   /** Formats this context as a sampled W3C {@code traceparent} header value. */
   public String toTraceparent() {
-    return "00-" + traceId + "-" + spanId + "-01";
+    String w3cTraceId =
+        traceId.length() == 32 && isValidNonZeroHexRange(traceId, 0, 32)
+            ? traceId.toLowerCase(Locale.ROOT)
+            : generateTraceId();
+    return "00-" + w3cTraceId + "-" + spanId + "-01";
+  }
+
+  private static boolean isSafeTraceToken(String value) {
+    int len = value.length();
+    if (len == 0 || len > MAX_TRACE_ID_LENGTH) {
+      return false;
+    }
+    for (int i = 0; i < len; i++) {
+      if (!isSafeTraceChar(value.charAt(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean isSafeTraceChar(char c) {
+    return (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c == '.'
+        || c == '_'
+        || c == '-';
   }
 
   /** Returns an immutable structured log context map for this trace context. */

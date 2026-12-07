@@ -53,7 +53,7 @@ public final class Etag {
       return null;
     }
     String raw = quoted.substring(1, quoted.length() - 1);
-    return raw.isBlank() ? null : new Etag(raw, weakTag);
+    return (raw.isBlank() || !isValidEntityTagChars(raw)) ? null : new Etag(raw, weakTag);
   }
 
   /** Computes a strong entity tag from the SHA-256 digest (first 16 bytes) of {@code body}. */
@@ -145,7 +145,7 @@ public final class Etag {
     boolean inQuotes = false;
     for (int i = 0; i < len; i++) {
       char c = headerValue.charAt(i);
-      if (isUnescapedQuote(headerValue, i, c)) {
+      if (c == '"') {
         inQuotes = !inQuotes;
       } else if (c == ',' && !inQuotes) {
         if (matchesRange(headerValue, start, i)) {
@@ -155,10 +155,6 @@ public final class Etag {
       }
     }
     return matchesRange(headerValue, start, len);
-  }
-
-  private static boolean isUnescapedQuote(String value, int index, char ch) {
-    return ch == '"' && (index == 0 || value.charAt(index - 1) != '\\');
   }
 
   private boolean matchesRange(String headerValue, int start, int end) {
@@ -223,10 +219,21 @@ public final class Etag {
       throw new IllegalArgumentException("ETag value must not be null or blank");
     }
     String trimmed = tag.trim();
-    if (trimmed.indexOf('"') >= 0 || trimmed.indexOf('\r') >= 0 || trimmed.indexOf('\n') >= 0) {
-      throw new IllegalArgumentException("ETag value must not contain quotes or line breaks");
+    if (!isValidEntityTagChars(trimmed)) {
+      throw new IllegalArgumentException(
+          "ETag value contains invalid characters per RFC 9110 etagc");
     }
     return trimmed;
+  }
+
+  private static boolean isValidEntityTagChars(String value) {
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (!(c == 0x21 || (c >= 0x23 && c <= 0x7E) || c >= 0x80)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static String sha256Hex16(byte[] body, int offset, int length) {

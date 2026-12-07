@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.stream.Collectors;
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -129,10 +129,10 @@ class ValidationAotExtensionTest {
         assertThat(compilation)
             .generatedSourceFile("com.example.CustomerController_RouteProvider")
             .contentsAsUtf8String();
-    provider.contains("CustomerPojo_Validator.INSTANCE.validateOrThrow(body);");
-    provider.contains("throw new KestrelConstraintException(tagViolations);");
-    provider.contains("if (limit.isEmpty())");
-    provider.contains("throw new KestrelConstraintException(idViolations);");
+    provider.contains("CustomerPojo_Validator.INSTANCE.validateOrThrow(kestrelParam_body);");
+    provider.contains("throw new KestrelConstraintException(kestrelParam_tagViolations);");
+    provider.contains("if (kestrelParam_limit.isEmpty())");
+    provider.contains("throw new KestrelConstraintException(kestrelParam_idViolations);");
   }
 
   @Test
@@ -484,7 +484,7 @@ class ValidationAotExtensionTest {
             .generatedSourceFile("com.example.BatchRoutes_RouteProvider")
             .contentsAsUtf8String();
     provider.contains("BatchItem_Validator.INSTANCE.validate(kestrelItem)");
-    provider.contains("if (labelViolations != null)");
+    provider.contains("if (kestrelParam_labelViolations != null)");
 
     JavaFileObject missingValidList =
         JavaFileObjects.forSourceString(

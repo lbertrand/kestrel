@@ -1,5 +1,6 @@
 package io.kestrel.outbox;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -13,6 +14,7 @@ import io.kestrel.jdbc.SqlIdentifiers;
 final class OutboxSchema {
 
   static final String DEFAULT_TABLE_NAME = "kestrel_outbox";
+  static final int MAX_ERROR_LENGTH = 2000;
   static final String SELECT_COLUMNS =
       "id, event_type, aggregate_type, aggregate_id, payload, status, attempts, "
           + "next_attempt_at_millis, last_error, created_at_millis";
@@ -73,5 +75,38 @@ final class OutboxSchema {
         Instant.ofEpochMilli(nextAttemptAtMillis),
         lastError,
         Instant.ofEpochMilli(createdAtMillis));
+  }
+
+  static long computeBackoffMillis(Duration initialBackoff, Duration maxBackoff, int attempts) {
+    long base = initialBackoff.toMillis();
+    long cap = maxBackoff.toMillis();
+    int shift = Math.min(30, Math.max(0, attempts - 1));
+    long delay = base;
+    for (int i = 0; i < shift; i++) {
+      if (delay >= cap || delay > Long.MAX_VALUE / 2) {
+        return cap;
+      }
+      delay *= 2;
+    }
+    return Math.min(delay, cap);
+  }
+
+  static String truncateError(Exception failure) {
+    String msg = failure.getMessage();
+    String formatted =
+        (msg == null || msg.isBlank())
+            ? failure.getClass().getSimpleName()
+            : failure.getClass().getSimpleName() + ": " + msg;
+    return formatted.length() <= MAX_ERROR_LENGTH
+        ? formatted
+        : formatted.substring(0, MAX_ERROR_LENGTH);
+  }
+
+  static Duration requirePositiveDuration(Duration duration, String name) {
+    Objects.requireNonNull(duration, name + " must not be null");
+    if (duration.isZero() || duration.isNegative() || duration.toMillis() < 1L) {
+      throw new IllegalArgumentException(name + " must be >= 1ms");
+    }
+    return duration;
   }
 }

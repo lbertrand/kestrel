@@ -71,7 +71,11 @@ class JwksKeySourceTest {
       AtomicInteger fetches)
       throws Exception {
     try (JwtAuthenticator failingAuth =
-            JwtAuthenticator.builder().jwksUri(uri).httpClient(KestrelHttpClient.create()).build();
+            JwtAuthenticator.builder()
+                .jwksUri(uri)
+                .jwksRefreshCooldown(Duration.ZERO)
+                .httpClient(KestrelHttpClient.create())
+                .build();
         JwksKeySource cooldownSource =
             new JwksKeySource(
                 uri,

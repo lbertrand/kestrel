@@ -18,6 +18,8 @@ import org.jspecify.annotations.Nullable;
 final class MultipartParser {
 
   private static final int BUFFER_SIZE = 8192;
+  private static final int MAX_PART_HEADER_BYTES = 65_536;
+  private static final int MAX_ARRAY_BYTES = Integer.MAX_VALUE - 8;
 
   private MultipartParser() {}
 
@@ -27,8 +29,9 @@ final class MultipartParser {
       long maxTotalBytes,
       int maxParts) {
     Objects.requireNonNull(inputStream, "inputStream must not be null");
-    if (maxTotalBytes < 1) {
-      throw new IllegalArgumentException("maxTotalBytes must be >= 1: " + maxTotalBytes);
+    if (maxTotalBytes < 1 || maxTotalBytes > MAX_ARRAY_BYTES) {
+      throw new IllegalArgumentException(
+          "maxTotalBytes must be between 1 and " + MAX_ARRAY_BYTES + ": " + maxTotalBytes);
     }
     if (maxParts < 1) {
       throw new IllegalArgumentException("maxParts must be >= 1: " + maxParts);
@@ -46,20 +49,33 @@ final class MultipartParser {
       throw new IllegalArgumentException(
           "Expected Content-Type multipart/form-data with boundary, got: " + contentType);
     }
-    for (String segment : contentType.split(";", -1)) {
-      String trimmed = segment.trim();
-      if (trimmed.toLowerCase(Locale.ROOT).startsWith("boundary=")) {
-        String value = trimmed.substring("boundary=".length()).trim();
-        if (value.startsWith("\"") && value.endsWith("\"") && value.length() >= 2) {
-          value = value.substring(1, value.length() - 1);
-        }
-        if (!value.isEmpty()) {
-          return value;
-        }
-      }
+    String boundary = extractHeaderParam(contentType, "boundary");
+    if (boundary != null && isValidBoundary(boundary)) {
+      return boundary;
     }
     throw new IllegalArgumentException(
-        "Missing multipart boundary in Content-Type: " + contentType);
+        "Missing or invalid multipart boundary in Content-Type: " + contentType);
+  }
+
+  private static boolean isValidBoundary(String boundary) {
+    int len = boundary.length();
+    if (len < 1 || len > 70) {
+      return false;
+    }
+    for (int i = 0; i < len; i++) {
+      if (!isBoundaryChar(boundary.charAt(i), i == len - 1)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean isBoundaryChar(char c, boolean isLast) {
+    return (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || "'()+_,-./:=?".indexOf(c) >= 0
+        || (c == ' ' && !isLast);
   }
 
   private static ExposedByteArrayOutputStream readBounded(InputStream in, long maxTotalBytes) {
@@ -87,7 +103,7 @@ final class MultipartParser {
       byte[] body, int bodyLen, byte[] delimiter, int maxParts) {
     List<MultipartPart> parts = new ArrayList<>();
     int[] shiftTable = buildBmhShiftTable(delimiter);
-    int pos = bmhIndexOf(body, bodyLen, delimiter, shiftTable, 0);
+    int pos = findNextBoundary(body, bodyLen, delimiter, shiftTable, 0);
     if (pos < 0) {
       throw new IllegalArgumentException("Malformed multipart body: boundary not found");
     }
@@ -96,8 +112,8 @@ final class MultipartParser {
       if (isClosingBoundary(body, bodyLen, afterDelim)) {
         break;
       }
-      int partStart = skipCrlf(body, bodyLen, afterDelim);
-      int nextDelim = bmhIndexOf(body, bodyLen, delimiter, shiftTable, partStart);
+      int partStart = skipBoundaryLineEnd(body, bodyLen, afterDelim);
+      int nextDelim = findNextBoundary(body, bodyLen, delimiter, shiftTable, partStart);
       if (nextDelim < 0) {
         throw new IllegalArgumentException("Malformed multipart body: unclosed part");
       }
@@ -116,6 +132,10 @@ final class MultipartParser {
     int headerEnd = findHeaderEnd(body, start, end);
     if (headerEnd < 0) {
       throw new IllegalArgumentException("Malformed multipart part: missing header separator");
+    }
+    if (headerEnd - start > MAX_PART_HEADER_BYTES) {
+      throw new PayloadTooLargeException(
+          "Multipart part headers exceed maximum size of " + MAX_PART_HEADER_BYTES + " bytes");
     }
     int sepLen = headerSeparatorLength(body, headerEnd);
     String rawHeaders = new String(body, start, headerEnd - start, StandardCharsets.UTF_8);
@@ -149,9 +169,16 @@ final class MultipartParser {
   }
 
   private static @Nullable String extractDispositionParam(String header, String key) {
-    String prefix = key + "=";
-    for (String token : header.split(";", -1)) {
-      String trimmed = token.trim();
+    return extractHeaderParam(header, key);
+  }
+
+  private static @Nullable String extractHeaderParam(String header, String key) {
+    String prefix = key.toLowerCase(Locale.ROOT) + "=";
+    int len = header.length();
+    int i = 0;
+    while (i < len) {
+      int segEnd = findUnquotedSemicolon(header, i, len);
+      String trimmed = header.substring(i, segEnd).trim();
       if (trimmed.toLowerCase(Locale.ROOT).startsWith(prefix)) {
         String val = trimmed.substring(prefix.length()).trim();
         if (val.startsWith("\"") && val.endsWith("\"") && val.length() >= 2) {
@@ -159,8 +186,59 @@ final class MultipartParser {
         }
         return val;
       }
+      i = segEnd + 1;
     }
     return null;
+  }
+
+  private static int findUnquotedSemicolon(String s, int start, int len) {
+    boolean inQuotes = false;
+    for (int i = start; i < len; i++) {
+      char c = s.charAt(i);
+      if (c == '"' && (i == start || s.charAt(i - 1) != '\\')) {
+        inQuotes = !inQuotes;
+      } else if (c == ';' && !inQuotes) {
+        return i;
+      }
+    }
+    return len;
+  }
+
+  private static int findNextBoundary(
+      byte[] body, int bodyLen, byte[] delimiter, int[] shiftTable, int fromIndex) {
+    int searchFrom = Math.max(0, fromIndex);
+    while (searchFrom <= bodyLen - delimiter.length) {
+      int idx = bmhIndexOf(body, bodyLen, delimiter, shiftTable, searchFrom);
+      if (idx < 0) {
+        return -1;
+      }
+      boolean atLineStart = idx == 0 || body[idx - 1] == '\n';
+      if (atLineStart && isValidBoundarySuffix(body, bodyLen, idx + delimiter.length)) {
+        return idx;
+      }
+      searchFrom = idx + 1;
+    }
+    return -1;
+  }
+
+  private static boolean isValidBoundarySuffix(byte[] body, int bodyLen, int afterDelim) {
+    if (isClosingBoundary(body, bodyLen, afterDelim)) {
+      return true;
+    }
+    int idx = afterDelim;
+    while (idx < bodyLen && (body[idx] == ' ' || body[idx] == '\t')) {
+      idx++;
+    }
+    return (idx + 1 < bodyLen && body[idx] == '\r' && body[idx + 1] == '\n')
+        || (idx < bodyLen && body[idx] == '\n');
+  }
+
+  private static int skipBoundaryLineEnd(byte[] body, int bodyLen, int afterDelim) {
+    int idx = afterDelim;
+    while (idx < bodyLen && (body[idx] == ' ' || body[idx] == '\t')) {
+      idx++;
+    }
+    return skipCrlf(body, bodyLen, idx);
   }
 
   private static boolean isClosingBoundary(byte[] body, int bodyLen, int idx) {

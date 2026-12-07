@@ -1,5 +1,7 @@
 package io.kestrel;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Functional interface for return-style route handlers that produce a typed result serialized with
  * an explicit {@link io.kestrel.media.MediaWriter}.
@@ -15,5 +17,5 @@ public interface ResultHandler<T> {
    * @param request The incoming Kestrel request.
    * @return The result value, or {@code null}.
    */
-  T handle(KestrelRequest request);
+  @Nullable T handle(KestrelRequest request);
 }

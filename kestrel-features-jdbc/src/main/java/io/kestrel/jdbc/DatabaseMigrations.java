@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Immutable, zero-reflection SQL schema migration plan and executor.
@@ -21,6 +22,7 @@ public final class DatabaseMigrations {
   public static final String DEFAULT_TABLE_NAME = "kestrel_schema_history";
 
   private static final System.Logger LOG = System.getLogger(DatabaseMigrations.class.getName());
+  private static final ReentrantLock SINGLE_POOL_LOCK = new ReentrantLock();
 
   private final List<Migration> migrations;
   private final String tableName;
@@ -94,6 +96,18 @@ public final class DatabaseMigrations {
    */
   public MigrationResult migrate(Database database) {
     Objects.requireNonNull(database, "database must not be null");
+    if (database.maximumPoolSize() <= 1) {
+      LOG.log(
+          System.Logger.Level.DEBUG,
+          "Skipping cross-process DB lock connection for single-connection pool ''{0}''",
+          database.poolName());
+      SINGLE_POOL_LOCK.lock();
+      try {
+        return runMigrationsLocked(database);
+      } finally {
+        SINGLE_POOL_LOCK.unlock();
+      }
+    }
     String lockTable = tableName + "_lock";
     ensureLockTable(database, lockTable);
     try (java.sql.Connection lockConn = acquireLockConnection(database, lockTable)) {
@@ -144,11 +158,20 @@ public final class DatabaseMigrations {
   }
 
   private static void ensureLockTable(Database database, String lockTable) {
-    database.execute("CREATE TABLE IF NOT EXISTS " + lockTable + " (id INTEGER PRIMARY KEY)");
+    try {
+      database.execute("CREATE TABLE IF NOT EXISTS " + lockTable + " (id INTEGER PRIMARY KEY)");
+    } catch (DatabaseException ex) {
+      if (!"23505".equals(ex.sqlState())) {
+        throw ex;
+      }
+    }
     try {
       database.update("INSERT INTO " + lockTable + " (id) VALUES (1)");
-    } catch (DatabaseException ignored) {
-      // Another replica already seeded the single lock row.
+    } catch (DatabaseException ex) {
+      String sqlState = ex.sqlState();
+      if (sqlState == null || !sqlState.startsWith("23")) {
+        throw ex;
+      }
     }
   }
 
@@ -156,10 +179,13 @@ public final class DatabaseMigrations {
     java.sql.Connection conn = database.acquireWriterConnection();
     try {
       conn.setAutoCommit(false);
-      JdbcSupport.queryOne(
-          conn,
-          "SELECT id FROM " + lockTable + " WHERE id = 1 FOR UPDATE",
-          row -> row.getInt("id"));
+      String selectLockSql = "SELECT id FROM " + lockTable + " WHERE id = 1 FOR UPDATE";
+      if (JdbcSupport.queryOne(conn, selectLockSql, row -> row.getInt("id")).isEmpty()) {
+        seedLockRowBestEffort(database, lockTable);
+        if (JdbcSupport.queryOne(conn, selectLockSql, row -> row.getInt("id")).isEmpty()) {
+          throw new MigrationException("Migration lock row (id = 1) missing in " + lockTable);
+        }
+      }
       return conn;
     } catch (RuntimeException | java.sql.SQLException ex) {
       try {
@@ -171,6 +197,17 @@ public final class DatabaseMigrations {
         throw runtime;
       }
       throw new MigrationException("Failed to acquire migration lock on " + lockTable, ex);
+    }
+  }
+
+  private static void seedLockRowBestEffort(Database database, String lockTable) {
+    try {
+      database.update("INSERT INTO " + lockTable + " (id) VALUES (1)");
+    } catch (DatabaseException ex) {
+      String sqlState = ex.sqlState();
+      if (sqlState == null || !sqlState.startsWith("23")) {
+        throw ex;
+      }
     }
   }
 
@@ -190,8 +227,10 @@ public final class DatabaseMigrations {
     } catch (MigrationException ex) {
       throw ex;
     } catch (DatabaseException ex) {
-      throw new MigrationException(
-          "Failed to create migration history table '" + tableName + "': " + ex.getMessage(), ex);
+      if (!"23505".equals(ex.sqlState())) {
+        throw new MigrationException(
+            "Failed to create migration history table '" + tableName + "': " + ex.getMessage(), ex);
+      }
     }
   }
 

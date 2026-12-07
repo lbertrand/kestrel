@@ -30,12 +30,20 @@ final class TransactionContext {
   }
 
   static <T> T runBound(
-      Database owner, Transaction transaction, boolean readOnly, Supplier<T> action) {
+      Database owner,
+      Transaction transaction,
+      boolean readOnly,
+      boolean onReaderPool,
+      Supplier<T> action) {
     ActiveTx parent = CURRENT.isBound() ? CURRENT.get() : null;
-    ActiveTx active = new ActiveTx(owner, transaction, readOnly, parent);
+    ActiveTx active = new ActiveTx(owner, transaction, readOnly, onReaderPool, parent);
     return ScopedValue.where(CURRENT, active).call(action::get);
   }
 
   record ActiveTx(
-      Database owner, Transaction transaction, boolean readOnly, @Nullable ActiveTx parent) {}
+      Database owner,
+      Transaction transaction,
+      boolean readOnly,
+      boolean onReaderPool,
+      @Nullable ActiveTx parent) {}
 }

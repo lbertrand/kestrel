@@ -297,7 +297,11 @@ public final class DynamicConfigBuilder {
     if (!helidonSources.isEmpty()) {
       helidonBuilder.sources(helidonSources);
     }
-    return helidonBuilder.build();
+    try {
+      return helidonBuilder.build();
+    } catch (io.helidon.config.ConfigException ex) {
+      throw new ConfigException("Failed to build dynamic configuration", ex);
+    }
   }
 
   private DynamicConfigBuilder addFileSource(Path path, boolean optional) {

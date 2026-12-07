@@ -2,10 +2,10 @@ package io.kestrel.routing;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import io.kestrel.ExceptionHandler;
 import io.kestrel.ExceptionMapper;
@@ -38,7 +38,7 @@ class RouterNode {
       new LinkedHashMap<>();
 
   /** Child nodes representing static path segments (e.g., /users, /profile). */
-  final Map<String, RouterNode> staticChildren = new HashMap<>();
+  final Map<String, RouterNode> staticChildren = new TreeMap<>();
 
   /**
    * A single child node representing a dynamic/parameterized path segment (e.g., /{id}). A node can

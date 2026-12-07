@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -91,11 +91,11 @@ class HttpClientAotExtensionTest {
             .toString();
     assertThat(implSource)
         .contains("KestrelHttpClient.fromConfig(config, \"services.inventory\")")
-        .contains("req.sendOptional(")
-        .contains("req.send(")
-        .contains("req.exchange(")
-        .contains("req.sendOptionalString()")
-        .contains("req.send()");
+        .contains("kestrelReq.sendOptional(")
+        .contains("kestrelReq.send(")
+        .contains("kestrelReq.exchange(")
+        .contains("kestrelReq.sendOptionalString()")
+        .contains("kestrelReq.send()");
 
     String appSource =
         compilation
@@ -203,5 +203,27 @@ class HttpClientAotExtensionTest {
         .generatedSourceFile("com.example.Outer_InnerClient_HttpClientImpl")
         .contentsAsUtf8String()
         .contains("@Generated(\"io.kestrel.aot\")");
+  }
+
+  @Test
+  void avoidsLocalVariableCollisionWithParamNamedReq() {
+    JavaFileObject client =
+        JavaFileObjects.forSourceLines(
+            "com.example.ReqCollisionClient",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Get;",
+            "import io.kestrel.aot.annotations.QueryParam;",
+            "import io.kestrel.aot.httpclient.HttpClient;",
+            "@HttpClient(baseUrl = \"https://api.example.com\")",
+            "public interface ReqCollisionClient {",
+            "  @Get(\"/search\")",
+            "  String search(@QueryParam(\"req\") String req);",
+            "}");
+    Compilation comp = compileSources(client);
+    assertThat(comp).succeeded();
+    assertThat(comp)
+        .generatedSourceFile("com.example.ReqCollisionClient_HttpClientImpl")
+        .contentsAsUtf8String()
+        .contains("kestrelReq.queryParam(\"req\", req)");
   }
 }

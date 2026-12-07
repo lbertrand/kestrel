@@ -7,9 +7,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.kestrel.MimeTypes;
 import io.kestrel.exception.MediaMappingException;
+import io.kestrel.exception.PayloadTooLargeException;
 import io.kestrel.media.MediaCodec;
 
 import io.avaje.jsonb.JsonType;
@@ -22,19 +24,31 @@ import io.avaje.jsonb.Jsonb;
  */
 public final class JsonCodec<T> implements MediaCodec<T> {
 
+  /** Default maximum JSON request payload size in bytes (10 MiB). */
+  public static final int DEFAULT_MAX_PAYLOAD_BYTES = 10 * 1024 * 1024;
+
+  /** Default maximum JSON object/array nesting depth. */
+  public static final int DEFAULT_MAX_NESTING_DEPTH = 128;
+
   private static final Jsonb JSONB = Jsonb.builder().build();
   private static final ClassValue<JsonCodec<?>> CLASS_CODEC_CACHE =
       new ClassValue<>() {
         @Override
         protected JsonCodec<?> computeValue(Class<?> type) {
-          return new JsonCodec<>(JSONB.type(type));
+          return new JsonCodec<>(
+              JSONB.type(type), DEFAULT_MAX_PAYLOAD_BYTES, DEFAULT_MAX_NESTING_DEPTH);
         }
       };
+  private static final Map<Type, JsonCodec<?>> TYPE_CODEC_CACHE = new ConcurrentHashMap<>();
 
   private final JsonType<T> jsonType;
+  private final int maxPayloadBytes;
+  private final int maxNestingDepth;
 
-  private JsonCodec(JsonType<T> jsonType) {
+  private JsonCodec(JsonType<T> jsonType, int maxPayloadBytes, int maxNestingDepth) {
     this.jsonType = jsonType;
+    this.maxPayloadBytes = maxPayloadBytes;
+    this.maxNestingDepth = maxNestingDepth;
   }
 
   /**
@@ -58,9 +72,35 @@ public final class JsonCodec<T> implements MediaCodec<T> {
    * @param <T> The target type.
    * @return A zero-reflection JSON codec for {@code type}.
    */
+  @SuppressWarnings("unchecked")
   public static <T> JsonCodec<T> of(Type type) {
     Objects.requireNonNull(type, "type must not be null");
-    return new JsonCodec<>(JSONB.type(type));
+    if (type instanceof Class<?> clazz) {
+      return (JsonCodec<T>) of(clazz);
+    }
+    return (JsonCodec<T>)
+        TYPE_CODEC_CACHE.computeIfAbsent(
+            type,
+            key ->
+                new JsonCodec<>(
+                    JSONB.type(key), DEFAULT_MAX_PAYLOAD_BYTES, DEFAULT_MAX_NESTING_DEPTH));
+  }
+
+  /**
+   * Returns a copy of this codec enforcing custom payload size and JSON nesting depth limits.
+   *
+   * @param maxPayloadBytes Maximum input stream size in bytes (must be {@code > 0}).
+   * @param maxNestingDepth Maximum object/array nesting depth (must be {@code > 0}).
+   * @return A configured {@link JsonCodec}.
+   */
+  public JsonCodec<T> withLimits(int maxPayloadBytes, int maxNestingDepth) {
+    if (maxPayloadBytes <= 0) {
+      throw new IllegalArgumentException("maxPayloadBytes must be > 0");
+    }
+    if (maxNestingDepth <= 0) {
+      throw new IllegalArgumentException("maxNestingDepth must be > 0");
+    }
+    return new JsonCodec<>(this.jsonType, maxPayloadBytes, maxNestingDepth);
   }
 
   /**
@@ -138,7 +178,9 @@ public final class JsonCodec<T> implements MediaCodec<T> {
   public T read(InputStream in) {
     Objects.requireNonNull(in, "in must not be null");
     try {
-      return jsonType.fromJson(in);
+      return jsonType.fromJson(new GuardedJsonInputStream(in, maxPayloadBytes, maxNestingDepth));
+    } catch (PayloadTooLargeException | MediaMappingException e) {
+      throw e;
     } catch (RuntimeException e) {
       throw new MediaMappingException("Failed to deserialize JSON", e);
     }
@@ -150,7 +192,7 @@ public final class JsonCodec<T> implements MediaCodec<T> {
     try {
       jsonType.toJson(value, out);
     } catch (RuntimeException e) {
-      throw new MediaMappingException("Failed to serialize JSON", e);
+      throw MediaMappingException.serverWrite("Failed to serialize JSON", e);
     }
   }
 }

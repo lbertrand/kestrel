@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 import javax.tools.JavaFileObject;
 
-import io.kestrel.aot.KestrelAotProcessor;
+import io.kestrel.aot.core.KestrelAotProcessor;
 import io.kestrel.aot.mapping.Mapper;
 import io.kestrel.aot.mapping.Mapping;
 import io.kestrel.mapping.RecordMapper;
