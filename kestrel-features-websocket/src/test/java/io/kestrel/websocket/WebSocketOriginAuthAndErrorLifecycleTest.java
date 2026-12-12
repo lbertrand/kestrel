@@ -19,7 +19,7 @@ import io.kestrel.security.UnauthorizedException;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47WebSocketHardeningTest {
+class WebSocketOriginAuthAndErrorLifecycleTest {
 
   @Test
   void rejectsDisallowedOriginAndAllowsConfiguredOrigin() throws Exception {

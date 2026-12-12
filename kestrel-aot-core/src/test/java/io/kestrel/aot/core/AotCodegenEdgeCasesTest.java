@@ -14,7 +14,7 @@ import com.google.testing.compile.Compiler;
 import com.google.testing.compile.JavaFileObjects;
 import org.junit.jupiter.api.Test;
 
-class Phase47AotCoreHardeningTest {
+class AotCodegenEdgeCasesTest {
 
   private static Compilation compile(JavaFileObject... sources) {
     return Compiler.javac().withProcessors(new KestrelAotProcessor()).compile(sources);

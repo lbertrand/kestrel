@@ -26,7 +26,7 @@ import io.kestrel.httpclient.KestrelHttpClient;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47SecurityHardeningTest {
+class JwtAndJwksSecurityHardeningTest {
 
   private static final String SECRET = "kestrel-phase47-security-secret-32b!";
 

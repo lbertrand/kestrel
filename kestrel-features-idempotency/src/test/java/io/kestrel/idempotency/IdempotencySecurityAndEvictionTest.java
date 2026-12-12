@@ -23,7 +23,7 @@ import io.kestrel.testing.KestrelClient;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47IdempotencyHardeningTest {
+class IdempotencySecurityAndEvictionTest {
 
   @Test
   void rejectsInvalidKeysAndUsesNulFreeScopedKeysWithHeaderSanitization() {

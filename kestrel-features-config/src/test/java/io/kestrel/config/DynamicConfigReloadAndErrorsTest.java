@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47ConfigHardeningTest {
+class DynamicConfigReloadAndErrorsTest {
 
   @Test
   void wrapsHelidonConfigExceptionAndSuppressesNoOpReloadNotifications(@TempDir Path tempDir)

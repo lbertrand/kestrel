@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47CacheHardeningTest {
+class CacheConcurrencyAndEvictionTest {
 
   private static final class MutableClock extends Clock {
     private final AtomicLong millis = new AtomicLong(1_000_000L);

@@ -19,7 +19,7 @@ import io.kestrel.observability.HealthStatus;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47OutboxHardeningTest {
+class OutboxLeaseExpiryAndRecoveryTest {
 
   private static final class MutableClock extends Clock {
     private final AtomicLong millis = new AtomicLong(1_000_000L);

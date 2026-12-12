@@ -8,7 +8,7 @@ import io.kestrel.HttpMethod;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47OpenApiHardeningTest {
+class OpenApiRenderingAndValidationTest {
 
   @Test
   void rejectsDuplicateOperationsAndDuplicateResponseStatusCodes() {

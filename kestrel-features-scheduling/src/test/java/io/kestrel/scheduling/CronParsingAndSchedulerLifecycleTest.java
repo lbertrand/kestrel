@@ -10,7 +10,7 @@ import java.time.ZonedDateTime;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47SchedulingHardeningTest {
+class CronParsingAndSchedulerLifecycleTest {
 
   @Test
   void cronFieldParserFixesDowStepFriSunRangeAndNumericOverflow() {

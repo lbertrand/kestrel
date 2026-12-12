@@ -8,7 +8,7 @@ import io.kestrel.testing.KestrelClient;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47StaticFilesHardeningTest {
+class StaticFilesSecurityHeadersAndPathValidationTest {
 
   @Test
   void rejectsTraversalControlCharsAndNonRootContexts() {

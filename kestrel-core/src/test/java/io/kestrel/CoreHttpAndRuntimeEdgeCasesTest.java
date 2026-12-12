@@ -40,7 +40,7 @@ import io.kestrel.routing.RouterTree;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47CoreHardeningTest {
+class CoreHttpAndRuntimeEdgeCasesTest {
 
   @Test
   void responseSupportsMultiValueHeadersCaseInsensitiveChecksAndStatusBounds() {

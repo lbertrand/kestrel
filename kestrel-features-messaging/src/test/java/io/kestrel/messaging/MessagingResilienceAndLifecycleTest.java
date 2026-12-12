@@ -20,7 +20,7 @@ import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47MessagingHardeningTest {
+class MessagingResilienceAndLifecycleTest {
 
   @Test
   void messagingConfigEnforcesAutoCommitFalseAndMinMillisecondTimeouts() {

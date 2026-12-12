@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47ValidationHardeningTest {
+class EmailValidationEdgeCasesTest {
 
   @Test
   void rejectsControlCharsOversizedPartsAndInvalidDomainLabels() {

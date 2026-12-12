@@ -9,7 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 @org.jspecify.annotations.NullUnmarked
-class Phase47JdbcHardeningTest {
+class SqlGuardMigrationAndTransactionRoutingTest {
 
   @Test
   void sqlGuardRejectsCommentMultilineDistinctOnAndSetOperationSelectStars() {
