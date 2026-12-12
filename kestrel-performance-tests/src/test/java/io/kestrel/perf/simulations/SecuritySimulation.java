@@ -11,6 +11,7 @@ import static io.gatling.javaapi.http.HttpDsl.status;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -61,9 +62,11 @@ public class SecuritySimulation extends Simulation {
     try {
       Base64.Encoder enc = Base64.getUrlEncoder().withoutPadding();
       String header = enc.encodeToString("{\"alg\":\"HS256\"}".getBytes(StandardCharsets.UTF_8));
+      long exp = Instant.now().plusSeconds(3600).getEpochSecond();
       String payload =
           enc.encodeToString(
-              "{\"sub\":\"perf-user\",\"roles\":[\"ADMIN\"]}".getBytes(StandardCharsets.UTF_8));
+              ("{\"sub\":\"perf-user\",\"roles\":[\"ADMIN\"],\"exp\":" + exp + "}")
+                  .getBytes(StandardCharsets.UTF_8));
       String input = header + "." + payload;
       Mac mac = Mac.getInstance("HmacSHA256");
       mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));

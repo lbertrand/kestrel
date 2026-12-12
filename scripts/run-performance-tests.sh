@@ -196,6 +196,11 @@ run_test_iteration() {
 
     echo "Running Gatling simulations..."
 
+    local mvn_cmd="mvn"
+    if [ -x "${SCRIPT_DIR}/../mvnw" ]; then
+        mvn_cmd="${SCRIPT_DIR}/../mvnw"
+    fi
+
     local simulation_class
     if [ "${simulation_profile}" == "stress" ]; then
         simulation_class="io.kestrel.perf.simulations.StressSimulation"
@@ -229,6 +234,8 @@ run_test_iteration() {
         simulation_class="io.kestrel.perf.simulations.HttpClientSimulation"
     elif [ "${simulation_profile}" == "security" ]; then
         simulation_class="io.kestrel.perf.simulations.SecuritySimulation"
+    elif [ "${simulation_profile}" == "showcase" ]; then
+        simulation_class="io.kestrel.perf.simulations.ShowcaseSimulation"
     elif [ "${simulation_profile}" == "all" ]; then
         echo "--- Running ALL profile ---"
         # Define simulations to iterate through
@@ -242,7 +249,7 @@ run_test_iteration() {
 
             mkdir -p "${current_sim_output}"
 
-            mvn gatling:test -pl "${PERF_TESTS_MODULE}" \
+            "${mvn_cmd}" gatling:test -pl "${PERF_TESTS_MODULE}" \
                 -Dgatling.simulationToRun="${sim_class}" \
                 -Dgatling.results.directory="${output_dir}/${sim_lower}/gatling" > "${output_dir}/gatling_${sim_lower}_console_output.log" 2>&1
         done
@@ -265,7 +272,7 @@ run_test_iteration() {
     fi
 
     if [ "${simulation_profile}" != "all" ]; then
-        mvn gatling:test -pl "${PERF_TESTS_MODULE}" \
+        "${mvn_cmd}" gatling:test -pl "${PERF_TESTS_MODULE}" \
             -Dgatling.simulationToRun="${simulation_class}" \
             -Dgatling.results.directory="${output_dir}/gatling" > "${output_dir}/gatling_console_output.log" 2>&1
 
@@ -308,6 +315,11 @@ run_comparison() {
 
     local prog_output_dir="$(dirname "${SCRIPT_DIR}")/performance-reports/${TIMESTAMP}_${simulation_profile}_programmatic"
     local aot_output_dir="$(dirname "${SCRIPT_DIR}")/performance-reports/${TIMESTAMP}_${simulation_profile}_aot"
+
+    local mvn_cmd="mvn"
+    if [ -x "${SCRIPT_DIR}/../mvnw" ]; then
+        mvn_cmd="${SCRIPT_DIR}/../mvnw"
+    fi
 
     if [ "${simulation_profile}" == "all" ]; then
         local simulations=("string" "json" "staticfile")

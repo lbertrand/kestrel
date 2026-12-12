@@ -17,6 +17,7 @@ final class KestrelHttpProtocol {
   static HttpProtocolBuilder forAccept(String acceptHeader) {
     HttpProtocolBuilder builder =
         http.baseUrl(BASE_URL)
+            .wsBaseUrl(BASE_URL.replaceFirst("^http", "ws"))
             .acceptHeader(acceptHeader)
             .doNotTrackHeader("1")
             .acceptLanguageHeader("en-US,en;q=0.5")
