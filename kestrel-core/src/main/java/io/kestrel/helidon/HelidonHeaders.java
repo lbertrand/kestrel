@@ -102,6 +102,10 @@ final class HelidonHeaders {
     register(map, HttpHeaderNames.ACCESS_CONTROL_REQUEST_HEADERS);
     register(map, HttpHeaderNames.TRACEPARENT);
     register(map, HttpHeaderNames.X_TRACE_ID);
+    register(map, "X-RateLimit-Limit");
+    register(map, "X-RateLimit-Remaining");
+    register(map, "Idempotency-Key");
+    register(map, "Idempotency-Replayed");
     register(map, HttpHeaderNames.RANGE, HeaderNames.RANGE);
     register(map, HttpHeaderNames.TE, HeaderNames.TE);
     register(map, HttpHeaderNames.TRAILER, HeaderNames.TRAILER);

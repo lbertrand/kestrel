@@ -1,11 +1,13 @@
 package io.kestrel.http;
 
+import java.io.OutputStream;
 import java.util.List;
 
 import io.kestrel.FilterChain;
 import io.kestrel.KestrelFilter;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
+import io.kestrel.media.MediaWriter;
 
 import org.jspecify.annotations.Nullable;
 
@@ -45,12 +47,24 @@ public final class ConditionalGetFilter implements KestrelFilter {
       chain.next();
       return;
     }
-    CapturingResponse captured = CapturingResponse.wrapping(response, maxCaptureBytes);
+    if (!etagEnabled) {
+      if (cacheControl == null) {
+        chain.next();
+        return;
+      }
+      chain.next(request, new CacheControlHeaderResponse(response, cacheControl.toHeaderValue()));
+      return;
+    }
+    KestrelResponse target =
+        cacheControl == null
+            ? response
+            : new CacheControlHeaderResponse(response, cacheControl.toHeaderValue());
+    CapturingResponse captured = CapturingResponse.wrapping(target, maxCaptureBytes);
     chain.next(request, captured);
     if (captured.isPassThrough()) {
       return;
     }
-    applyCachingAndFlush(request, response, captured);
+    applyCachingAndFlush(request, target, captured);
   }
 
   private static boolean isGetOrHead(KestrelRequest request) {
@@ -77,12 +91,80 @@ public final class ConditionalGetFilter implements KestrelFilter {
     captured.flushTo(response);
   }
 
+  private static boolean isCacheableStatus(int status) {
+    return (status >= 200 && status < 300) || status == 304;
+  }
+
   private void applyCacheControl(CapturingResponse captured, int status) {
-    boolean cacheableStatus = (status >= 200 && status < 300) || status == 304;
     if (cacheControl != null
-        && cacheableStatus
+        && isCacheableStatus(status)
         && !captured.hasHeader(HttpHeaderNames.CACHE_CONTROL)) {
       captured.header(HttpHeaderNames.CACHE_CONTROL, cacheControl.toHeaderValue());
+    }
+  }
+
+  private static final class CacheControlHeaderResponse implements KestrelResponse {
+
+    private final KestrelResponse delegate;
+    private final String cacheControlValue;
+    private int statusCode = 200;
+    private boolean cacheControlHandled;
+
+    private CacheControlHeaderResponse(KestrelResponse delegate, String cacheControlValue) {
+      this.delegate = delegate;
+      this.cacheControlValue = cacheControlValue;
+    }
+
+    @Override
+    public int statusCode() {
+      return statusCode;
+    }
+
+    @Override
+    public KestrelResponse status(int code) {
+      this.statusCode = code;
+      delegate.status(code);
+      return this;
+    }
+
+    @Override
+    public KestrelResponse header(String name, String value) {
+      if (HttpHeaderNames.CACHE_CONTROL.equalsIgnoreCase(name)) {
+        cacheControlHandled = true;
+      }
+      delegate.header(name, value);
+      return this;
+    }
+
+    @Override
+    public OutputStream outputStream() {
+      ensureCacheControlHeader();
+      return delegate.outputStream();
+    }
+
+    @Override
+    public void send() {
+      ensureCacheControlHeader();
+      delegate.send();
+    }
+
+    @Override
+    public void send(String body) {
+      ensureCacheControlHeader();
+      delegate.send(body);
+    }
+
+    @Override
+    public <T> void send(T body, MediaWriter<T> writer) {
+      ensureCacheControlHeader();
+      delegate.send(body, writer);
+    }
+
+    private void ensureCacheControlHeader() {
+      if (!cacheControlHandled && isCacheableStatus(statusCode)) {
+        cacheControlHandled = true;
+        delegate.header(HttpHeaderNames.CACHE_CONTROL, cacheControlValue);
+      }
     }
   }
 

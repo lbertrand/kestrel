@@ -34,6 +34,10 @@ public class RouteGuardGeneratorTest {
   @Retention(RetentionPolicy.SOURCE)
   public @interface GuardedWithHelper {}
 
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.SOURCE)
+  public @interface GuardedHoistedField {}
+
   public static final class TestToken {}
 
   public static class TestRouteGuardGenerator implements RouteGuardGenerator {
@@ -74,6 +78,34 @@ public class RouteGuardGeneratorTest {
         VariableElement param, String argName, TypeSpec.Builder providerBuilder) {
       if (TestToken.class.getCanonicalName().equals(param.asType().toString())) {
         return Optional.of(CodeBlock.of("var $L = new $T();\n", argName, TestToken.class));
+      }
+      return Optional.empty();
+    }
+
+    @Override
+    public Optional<java.util.function.UnaryOperator<CodeBlock>> generateRouteWrapper(
+        TypeElement controller,
+        ExecutableElement method,
+        io.kestrel.aot.api.RouteWrapperContext context) {
+      if (method.getAnnotation(GuardedHoistedField.class) != null) {
+        context
+            .providerBuilder()
+            .addField(
+                com.palantir.javapoet.FieldSpec.builder(
+                        String.class,
+                        "hoistedGuard",
+                        javax.lang.model.element.Modifier.PRIVATE,
+                        javax.lang.model.element.Modifier.FINAL)
+                    .build());
+        context.constructorBuilder().addStatement("this.hoistedGuard = $S", "ready");
+        return Optional.of(
+            inner ->
+                CodeBlock.builder()
+                    .addStatement("$T.requireNonNull(this.hoistedGuard)", Objects.class)
+                    .addStatement("var $L = $L", context.innerReqVar(), context.outerReqVar())
+                    .addStatement("var $L = $L", context.innerResVar(), context.outerResVar())
+                    .add(inner)
+                    .build());
       }
       return Optional.empty();
     }
@@ -189,5 +221,44 @@ public class RouteGuardGeneratorTest {
             "com.example.Sample",
             "package com.example; public class Sample { public void run(String arg) {} }");
     assertThat(Compiler.javac().withProcessors(runner).compile(sample)).succeeded();
+  }
+
+  @Test
+  void hoistsFinalFieldInitializersIntoBothNoArgAndPrimaryConstructors() {
+    JavaFileObject routes =
+        JavaFileObjects.forSourceString(
+            "com.example.HoistedRoutes",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Get;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Text;
+            import io.kestrel.aot.core.RouteGuardGeneratorTest.GuardedHoistedField;
+
+            @Path("/hoisted")
+            public final class HoistedRoutes {
+              @Get
+              @Text
+              @GuardedHoistedField
+              public String ok() {
+                return "ok";
+              }
+            }
+            """);
+
+    Compilation compilation =
+        Compiler.javac()
+            .withProcessors(new io.kestrel.aot.core.KestrelAotProcessor())
+            .compile(routes);
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.HoistedRoutes_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("private final String hoistedGuard;");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.HoistedRoutes_RouteProvider")
+        .contentsAsUtf8String()
+        .contains("this.hoistedGuard = \"ready\";");
   }
 }

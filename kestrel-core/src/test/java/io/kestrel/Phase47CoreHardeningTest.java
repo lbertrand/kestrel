@@ -6,19 +6,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.kestrel.TestKestrelFakes.FakeRequest;
 import io.kestrel.concurrency.TaskScope;
 import io.kestrel.exception.MediaMappingException;
 import io.kestrel.exception.PayloadTooLargeException;
+import io.kestrel.http.CacheControl;
 import io.kestrel.http.CapturingResponse;
 import io.kestrel.http.CompressionFilter;
 import io.kestrel.http.ConditionalGetFilter;
@@ -280,5 +287,144 @@ class Phase47CoreHardeningTest {
     assertThat(ordered)
         .extracting(Router.Route::path)
         .containsExactly("/orgs/admin/users", "/orgs/{orgId}/users");
+  }
+
+  @Test
+  void capturingResponseProblemResetsBufferAndContentTypeAndFlushesSpillover() throws Exception {
+    CapturingResponse cap = CapturingResponse.buffering(32);
+    cap.status(200);
+    cap.header(HttpHeaderNames.CONTENT_TYPE, MimeTypes.TEXT_PLAIN);
+    cap.header(HttpHeaderNames.CONTENT_ENCODING, "gzip");
+    cap.send("partial-body-bytes");
+    cap.problem(ProblemDetail.of(413, "Payload Too Large", "limit"));
+
+    assertThat(cap.statusCode()).isEqualTo(413);
+    assertThat(cap.headers(HttpHeaderNames.CONTENT_TYPE))
+        .containsExactly("application/problem+json");
+    assertThat(cap.hasHeader(HttpHeaderNames.CONTENT_ENCODING)).isFalse();
+    assertThat(new String(cap.capturedBody(), StandardCharsets.UTF_8))
+        .contains("\"status\":413")
+        .doesNotContain("partial-body-bytes");
+
+    AtomicBoolean delegateFlushed = new AtomicBoolean();
+    CapturingResponse spillCap =
+        CapturingResponse.wrapping(
+            new KestrelResponse() {
+              @Override
+              public int statusCode() {
+                return 200;
+              }
+
+              @Override
+              public KestrelResponse status(int code) {
+                return this;
+              }
+
+              @Override
+              public KestrelResponse header(String name, String value) {
+                return this;
+              }
+
+              @Override
+              public OutputStream outputStream() {
+                return new OutputStream() {
+                  @Override
+                  public void write(int b) {}
+
+                  @Override
+                  public void flush() {
+                    delegateFlushed.set(true);
+                  }
+                };
+              }
+
+              @Override
+              public void send() {}
+
+              @Override
+              public void send(String body) {}
+
+              @Override
+              public <T> void send(T body, io.kestrel.media.MediaWriter<T> writer) {}
+            },
+            4);
+    try (OutputStream out = spillCap.outputStream()) {
+      out.write("overflow!".getBytes(StandardCharsets.UTF_8));
+      out.flush();
+    }
+    assertThat(spillCap.isPassThrough()).isTrue();
+    assertThat(delegateFlushed.get()).isTrue();
+  }
+
+  @Test
+  void conditionalGetSkipsBufferingWhenEtagDisabledAndPreservesCacheControlOnSpillover()
+      throws Exception {
+    ConditionalGetFilter noEtag =
+        ConditionalGetFilter.builder()
+            .cacheControl(CacheControl.builder().isPublic().maxAge(Duration.ofSeconds(60)).build())
+            .etag(false)
+            .build();
+    ConditionalGetFilter smallEtag =
+        ConditionalGetFilter.builder()
+            .cacheControl(CacheControl.builder().isPublic().maxAge(Duration.ofSeconds(30)).build())
+            .etag(true)
+            .maxCaptureBytes(4)
+            .build();
+    AtomicBoolean wasBuffered = new AtomicBoolean();
+    Kestrel app =
+        Kestrel.create()
+            .filter("/fast", noEtag)
+            .filter("/spill", smallEtag)
+            .routes(
+                r -> {
+                  r.get(
+                      "/fast",
+                      (req, res) -> {
+                        wasBuffered.set(res instanceof CapturingResponse);
+                        res.ok("fast-ok");
+                      });
+                  r.get(
+                      "/spill",
+                      (req, res) -> {
+                        try (OutputStream out = res.outputStream()) {
+                          out.write("overflow-payload".getBytes(StandardCharsets.UTF_8));
+                        } catch (java.io.IOException e) {
+                          throw new RuntimeException(e);
+                        }
+                      });
+                })
+            .build();
+    app.start(0);
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      var fastResp =
+          client.send(
+              HttpRequest.newBuilder(URI.create("http://localhost:" + app.actualPort() + "/fast"))
+                  .GET()
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(fastResp.statusCode()).isEqualTo(200);
+      assertThat(wasBuffered.get()).isFalse();
+      assertThat(fastResp.headers().firstValue("Cache-Control")).contains("public, max-age=60");
+
+      var spillResp =
+          client.send(
+              HttpRequest.newBuilder(URI.create("http://localhost:" + app.actualPort() + "/spill"))
+                  .GET()
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(spillResp.statusCode()).isEqualTo(200);
+      assertThat(spillResp.headers().firstValue("Cache-Control")).contains("public, max-age=30");
+    } finally {
+      app.stop();
+    }
+  }
+
+  @Test
+  void traceContextToTraceparentIsDeterministicAndValidHexForNonW3cTokens() {
+    TraceContext custom = new TraceContext("custom-trace-1", "custom-span-1", null);
+    String first = custom.toTraceparent();
+    String second = custom.toTraceparent();
+    assertThat(first).isEqualTo(second);
+    assertThat(first).matches("^00-[0-9a-f]{32}-[0-9a-f]{16}-01$");
   }
 }

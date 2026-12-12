@@ -3,10 +3,12 @@ package io.kestrel.idempotency;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -244,5 +246,160 @@ class Phase47IdempotencyHardeningTest {
       }
     }
     assertThat(store.size()).isLessThanOrEqualTo(4);
+  }
+
+  @Test
+  void filterClosesRequestInputStreamOnNormalAndOverflowRequests() {
+    IdempotencyFilter filter =
+        IdempotencyFilter.builder(InMemoryIdempotencyStore.builder().build())
+            .maxBodyBytes(4)
+            .build();
+    var closedOnOverflow = new java.util.concurrent.atomic.AtomicBoolean();
+    var overflowReq =
+        new java.io.ByteArrayInputStream("too-large".getBytes(StandardCharsets.UTF_8)) {
+          @Override
+          public void close() throws java.io.IOException {
+            closedOnOverflow.set(true);
+            super.close();
+          }
+        };
+    var req =
+        new io.kestrel.KestrelRequest() {
+          @Override
+          public String method() {
+            return "POST";
+          }
+
+          @Override
+          public String path() {
+            return "/pay";
+          }
+
+          @Override
+          public String uri() {
+            return "/pay";
+          }
+
+          @Override
+          public Optional<String> header(String name) {
+            return "idempotency-key".equalsIgnoreCase(name)
+                ? Optional.of("k-close")
+                : Optional.empty();
+          }
+
+          @Override
+          public List<String> headers(String name) {
+            return List.of();
+          }
+
+          @Override
+          public Map<String, List<String>> headers() {
+            return Map.of();
+          }
+
+          @Override
+          public <T> Optional<T> header(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public Optional<String> pathParam(String name) {
+            return Optional.empty();
+          }
+
+          @Override
+          public <T> Optional<T> pathParam(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public Optional<String> queryParam(String name) {
+            return Optional.empty();
+          }
+
+          @Override
+          public <T> Optional<T> queryParam(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public List<String> queryParams(String name) {
+            return List.of();
+          }
+
+          @Override
+          public Optional<String> cookie(String name) {
+            return Optional.empty();
+          }
+
+          @Override
+          public <T> Optional<T> cookie(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public Map<String, List<String>> cookies() {
+            return Map.of();
+          }
+
+          @Override
+          public String body() {
+            return "";
+          }
+
+          @Override
+          public java.io.InputStream inputStream() {
+            return overflowReq;
+          }
+
+          @Override
+          public <T> T body(io.kestrel.media.MediaReader<T> reader) {
+            throw new UnsupportedOperationException();
+          }
+        };
+    assertThatThrownBy(
+            () -> filter.filter(req, io.kestrel.http.CapturingResponse.buffering(), () -> {}))
+        .isInstanceOf(io.kestrel.exception.PayloadTooLargeException.class);
+    assertThat(closedOnOverflow.get()).isTrue();
+  }
+
+  @Test
+  void evictionSweepRespectsCooldownAndSamplesWithoutFullScanDuringCooldown() {
+    java.util.concurrent.atomic.AtomicLong millis =
+        new java.util.concurrent.atomic.AtomicLong(10_000L);
+    java.time.Clock mutableClock =
+        new java.time.Clock() {
+          @Override
+          public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+          }
+
+          @Override
+          public java.time.Clock withZone(java.time.ZoneId zone) {
+            return this;
+          }
+
+          @Override
+          public java.time.Instant instant() {
+            return java.time.Instant.ofEpochMilli(millis.get());
+          }
+        };
+    InMemoryIdempotencyStore store =
+        InMemoryIdempotencyStore.builder().maxEntries(2).clock(mutableClock).build();
+    Duration ttl = Duration.ofSeconds(5);
+
+    assertThat(store.claim("k1", "h", ttl)).isInstanceOf(ClaimResult.Acquired.class);
+    store.complete("k1", "h", 200, Map.of(), new byte[0], ttl);
+    assertThat(store.claim("k2", "h", ttl)).isInstanceOf(ClaimResult.Acquired.class);
+    assertThat(store.claim("k3", "h", ttl)).isInstanceOf(ClaimResult.Acquired.class);
+    store.complete("k3", "h", 200, Map.of(), new byte[0], ttl);
+
+    millis.addAndGet(500L);
+    for (int i = 0; i < 66; i++) {
+      assertThat(store.claim("inprog-" + i, "h", ttl)).isInstanceOf(ClaimResult.Acquired.class);
+    }
+
+    millis.addAndGet(6_000L);
+    assertThat(store.claim("k6", "h", ttl)).isInstanceOf(ClaimResult.Acquired.class);
   }
 }

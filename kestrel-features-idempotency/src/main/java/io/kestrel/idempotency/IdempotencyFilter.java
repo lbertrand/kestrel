@@ -236,7 +236,7 @@ public final class IdempotencyFilter implements KestrelFilter {
 
   private static void writeReplay(KestrelResponse response, IdempotencyRecord record) {
     response.status(record.status());
-    sanitizeHeaders(record.headers()).forEach(response::header);
+    record.headers().forEach(response::header);
     response.header(HEADER_REPLAYED, "true");
     byte[] body = record.body();
     if (body.length == 0) {
@@ -297,7 +297,7 @@ public final class IdempotencyFilter implements KestrelFilter {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] chunk = new byte[4096];
     int total = 0;
-    try {
+    try (in) {
       int read;
       while ((read = in.read(chunk)) != -1) {
         total += read;

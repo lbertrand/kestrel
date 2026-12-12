@@ -125,7 +125,9 @@ public final class CronExpression {
         candidate = candidate.plusMinutes(1);
         continue;
       }
-      if (candidate.toLocalDateTime().equals(after.toLocalDateTime())) {
+      if (candidate
+          .toLocalDateTime()
+          .equals(after.truncatedTo(ChronoUnit.MINUTES).toLocalDateTime())) {
         candidate = candidate.plusMinutes(1);
         continue;
       }

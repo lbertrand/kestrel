@@ -111,8 +111,7 @@ public final class WebSocketRooms {
       } catch (RuntimeException ex) {
         LOGGER.log(
             System.Logger.Level.DEBUG,
-            "Failed to broadcast message to WebSocket session {0}",
-            session.id(),
+            "Failed to broadcast message to WebSocket session " + session.id(),
             ex);
         if (!session.isOpen()) {
           leave(normalized, session);

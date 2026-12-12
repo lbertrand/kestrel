@@ -16,7 +16,7 @@ import io.kestrel.media.MediaReader;
 import io.helidon.webserver.http.ServerRequest;
 
 /** An implementation of KestrelRequest that wraps a Helidon ServerRequest. */
-public class HelidonKestrelRequest implements KestrelRequest {
+final class HelidonKestrelRequest implements KestrelRequest {
 
   private final ServerRequest helidonRequest;
 

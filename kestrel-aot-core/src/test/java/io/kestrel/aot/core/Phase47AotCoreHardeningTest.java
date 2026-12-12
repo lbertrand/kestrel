@@ -319,4 +319,43 @@ class Phase47AotCoreHardeningTest {
                 new RouteAnnotationExtension().hasErrors()))
         .containsOnly(false);
   }
+
+  @Test
+  void voidResponseRouteWithCacheControlEtagFalseEmitsNonBufferingConditionalFilter() {
+    JavaFileObject app =
+        JavaFileObjects.forSourceString(
+            "com.example.VoidCacheApp",
+            """
+            package com.example;
+
+            import io.kestrel.KestrelResponse;
+            import io.kestrel.aot.annotations.CacheControl;
+            import io.kestrel.aot.annotations.Get;
+            import io.kestrel.aot.annotations.Kestrel;
+            import io.kestrel.aot.annotations.Path;
+            import io.kestrel.aot.annotations.Text;
+
+            @Kestrel
+            @Path("/voidcache")
+            public final class VoidCacheApp {
+              @Get
+              @Text
+              @CacheControl(isPublic = true, maxAge = "PT5M")
+              public void handle(KestrelResponse res) {
+                res.status(200).send("ok");
+              }
+            }
+            """);
+
+    Compilation compilation = compile(app);
+    assertThat(compilation).succeeded();
+    assertThat(compilation)
+        .generatedSourceFile("com.example.VoidCacheApp_AotApplication")
+        .contentsAsUtf8String()
+        .contains("ConditionalGetFilter.builder().etag(false).forRoute(\"GET\", \"/voidcache\")");
+    assertThat(compilation)
+        .generatedSourceFile("com.example.VoidCacheApp_RouteProvider")
+        .contentsAsUtf8String()
+        .doesNotContain("HttpHeaderNames.CACHE_CONTROL");
+  }
 }

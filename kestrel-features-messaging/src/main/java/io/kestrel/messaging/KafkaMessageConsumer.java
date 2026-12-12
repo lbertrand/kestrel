@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -58,6 +60,9 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
   private final AtomicBoolean healthy = new AtomicBoolean(true);
   private final AtomicLong processedCount = new AtomicLong(0L);
   private final ReentrantLock lifecycleLock = new ReentrantLock();
+  private final ReentrantLock stopSignalLock = new ReentrantLock();
+  private final Condition stopSignal = stopSignalLock.newCondition();
+  private final AtomicLong closeTimeoutMillis = new AtomicLong(DEFAULT_CLOSE_TIMEOUT.toMillis());
   private final CopyOnWriteArrayList<Consumer<String, byte[]>> activeConsumers =
       new CopyOnWriteArrayList<>();
   private final CopyOnWriteArrayList<Thread> workerThreads = new CopyOnWriteArrayList<>();
@@ -164,6 +169,13 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
     lifecycleLock.lock();
     try {
       running.set(false);
+      closeTimeoutMillis.set(Math.max(1L, timeout.toMillis()));
+      stopSignalLock.lock();
+      try {
+        stopSignal.signalAll();
+      } finally {
+        stopSignalLock.unlock();
+      }
       for (Consumer<String, byte[]> consumer : activeConsumers) {
         consumer.wakeup();
       }
@@ -233,7 +245,7 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
       healthy.set(false);
       LOGGER.log(System.Logger.Level.ERROR, "Kafka consumer loop failed for " + sub.topic(), ex);
     } finally {
-      closeQuietly(consumer);
+      closeQuietly(consumer, closeTimeoutMillis.get());
     }
   }
 
@@ -248,10 +260,10 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
     }
   }
 
-  private static void closeQuietly(Consumer<String, byte[]> consumer) {
+  private static void closeQuietly(Consumer<String, byte[]> consumer, long timeoutMillis) {
     Thread.interrupted();
     try {
-      consumer.close();
+      consumer.close(Duration.ofMillis(Math.max(1L, timeoutMillis)));
     } catch (RuntimeException ex) {
       LOGGER.log(System.Logger.Level.WARNING, "Failed to close Kafka consumer cleanly", ex);
     }
@@ -274,10 +286,20 @@ public final class KafkaMessageConsumer implements LifecycleComponent, AutoClose
         System.Logger.Level.WARNING,
         "Retriable Kafka error for topic " + topic + "; backing off " + backoffMillis + "ms",
         ex);
+    long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(backoffMillis);
+    stopSignalLock.lock();
     try {
-      Thread.sleep(backoffMillis);
+      while (running.get()) {
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0L) {
+          break;
+        }
+        stopSignal.awaitNanos(remainingNanos);
+      }
     } catch (InterruptedException ie) {
       Thread.currentThread().interrupt();
+    } finally {
+      stopSignalLock.unlock();
     }
     return Math.min(MAX_RETRY_BACKOFF_MILLIS, backoffMillis * 2L);
   }

@@ -2,12 +2,12 @@ package io.kestrel.httpclient;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -15,8 +15,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
 import java.util.concurrent.ThreadLocalRandom;
-import javax.net.ssl.SSLSession;
 
 import io.kestrel.HttpMethod;
 import io.kestrel.concurrency.Bulkhead;
@@ -34,6 +36,8 @@ final class ResilientHttpExecutor {
   private static final Set<String> SENSITIVE_REDIRECT_HEADERS =
       Set.of("authorization", "proxy-authorization", "cookie");
   private static final Set<String> RESTRICTED_HEADERS = Set.of("host", "content-length");
+  private static final Set<String> GET_SWITCH_STRIPPED_HEADERS =
+      Set.of("content-type", "content-encoding", "content-language", "content-location");
 
   private ResilientHttpExecutor() {}
 
@@ -61,7 +65,7 @@ final class ResilientHttpExecutor {
           continue;
         }
         return response;
-      } catch (CircuitOpenException | BulkheadFullException ex) {
+      } catch (CircuitOpenException | BulkheadFullException | NonRetryableHttpClientException ex) {
         throw ex;
       } catch (HttpClientException ex) {
         if (shouldRetryError(attempt, maxAttempts, effectiveRetry)) {
@@ -95,7 +99,7 @@ final class ResilientHttpExecutor {
       }
       hops++;
       if (hops > config.maxRedirects()) {
-        throw new HttpClientException(
+        throw new NonRetryableHttpClientException(
             "Exceeded maximum redirect hops (" + config.maxRedirects() + ")");
       }
       current = buildRedirectRequest(current, response.statusCode(), location.get());
@@ -108,17 +112,28 @@ final class ResilientHttpExecutor {
 
   private static HttpRequest buildRedirectRequest(
       HttpRequest current, int status, String rawLocation) {
-    URI nextUri = current.uri().resolve(rawLocation.trim());
+    URI nextUri;
+    try {
+      nextUri = current.uri().resolve(rawLocation.trim());
+    } catch (IllegalArgumentException e) {
+      throw new NonRetryableHttpClientException("Invalid redirect Location URI: " + rawLocation, e);
+    }
     String scheme = nextUri.getScheme();
     if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
-      throw new HttpClientException("Unsupported redirect URI scheme: " + scheme);
+      throw new NonRetryableHttpClientException("Unsupported redirect URI scheme: " + scheme);
     }
     boolean crossOrigin = !sameOrigin(current.uri(), nextUri);
-    HttpRequest.Builder nextBuilder = HttpRequest.newBuilder(nextUri);
-    current.timeout().ifPresent(nextBuilder::timeout);
-    copyHeadersForRedirect(current.headers(), nextBuilder, crossOrigin);
     boolean switchToGet =
-        status == 303 || ((status == 301 || status == 302) && "POST".equals(current.method()));
+        (status == 303 && !"HEAD".equals(current.method()))
+            || ((status == 301 || status == 302) && "POST".equals(current.method()));
+    HttpRequest.Builder nextBuilder;
+    try {
+      nextBuilder = HttpRequest.newBuilder(nextUri);
+    } catch (IllegalArgumentException e) {
+      throw new NonRetryableHttpClientException("Invalid redirect Location URI: " + nextUri, e);
+    }
+    current.timeout().ifPresent(nextBuilder::timeout);
+    copyHeadersForRedirect(current.headers(), nextBuilder, crossOrigin, switchToGet);
     if (switchToGet) {
       nextBuilder.GET();
     } else {
@@ -129,11 +144,12 @@ final class ResilientHttpExecutor {
   }
 
   private static void copyHeadersForRedirect(
-      HttpHeaders headers, HttpRequest.Builder builder, boolean crossOrigin) {
+      HttpHeaders headers, HttpRequest.Builder builder, boolean crossOrigin, boolean switchToGet) {
     for (Map.Entry<String, List<String>> entry : headers.map().entrySet()) {
       String lower = entry.getKey().toLowerCase(Locale.ROOT);
       if (RESTRICTED_HEADERS.contains(lower)
-          || (crossOrigin && SENSITIVE_REDIRECT_HEADERS.contains(lower))) {
+          || (crossOrigin && SENSITIVE_REDIRECT_HEADERS.contains(lower))
+          || (switchToGet && GET_SWITCH_STRIPPED_HEADERS.contains(lower))) {
         continue;
       }
       for (String value : entry.getValue()) {
@@ -220,35 +236,28 @@ final class ResilientHttpExecutor {
   private static HttpResponse<byte[]> sendRaw(
       HttpClient jdkClient, HttpRequest request, int maxResponseBodyBytes) {
     try {
-      HttpResponse<InputStream> raw =
-          jdkClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-      byte[] body;
-      try (InputStream in = raw.body()) {
-        body = readBounded(in, maxResponseBodyBytes);
-      }
-      return new BoundedByteArrayResponse(raw, body);
+      return jdkClient.send(request, info -> new BoundedByteArraySubscriber(maxResponseBodyBytes));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new HttpClientException("HTTP request interrupted: " + e.getMessage(), e);
+      throw new NonRetryableHttpClientException("HTTP request interrupted: " + e.getMessage(), e);
     } catch (IOException e) {
+      NonRetryableHttpClientException nonRetryable = unwrapNonRetryable(e);
+      if (nonRetryable != null) {
+        throw nonRetryable;
+      }
       throw new HttpClientException("HTTP request failed: " + e.getMessage(), e);
     }
   }
 
-  private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
-    ByteArrayOutputStream out = new ByteArrayOutputStream(256);
-    byte[] buf = new byte[8192];
-    int total = 0;
-    int n;
-    while ((n = in.read(buf)) != -1) {
-      if (n > maxBytes - total) {
-        throw new HttpClientException(
-            "HTTP response body exceeds maximum size of " + maxBytes + " bytes");
+  private static @Nullable NonRetryableHttpClientException unwrapNonRetryable(Throwable error) {
+    Throwable cursor = error;
+    while (cursor != null) {
+      if (cursor instanceof NonRetryableHttpClientException nonRetryable) {
+        return nonRetryable;
       }
-      total += n;
-      out.write(buf, 0, n);
+      cursor = cursor.getCause();
     }
-    return out.toByteArray();
+    return null;
   }
 
   private static void sleepBackoff(Duration delay) {
@@ -259,58 +268,85 @@ final class ResilientHttpExecutor {
       Thread.sleep(delay);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new HttpClientException("HTTP retry backoff interrupted: " + e.getMessage(), e);
+      throw new NonRetryableHttpClientException(
+          "HTTP retry backoff interrupted: " + e.getMessage(), e);
     }
   }
 
-  private static final class BoundedByteArrayResponse implements HttpResponse<byte[]> {
+  private static final class NonRetryableHttpClientException extends HttpClientException {
 
-    private final HttpResponse<InputStream> delegate;
-    private final byte[] bodyBytes;
+    NonRetryableHttpClientException(String message) {
+      super(message);
+    }
 
-    BoundedByteArrayResponse(HttpResponse<InputStream> delegate, byte[] bodyBytes) {
-      this.delegate = delegate;
-      this.bodyBytes = bodyBytes;
+    NonRetryableHttpClientException(String message, Throwable cause) {
+      super(message, cause);
+    }
+  }
+
+  private static final class BoundedByteArraySubscriber
+      implements HttpResponse.BodySubscriber<byte[]> {
+
+    private final int maxBytes;
+    private final ByteArrayOutputStream out = new ByteArrayOutputStream(256);
+    private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+    private Flow.@Nullable Subscription subscription;
+    private int total;
+    private boolean done;
+
+    BoundedByteArraySubscriber(int maxBytes) {
+      this.maxBytes = maxBytes;
     }
 
     @Override
-    public int statusCode() {
-      return delegate.statusCode();
+    public CompletionStage<byte[]> getBody() {
+      return result;
     }
 
     @Override
-    public HttpRequest request() {
-      return delegate.request();
+    public void onSubscribe(Flow.Subscription subscription) {
+      this.subscription = subscription;
+      subscription.request(Long.MAX_VALUE);
     }
 
     @Override
-    public Optional<HttpResponse<byte[]>> previousResponse() {
-      return Optional.empty();
+    public void onNext(List<ByteBuffer> items) {
+      if (done) {
+        return;
+      }
+      for (ByteBuffer buf : items) {
+        int remaining = buf.remaining();
+        if (remaining > maxBytes - total) {
+          done = true;
+          if (subscription != null) {
+            subscription.cancel();
+          }
+          result.completeExceptionally(
+              new NonRetryableHttpClientException(
+                  "HTTP response body exceeds maximum size of " + maxBytes + " bytes"));
+          return;
+        }
+        byte[] chunk = new byte[remaining];
+        buf.get(chunk);
+        out.writeBytes(chunk);
+        total += remaining;
+      }
     }
 
     @Override
-    public HttpHeaders headers() {
-      return delegate.headers();
+    public void onError(Throwable throwable) {
+      if (!done) {
+        done = true;
+        result.completeExceptionally(throwable);
+      }
     }
 
     @Override
-    public byte[] body() {
-      return bodyBytes;
-    }
-
-    @Override
-    public Optional<SSLSession> sslSession() {
-      return delegate.sslSession();
-    }
-
-    @Override
-    public URI uri() {
-      return delegate.uri();
-    }
-
-    @Override
-    public HttpClient.Version version() {
-      return delegate.version();
+    public void onComplete() {
+      if (!done) {
+        done = true;
+        result.complete(out.toByteArray());
+      }
     }
   }
 }

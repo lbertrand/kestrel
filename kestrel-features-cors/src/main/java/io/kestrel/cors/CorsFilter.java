@@ -7,6 +7,7 @@ import java.util.Set;
 
 import io.kestrel.http.HttpHeaderNames;
 
+import io.helidon.http.HeaderName;
 import io.helidon.http.HeaderNames;
 import io.helidon.http.Method;
 import io.helidon.http.Status;
@@ -18,6 +19,19 @@ import org.jspecify.annotations.Nullable;
 
 /** Package-private Helidon HTTP filter enforcing {@link Cors} rules with zero hot-path bloat. */
 final class CorsFilter implements Filter {
+
+  private static final HeaderName ALLOW_ORIGIN_HEADER =
+      HeaderNames.create(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN);
+  private static final HeaderName ALLOW_METHODS_HEADER =
+      HeaderNames.create(HttpHeaderNames.ACCESS_CONTROL_ALLOW_METHODS);
+  private static final HeaderName ALLOW_HEADERS_HEADER =
+      HeaderNames.create(HttpHeaderNames.ACCESS_CONTROL_ALLOW_HEADERS);
+  private static final HeaderName ALLOW_CREDENTIALS_HEADER =
+      HeaderNames.create(HttpHeaderNames.ACCESS_CONTROL_ALLOW_CREDENTIALS);
+  private static final HeaderName EXPOSE_HEADERS_HEADER =
+      HeaderNames.create(HttpHeaderNames.ACCESS_CONTROL_EXPOSE_HEADERS);
+  private static final HeaderName MAX_AGE_HEADER =
+      HeaderNames.create(HttpHeaderNames.ACCESS_CONTROL_MAX_AGE);
 
   private static final String VARY_PREFLIGHT =
       HttpHeaderNames.ORIGIN
@@ -124,17 +138,17 @@ final class CorsFilter implements Filter {
       return;
     }
 
-    res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN, allowOriginValue);
-    res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_METHODS, allowedMethodsHeader);
+    res.headers().set(ALLOW_ORIGIN_HEADER, allowOriginValue);
+    res.headers().set(ALLOW_METHODS_HEADER, allowedMethodsHeader);
     String allowHeadersValue = resolveAllowHeadersValue(validatedRequestedHeaders);
     if (allowHeadersValue != null) {
-      res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_HEADERS, allowHeadersValue);
+      res.headers().set(ALLOW_HEADERS_HEADER, allowHeadersValue);
     }
     if (allowCredentials) {
-      res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true");
+      res.headers().set(ALLOW_CREDENTIALS_HEADER, "true");
     }
     if (maxAgeHeader != null) {
-      res.header(HttpHeaderNames.ACCESS_CONTROL_MAX_AGE, maxAgeHeader);
+      res.headers().set(MAX_AGE_HEADER, maxAgeHeader);
     }
     res.status(Status.NO_CONTENT_204).send();
   }
@@ -201,12 +215,12 @@ final class CorsFilter implements Filter {
   }
 
   private void applyActualHeaders(RoutingResponse res, String allowOriginValue) {
-    res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_ORIGIN, allowOriginValue);
+    res.headers().set(ALLOW_ORIGIN_HEADER, allowOriginValue);
     if (allowCredentials) {
-      res.header(HttpHeaderNames.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true");
+      res.headers().set(ALLOW_CREDENTIALS_HEADER, "true");
     }
     if (exposedHeadersHeader != null) {
-      res.header(HttpHeaderNames.ACCESS_CONTROL_EXPOSE_HEADERS, exposedHeadersHeader);
+      res.headers().set(EXPOSE_HEADERS_HEADER, exposedHeadersHeader);
     }
     if (!allowAllOrigins) {
       res.headers().add(HeaderNames.VARY, HttpHeaderNames.ORIGIN);

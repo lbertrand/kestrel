@@ -3,6 +3,7 @@ package io.kestrel.websocket;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
@@ -91,7 +92,12 @@ final class HelidonWebSocketSession implements WebSocketSession {
     if (!open.compareAndSet(true, false)) {
       return;
     }
-    boolean locked = sendLock.tryLock();
+    boolean locked = false;
+    try {
+      locked = sendLock.tryLock(250, TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
     try {
       delegate.close(code, reason == null ? "" : reason);
     } finally {

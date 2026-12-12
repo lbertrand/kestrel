@@ -168,20 +168,33 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
     return records.size();
   }
 
+  private static final int EVICTION_SAMPLE_SIZE = 64;
+  private static final long SWEEP_COOLDOWN_MILLIS = 1_000L;
+
+  private final java.util.concurrent.atomic.AtomicLong lastFullSweepMillis =
+      new java.util.concurrent.atomic.AtomicLong();
+
   private void evictToMax(Instant now, int targetMax) {
     evictionLock.lock();
     try {
       if (records.size() <= targetMax) {
         return;
       }
-      Iterator<Map.Entry<String, IdempotencyRecord>> it = records.entrySet().iterator();
-      while (it.hasNext()) {
-        if (!now.isBefore(it.next().getValue().expiresAt())) {
-          it.remove();
+      long nowMillis = now.toEpochMilli();
+      boolean canFullSweep = nowMillis - lastFullSweepMillis.get() >= SWEEP_COOLDOWN_MILLIS;
+      if (canFullSweep) {
+        lastFullSweepMillis.set(nowMillis);
+        Iterator<Map.Entry<String, IdempotencyRecord>> it = records.entrySet().iterator();
+        while (it.hasNext()) {
+          if (!now.isBefore(it.next().getValue().expiresAt())) {
+            it.remove();
+          }
         }
       }
-      while (records.size() > targetMax) {
-        if (!evictEarliestCompleted()) {
+      int evictAttempts = 0;
+      while (records.size() > targetMax && evictAttempts < EVICTION_SAMPLE_SIZE) {
+        evictAttempts++;
+        if (!evictEarliestCompleted(canFullSweep)) {
           break;
         }
       }
@@ -190,10 +203,11 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
     }
   }
 
-  private boolean evictEarliestCompleted() {
+  private boolean evictEarliestCompleted(boolean allowFullFallback) {
     String earliestKey = null;
     IdempotencyRecord earliestRecord = null;
     Instant earliest = Instant.MAX;
+    int scanned = 0;
     for (Map.Entry<String, IdempotencyRecord> entry : records.entrySet()) {
       IdempotencyRecord record = entry.getValue();
       if (record.state() != IdempotencyRecord.State.IN_PROGRESS
@@ -201,6 +215,10 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore {
         earliest = record.expiresAt();
         earliestKey = entry.getKey();
         earliestRecord = record;
+      }
+      scanned++;
+      if (!allowFullFallback && scanned >= EVICTION_SAMPLE_SIZE) {
+        break;
       }
     }
     return earliestKey != null

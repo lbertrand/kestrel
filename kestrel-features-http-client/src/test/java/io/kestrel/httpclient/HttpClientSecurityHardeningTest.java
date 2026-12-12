@@ -155,4 +155,70 @@ class HttpClientSecurityHardeningTest {
       server.stop();
     }
   }
+
+  @Test
+  void doesNotRetryDeterministicGuardrailFailuresAndHandles303HeadAndBadLocation() {
+    var attempts = new java.util.concurrent.atomic.AtomicInteger();
+    Kestrel server =
+        Kestrel.create()
+            .port(0)
+            .routes(
+                r -> {
+                  r.get(
+                      "/huge",
+                      (req, res) -> {
+                        attempts.incrementAndGet();
+                        res.ok("0123456789abcdef");
+                      });
+                  r.get(
+                      "/bad-loc",
+                      (req, res) -> res.status(302).header("Location", "http://[::1").send());
+                  r.post(
+                      "/post303",
+                      (req, res) -> res.status(303).header("Location", "/get-target").send());
+                  r.get(
+                      "/get-target",
+                      (req, res) ->
+                          res.status(req.header("Content-Type").isEmpty() ? 204 : 400).send());
+                  r.put(
+                      "/put307",
+                      (req, res) -> res.status(307).header("Location", "/put-target").send());
+                  r.put("/put-target", (req, res) -> res.status(204).send());
+                })
+            .start();
+
+    try (KestrelHttpClient client =
+        KestrelHttpClient.create(
+            KestrelHttpClient.builder()
+                .baseUrl("http://localhost:" + server.actualPort())
+                .retryPolicy(
+                    RetryPolicy.builder()
+                        .maxAttempts(3)
+                        .initialBackoff(java.time.Duration.ofMillis(1))
+                        .build())
+                .maxResponseBodyBytes(8)
+                .followRedirects(true)
+                .build())) {
+      assertThatThrownBy(() -> client.get("/huge").exchange())
+          .isInstanceOf(HttpClientException.class)
+          .hasMessageContaining("maximum size");
+      assertThat(attempts.get()).isEqualTo(1);
+
+      assertThatThrownBy(() -> client.get("/bad-loc").exchange())
+          .isInstanceOf(HttpClientException.class);
+
+      HttpClientResponse<String> postResp =
+          client
+              .post("/post303")
+              .header("Content-Type", "application/json")
+              .body("{\"a\":1}")
+              .exchange();
+      assertThat(postResp.status()).isEqualTo(204);
+
+      HttpClientResponse<String> putResp = client.put("/put307").body("hello").exchange();
+      assertThat(putResp.status()).isEqualTo(204);
+    } finally {
+      server.stop();
+    }
+  }
 }

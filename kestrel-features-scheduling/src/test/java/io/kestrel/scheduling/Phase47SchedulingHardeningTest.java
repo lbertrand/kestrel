@@ -58,5 +58,16 @@ class Phase47SchedulingHardeningTest {
         Scheduler.builder().task("impossible", t -> t.cron("0 0 31 2 *").run(() -> {})).build();
     assertThatThrownBy(impossibleCron::start).isInstanceOf(IllegalStateException.class);
     assertThat(impossibleCron.isClosed()).isTrue();
+
+    // DST fall-back with non-zero seconds/nanos must still advance to next day
+    CronExpression dailyAt0130 = CronExpression.parse("30 1 * * *");
+    ZonedDateTime first0130WithSeconds =
+        ZonedDateTime.parse("2026-11-01T01:30:15.123456789-04:00[America/New_York]");
+    assertThat(dailyAt0130.nextAfter(first0130WithSeconds).toLocalDate())
+        .isEqualTo(first0130WithSeconds.toLocalDate().plusDays(1));
+
+    // Sunday 7/step parses and advances cleanly
+    CronExpression sunStep = CronExpression.parse("0 0 * * 7/2");
+    assertThat(sunStep.nextAfter(ZonedDateTime.parse("2026-12-07T00:00:00Z"))).isNotNull();
   }
 }

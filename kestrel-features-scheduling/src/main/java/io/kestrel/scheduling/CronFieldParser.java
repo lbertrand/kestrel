@@ -74,6 +74,9 @@ final class CronFieldParser {
     int dash = rangeStr.indexOf('-');
     if (dash < 0) {
       int value = resolveValue(rangeStr, min, max, names);
+      if (max == 7 && value == 7) {
+        value = 0;
+      }
       int end = slash < 0 ? value : effectiveMax;
       return rangeMask(value, end, step, max);
     }

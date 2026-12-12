@@ -15,6 +15,7 @@ import java.util.function.BiPredicate;
 
 import io.kestrel.KestrelResponse;
 import io.kestrel.MimeTypes;
+import io.kestrel.ProblemDetail;
 import io.kestrel.exception.MediaMappingException;
 import io.kestrel.exception.PayloadTooLargeException;
 import io.kestrel.media.MediaWriter;
@@ -210,6 +211,26 @@ public final class CapturingResponse implements KestrelResponse {
     } catch (IOException e) {
       throw MediaMappingException.serverWrite("Failed to write response body", e);
     }
+  }
+
+  @Override
+  public void problem(ProblemDetail problem) {
+    Objects.requireNonNull(problem, "problem must not be null");
+    if (passThrough && delegate != null) {
+      delegate.problem(problem);
+      return;
+    }
+    buffer.reset();
+    removeHeader(HttpHeaderNames.CONTENT_TYPE);
+    removeHeader(HttpHeaderNames.CONTENT_LENGTH);
+    removeHeader(HttpHeaderNames.CONTENT_ENCODING);
+    status(problem.status());
+    var codec = ProblemDetail.codec();
+    String contentType = codec.contentType();
+    if (contentType != null && !contentType.isBlank()) {
+      header(HttpHeaderNames.CONTENT_TYPE, contentType);
+    }
+    codec.write(problem, buffer);
   }
 
   /** Returns whether this response switched to immediate pass-through streaming. */
@@ -418,6 +439,13 @@ public final class CapturingResponse implements KestrelResponse {
         ensureWithinLimit(len);
       }
       buffer.write(b, off, len);
+    }
+
+    @Override
+    public void flush() throws IOException {
+      if (spilledOut != null) {
+        spilledOut.flush();
+      }
     }
 
     @Override

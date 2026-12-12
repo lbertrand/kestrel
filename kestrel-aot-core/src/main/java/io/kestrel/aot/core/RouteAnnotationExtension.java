@@ -367,7 +367,7 @@ public class RouteAnnotationExtension implements KestrelAotExtension {
         new RouteLambdaCodegen.RouteGenContext(
             controller,
             typeBuilder,
-            ctorBuilders.primaryCtor(),
+            ctorBuilders.hoistedInit(),
             configureMethod,
             mediaContext,
             startupRouteVars,

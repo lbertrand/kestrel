@@ -75,33 +75,12 @@ public interface RouteGuardGenerator {
   }
 
   /**
-   * Generates an optional wrapping transform around the inner route body (after prefix guards,
-   * before {@code @Bulkhead}/{@code @Multipart}/binding), receiving {@code innerReqVar} and {@code
-   * innerResVar} names for the wrapped inner handler lambda.
-   */
-  default Optional<UnaryOperator<CodeBlock>> generateRouteWrapper(
-      TypeElement controller,
-      ExecutableElement method,
-      TypeSpec.Builder providerBuilder,
-      Map<String, String> collaboratorFields,
-      String innerReqVar,
-      String innerResVar) {
-    return Optional.empty();
-  }
-
-  /**
    * Generates an optional wrapping transform around the inner route body using chained {@link
    * RouteWrapperContext} request/response variable names and constructor-hoisted helper fields.
    */
   default Optional<UnaryOperator<CodeBlock>> generateRouteWrapper(
       TypeElement controller, ExecutableElement method, RouteWrapperContext context) {
-    return generateRouteWrapper(
-        controller,
-        method,
-        context.providerBuilder(),
-        context.collaboratorFields(),
-        context.innerReqVar(),
-        context.innerResVar());
+    return Optional.empty();
   }
 
   /**

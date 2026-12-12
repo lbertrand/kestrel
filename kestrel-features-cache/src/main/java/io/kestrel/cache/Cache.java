@@ -243,7 +243,7 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
     }
     long now = clock.millis();
     int attempts = 0;
-    int maxAttempts = maxSize + EVICTION_SAMPLE_SIZE;
+    int maxAttempts = Math.min(maxSize + EVICTION_SAMPLE_SIZE, 64);
     while (entries.size() > maxSize && attempts < maxAttempts) {
       attempts++;
       if (evictOneSampled(now) == EvictOutcome.NOTHING_EVICTABLE) {
@@ -289,7 +289,8 @@ public final class Cache<K, V> implements LifecycleComponent, AutoCloseable {
     if (currentSize <= EVICTION_SAMPLE_SIZE) {
       return;
     }
-    int skip = ThreadLocalRandom.current().nextInt(currentSize - EVICTION_SAMPLE_SIZE + 1);
+    int maxSkip = Math.min(EVICTION_SAMPLE_SIZE, currentSize - EVICTION_SAMPLE_SIZE + 1);
+    int skip = ThreadLocalRandom.current().nextInt(maxSkip);
     while (skip > 0 && it.hasNext()) {
       it.next();
       skip--;

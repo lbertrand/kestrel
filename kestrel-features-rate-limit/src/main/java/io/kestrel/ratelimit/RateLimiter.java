@@ -11,8 +11,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -48,6 +48,9 @@ public final class RateLimiter {
   private final Clock clock;
   private final ConcurrentHashMap<String, TokenBucket> buckets = new ConcurrentHashMap<>();
   private final ReentrantLock evictionLock = new ReentrantLock();
+  private final AtomicLong lastEvictionMillis = new AtomicLong();
+  private final long evictionCooldownMillis;
+  private final String burstHeaderValue;
   private final TokenBucket overflowBucket;
 
   private RateLimiter(Builder builder) {
@@ -59,6 +62,8 @@ public final class RateLimiter {
     this.staleThresholdMillis =
         Math.max(this.periodMillis, (long) Math.ceil((double) this.burst / this.tokensPerMilli));
     this.maxTrackedKeys = builder.maxTrackedKeys;
+    this.evictionCooldownMillis = Math.min(1_000L, Math.max(100L, this.staleThresholdMillis / 4L));
+    this.burstHeaderValue = String.valueOf(this.burst);
     this.keyExtractor = builder.resolveExtractor();
     this.clock = builder.clock;
     this.overflowBucket = new TokenBucket(this.burst, this.clock.millis());
@@ -192,7 +197,7 @@ public final class RateLimiter {
     return (throwable, req, res) -> {
       if (throwable instanceof RateLimitExceededException exceeded) {
         RateLimitDecision decision = exceeded.decision();
-        writeRateLimitHeaders(res, decision);
+        writeRateLimitHeaders(res, String.valueOf(decision.limit()), decision);
         writeTooManyRequests(res, decision);
         return true;
       }
@@ -230,6 +235,10 @@ public final class RateLimiter {
     if (existing != null) {
       return existing;
     }
+    if (buckets.size() >= maxTrackedKeys
+        && nowMillis - lastEvictionMillis.get() < evictionCooldownMillis) {
+      return overflowBucket;
+    }
     evictionLock.lock();
     try {
       existing = buckets.get(key);
@@ -237,7 +246,10 @@ public final class RateLimiter {
         return existing;
       }
       if (buckets.size() >= maxTrackedKeys) {
-        evictStaleBuckets(nowMillis);
+        if (nowMillis - lastEvictionMillis.get() >= evictionCooldownMillis) {
+          evictStaleBuckets(nowMillis);
+          lastEvictionMillis.set(nowMillis);
+        }
       }
       if (buckets.size() >= maxTrackedKeys) {
         return overflowBucket;
@@ -258,8 +270,13 @@ public final class RateLimiter {
     }
   }
 
-  private static void writeRateLimitHeaders(KestrelResponse response, RateLimitDecision decision) {
-    response.header(HEADER_LIMIT, String.valueOf(decision.limit()));
+  private void writeRateLimitHeaders(KestrelResponse response, RateLimitDecision decision) {
+    writeRateLimitHeaders(response, burstHeaderValue, decision);
+  }
+
+  private static void writeRateLimitHeaders(
+      KestrelResponse response, String limitHeaderValue, RateLimitDecision decision) {
+    response.header(HEADER_LIMIT, limitHeaderValue);
     response.header(HEADER_REMAINING, String.valueOf(decision.remaining()));
   }
 
@@ -279,15 +296,18 @@ public final class RateLimiter {
   }
 
   private static String extractForwardedIpKey(KestrelRequest request, int trustedProxyHops) {
-    Optional<String> forwarded = request.header(HttpHeaderNames.X_FORWARDED_FOR);
-    if (forwarded.isPresent()) {
-      String raw = forwarded.get().trim();
-      if (!raw.isEmpty()) {
-        List<String> entries = parseForwardedEntries(raw);
-        if (!entries.isEmpty()) {
-          int index = Math.max(0, entries.size() - trustedProxyHops);
-          return entries.get(index);
+    List<String> headerValues = request.headers(HttpHeaderNames.X_FORWARDED_FOR);
+    if (!headerValues.isEmpty()) {
+      List<String> entries = new ArrayList<>();
+      for (String raw : headerValues) {
+        String trimmed = raw.trim();
+        if (!trimmed.isEmpty()) {
+          entries.addAll(parseForwardedEntries(trimmed));
         }
+      }
+      if (!entries.isEmpty()) {
+        int index = Math.max(0, entries.size() - trustedProxyHops);
+        return entries.get(index);
       }
     }
     return request.remoteAddress().orElse("unknown");

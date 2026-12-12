@@ -1,5 +1,8 @@
 package io.kestrel;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
@@ -170,8 +173,26 @@ public record TraceContext(String traceId, String spanId, @Nullable String paren
     String w3cTraceId =
         traceId.length() == 32 && isValidNonZeroHexRange(traceId, 0, 32)
             ? traceId.toLowerCase(Locale.ROOT)
-            : generateTraceId();
-    return "00-" + w3cTraceId + "-" + spanId + "-01";
+            : deriveDeterministicHex(traceId, 32);
+    String w3cSpanId =
+        spanId.length() == 16 && isValidNonZeroHexRange(spanId, 0, 16)
+            ? spanId.toLowerCase(Locale.ROOT)
+            : deriveDeterministicHex(spanId, 16);
+    return "00-" + w3cTraceId + "-" + w3cSpanId + "-01";
+  }
+
+  private static String deriveDeterministicHex(String input, int hexLength) {
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
+      String hex = HEX.formatHex(digest).substring(0, hexLength);
+      if (isValidNonZeroHexRange(hex, 0, hexLength)) {
+        return hex;
+      }
+      return "0".repeat(hexLength - 1) + "1";
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 unavailable", e);
+    }
   }
 
   private static boolean isSafeTraceToken(String value) {

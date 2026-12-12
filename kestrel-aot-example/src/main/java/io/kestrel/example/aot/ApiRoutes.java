@@ -145,7 +145,5 @@ public class ApiRoutes {
 
   @Post("/batch")
   @Json
-  public void processBatch(@Body List<List<Product>> batches) {
-    System.out.println("Processing batch of products: " + batches);
-  }
+  public void processBatch(@Body List<List<Product>> batches) {}
 }

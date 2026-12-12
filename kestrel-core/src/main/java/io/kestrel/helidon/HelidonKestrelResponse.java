@@ -13,7 +13,7 @@ import io.kestrel.media.MediaWriter;
 import io.helidon.webserver.http.ServerResponse;
 
 /** An implementation of KestrelResponse that wraps a Helidon ServerResponse. */
-public class HelidonKestrelResponse implements KestrelResponse {
+final class HelidonKestrelResponse implements KestrelResponse {
 
   private final ServerResponse helidonResponse;
   private int statusCode = 200;

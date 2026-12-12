@@ -153,8 +153,11 @@ final class HelidonWebSocketListener implements WsListener {
     textBuffer.set(null);
     binaryBuffer.set(null);
     HelidonWebSocketSession active = resolveSession(wsSession);
-    active.markClosed();
-    runScoped(active, () -> endpoint.onError(active, t));
+    try {
+      runScoped(active, () -> endpoint.onError(active, t));
+    } finally {
+      active.markClosed();
+    }
   }
 
   private @Nullable String appendTextFragment(

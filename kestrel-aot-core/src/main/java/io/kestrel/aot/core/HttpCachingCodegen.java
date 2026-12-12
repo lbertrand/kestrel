@@ -6,8 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.TypeKind;
 
 import io.kestrel.aot.annotations.CacheControl;
+import io.kestrel.aot.support.DurationSupport;
+import io.kestrel.aot.support.ElementSupport;
 import io.kestrel.aot.support.RouteMetadata;
 
 import com.palantir.javapoet.ClassName;
@@ -21,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 final class HttpCachingCodegen {
 
   static final ClassName HTTP_HEADER_NAMES = ClassName.get("io.kestrel.http", "HttpHeaderNames");
+  private static final ClassName CACHE_CONTROL = ClassName.get("io.kestrel.http", "CacheControl");
 
   private HttpCachingCodegen() {}
 
@@ -97,6 +101,41 @@ final class HttpCachingCodegen {
       return null;
     }
     return new RouteTarget(rv.httpMethod(), RouteMetadata.joinPaths(basePath, rv.subPath()));
+  }
+
+  static boolean needsConditionalFilter(ExecutableElement method, CacheControl effective) {
+    if (effective.etag()) {
+      return true;
+    }
+    return hasAnyDirective(effective)
+        && method.getReturnType().getKind() == TypeKind.VOID
+        && method.getParameters().stream()
+            .anyMatch(p -> ElementSupport.isType(p.asType(), "io.kestrel.KestrelResponse"));
+  }
+
+  static @Nullable CodeBlock buildCacheControlExpr(CacheControl ann) {
+    if (!hasAnyDirective(ann)) {
+      return null;
+    }
+    CodeBlock.Builder b = CodeBlock.builder().add("$T.builder()", CACHE_CONTROL);
+    if (ann.noStore()) {
+      b.add(".noStore()");
+    }
+    if (ann.noCache()) {
+      b.add(".noCache()");
+    }
+    if (ann.isPublic()) {
+      b.add(".isPublic()");
+    }
+    if (!ann.maxAge().isBlank()) {
+      Duration maxAge = Duration.parse(ann.maxAge().trim());
+      b.add(".maxAge(").add(DurationSupport.toCodeBlock(maxAge)).add(")");
+    }
+    if (ann.mustRevalidate()) {
+      b.add(".mustRevalidate()");
+    }
+    b.add(".build()");
+    return b.build();
   }
 
   record RouteTarget(String verb, String fullPath) {}

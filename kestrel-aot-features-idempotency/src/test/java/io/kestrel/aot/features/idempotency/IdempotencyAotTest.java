@@ -473,7 +473,17 @@ class IdempotencyAotTest {
                 new Class<?>[] {javax.lang.model.element.ExecutableElement.class},
                 (p, m, a) -> null);
     org.assertj.core.api.Assertions.assertThat(
-            guard.generateRouteWrapper(null, mockMethod, null, java.util.Map.of(), "req", "res"))
+            guard.generateRouteWrapper(
+                null,
+                mockMethod,
+                new io.kestrel.aot.api.RouteWrapperContext(
+                    com.palantir.javapoet.TypeSpec.classBuilder("Dummy"),
+                    com.palantir.javapoet.MethodSpec.constructorBuilder(),
+                    java.util.Map.of(),
+                    "req",
+                    "res",
+                    "req",
+                    "res")))
         .isEmpty();
   }
 }

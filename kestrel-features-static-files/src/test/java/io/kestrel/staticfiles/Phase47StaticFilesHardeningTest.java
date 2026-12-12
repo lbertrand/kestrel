@@ -76,4 +76,25 @@ class Phase47StaticFilesHardeningTest {
       server.stop();
     }
   }
+
+  @Test
+  void emitsNoSniffHeaderWhenContextHasTrailingSlash() {
+    var server =
+        Kestrel.create()
+            .port(0)
+            .feature(StaticFiles.fromClasspath("static").at("/assets/"))
+            .start();
+    try {
+      var client = new KestrelClient(server.actualPort());
+      client
+          .get("/assets/hello.txt")
+          .exchange()
+          .expectStatus(200)
+          .expectHeader("X-Content-Type-Options", "nosniff")
+          .expectBody()
+          .isEqualTo("hello static");
+    } finally {
+      server.stop();
+    }
+  }
 }

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocketHandshakeException;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -124,5 +125,43 @@ class Phase47WebSocketHardeningTest {
         };
     rooms.join("room1", closedSession);
     assertThat(rooms.roomSize("room1")).isZero();
+  }
+
+  @Test
+  void listenerOnErrorInvokesEndpointWhileSessionIsStillOpen() {
+    var wasOpenInOnError = new java.util.concurrent.atomic.AtomicBoolean();
+    WebSocketEndpoint endpoint =
+        new WebSocketEndpoint() {
+          @Override
+          public void onError(WebSocketSession session, Throwable error) {
+            wasOpenInOnError.set(session.isOpen());
+            session.close(WebSocketCloseReason.PROTOCOL_ERROR, "bad");
+          }
+        };
+    var listener =
+        new HelidonWebSocketListener(
+            WebSocketPathTemplate.parse("/ws"),
+            endpoint,
+            1024,
+            Duration.ofMinutes(1),
+            hs -> r -> r);
+    var wsSession =
+        (io.helidon.websocket.WsSession)
+            java.lang.reflect.Proxy.newProxyInstance(
+                io.helidon.websocket.WsSession.class.getClassLoader(),
+                new Class<?>[] {io.helidon.websocket.WsSession.class},
+                (proxy, method, args) ->
+                    switch (method.getName()) {
+                      case "prologue" ->
+                          io.helidon.http.HttpPrologue.create(
+                              "HTTP/1.1", "HTTP", "1.1", io.helidon.http.Method.GET, "/ws", false);
+                      case "close" -> proxy;
+                      case "toString" -> "stub";
+                      case "hashCode" -> 0;
+                      case "equals" -> false;
+                      default -> null;
+                    });
+    listener.onError(wsSession, new IllegalArgumentException("bad json"));
+    assertThat(wasOpenInOnError.get()).isTrue();
   }
 }

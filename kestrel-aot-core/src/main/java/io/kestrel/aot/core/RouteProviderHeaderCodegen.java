@@ -31,6 +31,7 @@ final class RouteProviderHeaderCodegen {
   record ConstructorBuilders(
       MethodSpec.@Nullable Builder noArgCtor,
       MethodSpec.Builder primaryCtor,
+      MethodSpec.Builder hoistedInit,
       Map<String, String> collaboratorFields) {}
 
   private RouteProviderHeaderCodegen() {}
@@ -74,12 +75,21 @@ final class RouteProviderHeaderCodegen {
               fieldName + " must not be null");
       collaboratorFields.put(collab.getQualifiedName().toString(), "this." + fieldName);
     }
-    return new ConstructorBuilders(noArgCtor, ctor, Map.copyOf(collaboratorFields));
+    return new ConstructorBuilders(
+        noArgCtor, ctor, MethodSpec.constructorBuilder(), Map.copyOf(collaboratorFields));
   }
 
   static void finishConstructors(TypeSpec.Builder typeBuilder, ConstructorBuilders builders) {
-    if (builders.noArgCtor() != null) {
-      typeBuilder.addMethod(builders.noArgCtor().build());
+    CodeBlock hoistedCode = builders.hoistedInit().build().code();
+    if (!hoistedCode.isEmpty()) {
+      builders.primaryCtor().addCode(hoistedCode);
+    }
+    MethodSpec.Builder noArgCtor = builders.noArgCtor();
+    if (noArgCtor != null) {
+      if (!hoistedCode.isEmpty()) {
+        noArgCtor.addCode(hoistedCode);
+      }
+      typeBuilder.addMethod(noArgCtor.build());
     }
     typeBuilder.addMethod(builders.primaryCtor().build());
   }

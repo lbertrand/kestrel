@@ -206,4 +206,31 @@ class Phase47MessagingHardeningTest {
     assertThatThrownBy(() -> publisher.publish("orders", "k", new byte[0], Map.of()))
         .isInstanceOf(MessagingException.class);
   }
+
+  @Test
+  void consumerStopWakesImmediatelyFromRetryBackoffSleep() throws Exception {
+    var mock =
+        new org.apache.kafka.clients.consumer.MockConsumer<String, byte[]>(
+            org.apache.kafka.clients.consumer.OffsetResetStrategy.EARLIEST);
+    var inBackoff = new java.util.concurrent.CountDownLatch(1);
+    KafkaMessageConsumer consumer =
+        KafkaMessageConsumer.createWithFactory(
+            KafkaMessageConsumer.builder(
+                    MessagingConfig.builder("localhost:9092").defaultGroupId("g").build())
+                .subscribe("t", m -> {}),
+            (g, s) -> {
+              mock.setPollException(
+                  new org.apache.kafka.common.errors.TimeoutException("transient"));
+              inBackoff.countDown();
+              return mock;
+            });
+    consumer.start();
+    assertThat(inBackoff.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    Thread.sleep(50);
+    long startNanos = System.nanoTime();
+    consumer.stop(Duration.ofMillis(500));
+    long elapsedMillis =
+        java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+    assertThat(elapsedMillis).isLessThan(400L);
+  }
 }

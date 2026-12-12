@@ -1,6 +1,5 @@
 package io.kestrel.aot.core;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -30,7 +29,6 @@ import io.kestrel.aot.annotations.Sse;
 import io.kestrel.aot.api.BeanWiringContext;
 import io.kestrel.aot.core.HttpCachingCodegen.RouteTarget;
 import io.kestrel.aot.support.AbstractKestrelAotExtension;
-import io.kestrel.aot.support.DurationSupport;
 import io.kestrel.aot.support.ElementSupport;
 import io.kestrel.aot.support.RouteMetadata;
 
@@ -52,7 +50,6 @@ public class HttpCachingAotExtension extends AbstractKestrelAotExtension {
       ClassName.get("io.kestrel.http", "CompressionFilter");
   private static final ClassName CONDITIONAL_GET_FILTER =
       ClassName.get("io.kestrel.http", "ConditionalGetFilter");
-  private static final ClassName CACHE_CONTROL = ClassName.get("io.kestrel.http", "CacheControl");
 
   private final Set<String> analyzedCompress = new HashSet<>();
   private final Set<String> analyzedCacheControl = new HashSet<>();
@@ -243,7 +240,7 @@ public class HttpCachingAotExtension extends AbstractKestrelAotExtension {
           continue;
         }
         CacheControl effective = methodCacheControl.getOrDefault(method, ctrlAnn);
-        if (effective != null && effective.etag()) {
+        if (effective != null && HttpCachingCodegen.needsConditionalFilter(method, effective)) {
           RouteTarget target =
               Objects.requireNonNull(HttpCachingCodegen.resolveRouteTarget(base, method));
           specs.add(
@@ -435,42 +432,21 @@ public class HttpCachingAotExtension extends AbstractKestrelAotExtension {
   private static CodeBlock emitConditionalFilter(String builderVar, ConditionalSpec spec) {
     CodeBlock.Builder b =
         CodeBlock.builder()
-            .add("$L.filter($T.builder().etag(true)", builderVar, CONDITIONAL_GET_FILTER);
+            .add(
+                "$L.filter($T.builder().etag($L)",
+                builderVar,
+                CONDITIONAL_GET_FILTER,
+                spec.ann().etag());
     if (spec.method() != null && spec.path() != null) {
       b.add(".forRoute($S, $S)", spec.method(), spec.path());
     } else if (spec.prefix() != null) {
       b.add(".forPathPrefix($S)", spec.prefix());
     }
-    CodeBlock ccExpr = buildCacheControlExpr(spec.ann());
+    CodeBlock ccExpr = HttpCachingCodegen.buildCacheControlExpr(spec.ann());
     if (ccExpr != null) {
       b.add(".cacheControl(").add(ccExpr).add(")");
     }
     b.add(".build());\n");
-    return b.build();
-  }
-
-  private static @Nullable CodeBlock buildCacheControlExpr(CacheControl ann) {
-    if (!HttpCachingCodegen.hasAnyDirective(ann)) {
-      return null;
-    }
-    CodeBlock.Builder b = CodeBlock.builder().add("$T.builder()", CACHE_CONTROL);
-    if (ann.noStore()) {
-      b.add(".noStore()");
-    }
-    if (ann.noCache()) {
-      b.add(".noCache()");
-    }
-    if (ann.isPublic()) {
-      b.add(".isPublic()");
-    }
-    if (!ann.maxAge().isBlank()) {
-      Duration maxAge = Duration.parse(ann.maxAge().trim());
-      b.add(".maxAge(").add(DurationSupport.toCodeBlock(maxAge)).add(")");
-    }
-    if (ann.mustRevalidate()) {
-      b.add(".mustRevalidate()");
-    }
-    b.add(".build()");
     return b.build();
   }
 

@@ -28,7 +28,7 @@ import io.helidon.webserver.http.HttpRouting;
 import org.jspecify.annotations.Nullable;
 
 /** Helidon-specific implementation of the Kestrel server. */
-public final class HelidonKestrel implements Kestrel {
+final class HelidonKestrel implements Kestrel {
 
   private enum LifecycleState {
     NEW,

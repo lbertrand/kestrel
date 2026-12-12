@@ -7,6 +7,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import io.kestrel.Kestrel;
 import io.kestrel.http.HttpHeaderNames;
@@ -118,5 +121,120 @@ class Phase47RateLimitHardeningTest {
     assertThat(limiter.tryAcquire(longKey).allowed()).isTrue();
     assertThat(limiter.tryAcquire(longKey).allowed()).isFalse();
     assertThat(limiter.trackedKeyCount()).isEqualTo(1);
+  }
+
+  @Test
+  void extractsRightmostEntryAcrossMultipleForwardedHeaderLines() {
+    RateLimiter limiter =
+        RateLimiter.builder()
+            .permits(1)
+            .period(Duration.ofSeconds(10))
+            .key(RateLimitKey.IP)
+            .trustedProxyHops(1)
+            .build();
+
+    var spoofedMultiHeaderReq =
+        new io.kestrel.KestrelRequest() {
+          @Override
+          public String method() {
+            return "GET";
+          }
+
+          @Override
+          public String path() {
+            return "/";
+          }
+
+          @Override
+          public String uri() {
+            return "/";
+          }
+
+          @Override
+          public java.util.Optional<String> remoteAddress() {
+            return java.util.Optional.of("127.0.0.1");
+          }
+
+          @Override
+          public java.util.Optional<String> header(String name) {
+            return java.util.Optional.of("198.51.100.99");
+          }
+
+          @Override
+          public List<String> headers(String name) {
+            return "x-forwarded-for".equalsIgnoreCase(name)
+                ? List.of("198.51.100.99", "203.0.113.5, 10.0.0.1")
+                : List.of();
+          }
+
+          @Override
+          public Map<String, List<String>> headers() {
+            return Map.of();
+          }
+
+          @Override
+          public <T> Optional<T> header(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public Optional<String> pathParam(String name) {
+            return Optional.empty();
+          }
+
+          @Override
+          public <T> Optional<T> pathParam(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public Optional<String> queryParam(String name) {
+            return Optional.empty();
+          }
+
+          @Override
+          public <T> Optional<T> queryParam(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public List<String> queryParams(String name) {
+            return List.of();
+          }
+
+          @Override
+          public Optional<String> cookie(String name) {
+            return Optional.empty();
+          }
+
+          @Override
+          public <T> Optional<T> cookie(String name, Class<T> type) {
+            return Optional.empty();
+          }
+
+          @Override
+          public Map<String, List<String>> cookies() {
+            return Map.of();
+          }
+
+          @Override
+          public String body() {
+            return "";
+          }
+
+          @Override
+          public java.io.InputStream inputStream() {
+            return java.io.InputStream.nullInputStream();
+          }
+
+          @Override
+          public <T> T body(io.kestrel.media.MediaReader<T> reader) {
+            throw new UnsupportedOperationException();
+          }
+        };
+
+    assertThat(limiter.tryAcquire(spoofedMultiHeaderReq).allowed()).isTrue();
+    // Same real proxy IP (10.0.0.1) with a different spoofed first header must still be blocked
+    assertThat(limiter.tryAcquire(spoofedMultiHeaderReq).allowed()).isFalse();
   }
 }

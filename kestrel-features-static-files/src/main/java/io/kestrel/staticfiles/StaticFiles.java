@@ -53,9 +53,14 @@ public record StaticFiles(List<StaticMapping> mappings) implements HelidonServer
     if (mappings.isEmpty()) {
       return this;
     }
+    validateSafePath(webContext, "webContext", true);
+    String normalized =
+        webContext.length() > 1 && webContext.endsWith("/")
+            ? webContext.substring(0, webContext.length() - 1)
+            : webContext;
     List<StaticMapping> newMappings = new ArrayList<>(mappings);
     StaticMapping last = newMappings.remove(newMappings.size() - 1);
-    newMappings.add(new StaticMapping(last.location(), webContext));
+    newMappings.add(new StaticMapping(last.location(), normalized));
     return new StaticFiles(List.copyOf(newMappings));
   }
 
@@ -181,7 +186,13 @@ public record StaticFiles(List<StaticMapping> mappings) implements HelidonServer
 
     private boolean matchesAnyPrefix(String path) {
       for (String prefix : contextPrefixes) {
-        if ("/".equals(prefix) || path.equals(prefix) || path.startsWith(prefix + "/")) {
+        String normalized =
+            prefix.length() > 1 && prefix.endsWith("/")
+                ? prefix.substring(0, prefix.length() - 1)
+                : prefix;
+        if ("/".equals(normalized)
+            || path.equals(normalized)
+            || path.startsWith(normalized + "/")) {
           return true;
         }
       }
