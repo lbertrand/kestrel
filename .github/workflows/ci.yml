@@ -70,13 +70,22 @@ jobs:
           distribution: 'corretto'
           cache: 'maven'
 
+      - name: Cache OWASP Dependency-Check NVD data
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: owasp-nvd-data-${{ github.run_id }}
+          restore-keys: |
+            owasp-nvd-data-
+
       - name: Run OWASP Dependency-Check
         env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          KESTREL_NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
+          unset NVD_API_KEY
           ARGS=(-DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Psecurity-audit)
-          if [[ -n "${NVD_API_KEY}" ]]; then
-            ARGS+=("-DnvdApiKey=${NVD_API_KEY}")
+          if [[ -n "${KESTREL_NVD_API_KEY}" ]]; then
+            ARGS+=("-DnvdApiKey=${KESTREL_NVD_API_KEY}")
           fi
           ./mvnw verify "${ARGS[@]}"
 

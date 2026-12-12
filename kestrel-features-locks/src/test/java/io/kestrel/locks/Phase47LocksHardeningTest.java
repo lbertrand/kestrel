@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -303,5 +304,147 @@ class Phase47LocksHardeningTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("work failed")
         .hasSuppressedException(new IllegalStateException("release failed"));
+  }
+
+  @Test
+  void validationAndLockLeaseGuardsRejectInvalidInputs() {
+    var assertThrown =
+        (java.util.function.Consumer<org.assertj.core.api.ThrowableAssert.ThrowingCallable>)
+            call ->
+                org.assertj.core.api.Assertions.assertThatThrownBy(call)
+                    .isInstanceOf(IllegalArgumentException.class);
+    assertThrown.accept(() -> LockManagerSupport.requireLockName(null));
+    assertThrown.accept(() -> LockManagerSupport.requireLockName("   "));
+    assertThrown.accept(() -> LockManagerSupport.requireOwnerId(null));
+    assertThrown.accept(() -> LockManagerSupport.requireOwnerId("   "));
+    assertThrown.accept(() -> LockManagerSupport.requirePositiveDuration(Duration.ZERO, "d"));
+    assertThrown.accept(
+        () -> LockManagerSupport.requirePositiveDuration(Duration.ofMillis(-1), "d"));
+    assertThrown.accept(() -> LockManagerSupport.requirePositiveDuration(Duration.ofNanos(1), "d"));
+    assertThrown.accept(
+        () -> LockManagerSupport.requireNonNegativeDuration(Duration.ofMillis(-1), "d"));
+    assertThrown.accept(() -> new LockLease(null, "o", 1L, Instant.now().plusSeconds(1)));
+    assertThrown.accept(() -> new LockLease(" ", "o", 1L, Instant.now().plusSeconds(1)));
+    assertThrown.accept(() -> new LockLease("n", null, 1L, Instant.now().plusSeconds(1)));
+    assertThrown.accept(() -> new LockLease("n", " ", 1L, Instant.now().plusSeconds(1)));
+    assertThrown.accept(() -> new LockLease("n", "o", 0L, Instant.now().plusSeconds(1)));
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new LockLease("n", "o", 1L, null))
+        .isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void pollingZeroWaitInterruptAndAutoRenewEdgeCases() {
+    LockLease lease = new LockLease("p", "o", 1L, Instant.now().plusSeconds(5));
+    CountDownLatch renewDone = new CountDownLatch(1);
+    AtomicInteger renewCalls = new AtomicInteger();
+    AtomicBoolean allowAcquire = new AtomicBoolean(false);
+    AtomicBoolean throwOnRelease = new AtomicBoolean(false);
+    LockManager stub =
+        new LockManager() {
+          @Override
+          public Optional<LockLease> tryAcquire(String name, Duration l) {
+            return allowAcquire.get() ? Optional.of(lease) : Optional.empty();
+          }
+
+          @Override
+          public LockLease acquire(String name, Duration l, Duration waitTimeout) {
+            return LockManagerSupport.acquireWithPolling(
+                this, name, l, waitTimeout, Duration.ofMillis(5));
+          }
+
+          @Override
+          public boolean renew(LockLease l, Duration ext) {
+            if (renewCalls.incrementAndGet() == 1) {
+              throw new IllegalStateException("transient");
+            }
+            renewDone.countDown();
+            return false;
+          }
+
+          @Override
+          public void release(LockLease l) {
+            if (throwOnRelease.get()) {
+              throw new IllegalStateException("release boom");
+            }
+          }
+        };
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> stub.acquire("p", Duration.ofMillis(50), Duration.ZERO))
+        .isInstanceOf(LockBusyException.class);
+
+    Thread.currentThread().interrupt();
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> stub.acquire("p", Duration.ofMillis(50), Duration.ofMillis(50)))
+        .isInstanceOf(LockBusyException.class);
+    assertThat(Thread.interrupted()).isTrue();
+
+    String noRenew =
+        LockManagerSupport.runWithOptionalAutoRenew(
+            stub, lease, Duration.ofMillis(50), false, l -> "no-renew");
+    assertThat(noRenew).isEqualTo("no-renew");
+
+    LockManagerSupport.runWithOptionalAutoRenew(
+        stub,
+        lease,
+        Duration.ofMillis(30),
+        true,
+        null,
+        l -> {
+          try {
+            renewDone.await(2, TimeUnit.SECONDS);
+          } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+          }
+          return "ok";
+        });
+    assertThat(renewCalls.get()).isGreaterThanOrEqualTo(2);
+
+    throwOnRelease.set(true);
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () ->
+                LockManagerSupport.runWithOptionalAutoRenew(
+                    stub, lease, Duration.ofMillis(50), false, l -> "ok"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("release boom");
+  }
+
+  @Test
+  void lockManagerDefaultMethodsDelegateCleanly() {
+    LockLease lease = new LockLease("d", "o", 1L, Instant.now().plusSeconds(5));
+    AtomicBoolean held = new AtomicBoolean(false);
+    LockManager minimal =
+        new LockManager() {
+          @Override
+          public Optional<LockLease> tryAcquire(String name, Duration l) {
+            return held.compareAndSet(false, true) ? Optional.of(lease) : Optional.empty();
+          }
+
+          @Override
+          public LockLease acquire(String name, Duration l, Duration waitTimeout) {
+            return lease;
+          }
+
+          @Override
+          public boolean renew(LockLease l, Duration ext) {
+            return true;
+          }
+
+          @Override
+          public void release(LockLease l) {
+            held.set(false);
+          }
+        };
+
+    assertThat(minimal.activeLockCount()).isZero();
+    assertThat(minimal.isHealthy()).isTrue();
+    assertThat(minimal.withLock("d", Duration.ofSeconds(1), Duration.ZERO, () -> "v"))
+        .isEqualTo("v");
+    minimal.withLockVoid("d", Duration.ofSeconds(1), Duration.ZERO, () -> {});
+    assertThat(minimal.tryWithLock("d", Duration.ofSeconds(1), () -> "t")).contains("t");
+    assertThat(minimal.tryWithLockVoid("d", Duration.ofSeconds(1), () -> {})).isTrue();
+    held.set(true);
+    assertThat(minimal.tryWithLock("d", Duration.ofSeconds(1), () -> "skip")).isEmpty();
+    assertThat(minimal.tryWithLockVoid("d", Duration.ofSeconds(1), () -> {})).isFalse();
   }
 }
