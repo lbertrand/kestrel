@@ -37,9 +37,22 @@ jobs:
         run: ./mvnw clean verify
 
   mutation-testing:
+    name: mutation-testing (${{ matrix.shard }})
     needs: verify
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: core
+            modules: kestrel-core
+          - shard: aot
+            modules: kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json
+          - shard: features-async
+            modules: kestrel-features-scheduling,kestrel-features-messaging,kestrel-features-http-client,kestrel-features-locks,kestrel-features-websocket
+          - shard: features-data-web
+            modules: kestrel-features-jdbc,kestrel-features-config,kestrel-features-cors,kestrel-features-mapping,kestrel-features-observability,kestrel-features-openapi,kestrel-features-security,kestrel-features-static-files,kestrel-features-validation,kestrel-features-cache,kestrel-features-idempotency,kestrel-features-outbox,kestrel-features-rate-limit
 
     steps:
       - name: Checkout code
@@ -52,8 +65,11 @@ jobs:
           distribution: 'corretto'
           cache: 'maven'
 
-      - name: Run Pitest mutation coverage on core and runtime feature modules
-        run: ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage -Pmutation-testing -pl kestrel-core,kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json,kestrel-features-config,kestrel-features-cors,kestrel-features-http-client,kestrel-features-jdbc,kestrel-features-mapping,kestrel-features-observability,kestrel-features-openapi,kestrel-features-scheduling,kestrel-features-security,kestrel-features-static-files,kestrel-features-validation,kestrel-features-cache,kestrel-features-idempotency,kestrel-features-locks,kestrel-features-messaging,kestrel-features-outbox,kestrel-features-rate-limit,kestrel-features-websocket -am
+      - name: Install shard dependencies & compile tests
+        run: ./mvnw install -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -pl ${{ matrix.modules }} -am
+
+      - name: Run Pitest mutation coverage (${{ matrix.shard }})
+        run: ./mvnw org.pitest:pitest-maven:mutationCoverage -Pmutation-testing -pl ${{ matrix.modules }}
 
   security-audit:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
