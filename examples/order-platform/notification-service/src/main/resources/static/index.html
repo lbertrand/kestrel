@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Kestrel Order Notifications</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    pre { background: #f4f4f6; padding: 1rem; border-radius: 6px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Kestrel Live Order Notifications</h1>
+  <p>Streaming from <code>/ws/orders</code> and <code>/notifications/stream</code> (SSE).</p>
+  <pre id="feed">Waiting for events...</pre>
+  <script>
+    const feed = document.getElementById('feed');
+    const es = new EventSource('/notifications/stream');
+    es.onmessage = (e) => {
+      feed.textContent = e.data + '\n' + feed.textContent;
+    };
+  </script>
+</body>
+</html>
