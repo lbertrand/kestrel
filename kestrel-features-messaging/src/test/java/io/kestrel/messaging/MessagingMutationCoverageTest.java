@@ -334,6 +334,10 @@ class MessagingMutationCoverageTest {
             g -> c);
     cont.start();
     assertThat(okDone.await(2, TimeUnit.SECONDS)).isTrue();
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (cont.processedCount() == 0L && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+    }
     assertThat(okMsg.get().timestamp().toEpochMilli()).isEqualTo(expectedTs);
     assertThat(cont.processedCount()).isEqualTo(1L);
     Thread stopThread = Thread.ofVirtual().start(() -> cont.stop(Duration.ofSeconds(1)));

@@ -65,6 +65,10 @@ class MessagingResilienceAndLifecycleTest {
         KafkaMessageConsumer.createWithFactory(builder, (g, s) -> retriableConsumer)) {
       consumer.start();
       assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+      while (consumer.processedCount() == 0L && System.nanoTime() < deadline) {
+        Thread.sleep(5);
+      }
       assertThat(consumer.isHealthy()).isTrue();
       assertThat(consumer.processedCount()).isEqualTo(1L);
     }
