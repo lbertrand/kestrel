@@ -97,7 +97,7 @@
     <properties>
 
         <archunit.version>1.5.1</archunit.version>
-        <assertj.version>3.27.6</assertj.version>
+        <assertj.version>3.27.7</assertj.version>
         <auto-service.version>1.1.1</auto-service.version>
         <avaje-jsonb.version>3.16</avaje-jsonb.version>
         <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
@@ -117,6 +117,7 @@
         <javapoet.version>0.10.0</javapoet.version>
         <jspecify.version>1.0.1</jspecify.version>
         <junit.version>6.0.2</junit.version>
+        <lz4-java.version>1.11.4</lz4-java.version>
         <maven-assembly-plugin.version>3.8.0</maven-assembly-plugin.version>
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
 
@@ -135,7 +136,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <rewrite-maven-plugin.version>6.27.0</rewrite-maven-plugin.version>
         <rewrite-static-analysis.version>2.25.0</rewrite-static-analysis.version>
-
+        <snappy-java.version>1.1.10.9</snappy-java.version>
         <spotless.version>3.1.0</spotless.version>
         <versions-maven-plugin.version>2.20.1</versions-maven-plugin.version>
     </properties>
@@ -177,6 +178,11 @@
             </dependency>
 
             <!-- 4. Third-Party Libraries (Sorted) -->
+            <dependency>
+                <groupId>at.yawk.lz4</groupId>
+                <artifactId>lz4-java</artifactId>
+                <version>${lz4-java.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.google.auto.service</groupId>
                 <artifactId>auto-service</artifactId>
@@ -237,6 +243,11 @@
                 <groupId>org.jspecify</groupId>
                 <artifactId>jspecify</artifactId>
                 <version>${jspecify.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>${snappy-java.version}</version>
             </dependency>
 
             <!-- 5. Internal Kestrel Modules (Sorted) -->
