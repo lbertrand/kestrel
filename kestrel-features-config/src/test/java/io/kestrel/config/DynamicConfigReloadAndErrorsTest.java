@@ -147,11 +147,18 @@ class DynamicConfigReloadAndErrorsTest {
                     .file(tempDir.resolve("missing.properties"))
                     .build())
         .isInstanceOf(ConfigException.class);
-    Thread.sleep(50);
-    long threadsAfter =
-        Thread.getAllStackTraces().keySet().stream()
-            .filter(th -> th.getName().startsWith("kestrel-config-") && th.isAlive())
-            .count();
+    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+    long threadsAfter = Long.MAX_VALUE;
+    while (System.nanoTime() < deadline) {
+      threadsAfter =
+          Thread.getAllStackTraces().keySet().stream()
+              .filter(th -> th.getName().startsWith("kestrel-config-") && th.isAlive())
+              .count();
+      if (threadsAfter <= threadsBefore) {
+        break;
+      }
+      Thread.sleep(10);
+    }
     assertThat(threadsAfter).isLessThanOrEqualTo(threadsBefore);
   }
 
@@ -200,16 +207,12 @@ class DynamicConfigReloadAndErrorsTest {
     hookCfg.close();
     assertThat(hookOrder).containsExactly(2, 1);
 
-    var marker = new int[1];
-    java.util.function.Consumer<io.kestrel.Config> strongListener = c -> marker[0]++;
-    var weakListener = new java.lang.ref.WeakReference<>(strongListener);
     DynamicConfig weakCfg = DynamicConfig.builder().file(propFile).build();
-    weakCfg.onChange(strongListener);
-    strongListener = null;
+    var weakListener = registerTempListener(weakCfg);
     weakCfg.close();
-    for (int i = 0; i < 10 && weakListener.get() != null; i++) {
+    for (int i = 0; i < 25 && weakListener.get() != null; i++) {
       System.gc();
-      Thread.sleep(5);
+      Thread.sleep(10);
     }
     assertThat(weakListener.get()).isNull();
     assertThat(weakCfg.getString("dir.key")).contains("two");
@@ -226,5 +229,13 @@ class DynamicConfigReloadAndErrorsTest {
       assertThat(profileCfg.getString("profile.dev-only")).contains("enabled");
       assertThat(profileCfg.getString("profile.winner")).contains("prod");
     }
+  }
+
+  private static java.lang.ref.WeakReference<java.util.function.Consumer<io.kestrel.Config>>
+      registerTempListener(DynamicConfig cfg) {
+    var marker = new int[1];
+    java.util.function.Consumer<io.kestrel.Config> listener = c -> marker[0]++;
+    cfg.onChange(listener);
+    return new java.lang.ref.WeakReference<>(listener);
   }
 }

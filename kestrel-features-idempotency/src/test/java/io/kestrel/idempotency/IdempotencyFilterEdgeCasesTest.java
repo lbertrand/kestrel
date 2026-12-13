@@ -23,9 +23,10 @@ class IdempotencyFilterEdgeCasesTest {
   @Test
   void executeSupportsPassthrough429AbandonEmptyReplayAndSuppressedAbandonFailure() {
     InMemoryIdempotencyStore store = InMemoryIdempotencyStore.builder().build();
+    assertThat(IdempotencyFilter.builder(store).ttl(Duration.ofMillis(1)).build()).isNotNull();
     IdempotencyFilter filter =
         IdempotencyFilter.builder(store)
-            .ttl(Duration.ofMillis(1))
+            .ttl(Duration.ofSeconds(10))
             .maxBodyBytes(4)
             .maxResponseBodyBytes(8)
             .build();

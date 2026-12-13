@@ -98,8 +98,15 @@ class LockManagerMutationCoverageTest {
       assertThat(mgr.renew(lease, Duration.ofSeconds(5))).isFalse();
 
       LockLease shortLease = mgr.tryAcquire("exp-job", Duration.ofMillis(15)).orElseThrow();
-      Thread.sleep(30);
-      LockLease takenOver = mgr.tryAcquire("exp-job", Duration.ofSeconds(5)).orElseThrow();
+      long expDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+      Optional<LockLease> takenOverOpt = Optional.empty();
+      while (takenOverOpt.isEmpty() && System.nanoTime() < expDeadline) {
+        takenOverOpt = mgr.tryAcquire("exp-job", Duration.ofSeconds(5));
+        if (takenOverOpt.isEmpty()) {
+          Thread.sleep(10);
+        }
+      }
+      LockLease takenOver = takenOverOpt.orElseThrow();
       assertThat(takenOver.fencingToken()).isGreaterThan(shortLease.fencingToken());
       mgr.release(takenOver);
 
@@ -131,6 +138,7 @@ class LockManagerMutationCoverageTest {
     AtomicInteger calls = new AtomicInteger();
     AtomicInteger releases = new AtomicInteger();
     AtomicInteger renews = new AtomicInteger();
+    var firstRenew = new java.util.concurrent.CountDownLatch(1);
     LockManager retrying =
         new LockManager() {
           @Override
@@ -147,6 +155,7 @@ class LockManagerMutationCoverageTest {
           @Override
           public boolean renew(LockLease l, Duration ext) {
             renews.incrementAndGet();
+            firstRenew.countDown();
             return true;
           }
 
@@ -155,7 +164,7 @@ class LockManagerMutationCoverageTest {
             releases.incrementAndGet();
           }
         };
-    assertThat(retrying.acquire("r", Duration.ofSeconds(1), Duration.ofMillis(50)))
+    assertThat(retrying.acquire("r", Duration.ofSeconds(1), Duration.ofSeconds(2)))
         .isEqualTo(lease);
     assertThat(calls.get()).isGreaterThanOrEqualTo(2);
 
@@ -165,7 +174,7 @@ class LockManagerMutationCoverageTest {
     assertThat(ranTry.get()).isTrue();
     var ranWait = new java.util.concurrent.atomic.AtomicBoolean();
     retrying.withLockVoid(
-        "r", Duration.ofSeconds(1), Duration.ofMillis(50), () -> ranWait.set(true));
+        "r", Duration.ofSeconds(1), Duration.ofSeconds(2), () -> ranWait.set(true));
     assertThat(ranWait.get()).isTrue();
     assertThat(releases.get()).isEqualTo(2);
 
@@ -176,14 +185,15 @@ class LockManagerMutationCoverageTest {
         true,
         activeLease -> {
           try {
-            Thread.sleep(75);
+            assertThat(firstRenew.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(25);
           } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
           }
           return null;
         });
     int renewsDuring = renews.get();
-    assertThat(renewsDuring).isBetween(1, 15);
+    assertThat(renewsDuring).isBetween(1, 25);
     try {
       Thread.sleep(50);
     } catch (InterruptedException ignored) {

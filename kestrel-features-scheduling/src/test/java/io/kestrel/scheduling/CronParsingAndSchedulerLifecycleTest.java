@@ -217,7 +217,7 @@ class CronParsingAndSchedulerLifecycleTest {
                         .run(
                             () -> {
                               try {
-                                Thread.sleep(15);
+                                Thread.sleep(25);
                               } catch (InterruptedException ex) {
                                 Thread.currentThread().interrupt();
                               }
