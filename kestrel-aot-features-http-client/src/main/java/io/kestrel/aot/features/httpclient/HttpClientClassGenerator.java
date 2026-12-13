@@ -13,6 +13,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -257,7 +258,7 @@ final class HttpClientClassGenerator {
       methodBuilder.addStatement("kestrelReq.body($L)", paramName);
       return;
     }
-    List<AnnotationMirror> markers = collectMediaMarkers(param, exec, ctx.iface());
+    List<AnnotationMirror> markers = collectMediaMarkers(param, exec, ctx.iface(), bodyType);
     String fieldName = resolveCodec(ctx, bodyType, markers);
     if (fieldName != null) {
       methodBuilder.addStatement("kestrelReq.body($L, $L)", paramName, fieldName);
@@ -266,7 +267,9 @@ final class HttpClientClassGenerator {
           .getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,
-              "No MediaGenerator supports @Body type " + bodyType + " (add @Json or use String)",
+              "No MediaGenerator supports @Body type "
+                  + bodyType
+                  + " (annotate the DTO, method, or @HttpClient interface with @Json, or use String)",
               param);
     }
   }
@@ -289,14 +292,16 @@ final class HttpClientClassGenerator {
       emitStringReturn(methodBuilder, isOptional, isHttpResponse);
       return;
     }
-    List<AnnotationMirror> markers = collectMediaMarkers(null, exec, ctx.iface());
+    List<AnnotationMirror> markers = collectMediaMarkers(null, exec, ctx.iface(), innerType);
     String fieldName = resolveCodec(ctx, innerType, markers);
     if (fieldName == null) {
       processingEnv
           .getMessager()
           .printMessage(
               Diagnostic.Kind.ERROR,
-              "No MediaGenerator supports return type " + returnType + " (add @Json or use String)",
+              "No MediaGenerator supports return type "
+                  + returnType
+                  + " (annotate the DTO, method, or @HttpClient interface with @Json, or use String)",
               exec);
       return;
     }
@@ -345,13 +350,17 @@ final class HttpClientClassGenerator {
   }
 
   private List<AnnotationMirror> collectMediaMarkers(
-      @Nullable VariableElement param, ExecutableElement method, TypeElement iface) {
-    List<Element> hierarchy = new ArrayList<>(3);
+      @Nullable VariableElement param,
+      ExecutableElement method,
+      TypeElement iface,
+      TypeMirror targetType) {
+    List<Element> hierarchy = new ArrayList<>(5);
     if (param != null) {
       hierarchy.add(param);
     }
     hierarchy.add(method);
     hierarchy.add(iface);
+    addTypeElements(targetType, hierarchy);
     for (Element element : hierarchy) {
       List<AnnotationMirror> found = new ArrayList<>();
       for (AnnotationMirror ann : element.getAnnotationMirrors()) {
@@ -364,6 +373,17 @@ final class HttpClientClassGenerator {
       }
     }
     return List.of();
+  }
+
+  private static void addTypeElements(TypeMirror type, List<Element> target) {
+    if (type instanceof DeclaredType dt) {
+      target.add(dt.asElement());
+      for (TypeMirror typeArg : dt.getTypeArguments()) {
+        addTypeElements(typeArg, target);
+      }
+    } else if (type instanceof ArrayType at) {
+      addTypeElements(at.getComponentType(), target);
+    }
   }
 
   private static TypeMirror unwrapSingleArg(TypeMirror type, boolean unwrap) {

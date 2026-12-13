@@ -10,15 +10,13 @@ import io.kestrel.FilterChain;
 import io.kestrel.KestrelFilter;
 import io.kestrel.KestrelRequest;
 import io.kestrel.KestrelResponse;
-import io.kestrel.ProblemDetail;
+import io.kestrel.ProblemDetailMapper;
 import io.kestrel.RequestHandler;
 import io.kestrel.Response;
 import io.kestrel.ResponseHandler;
 import io.kestrel.RouteHandler;
 import io.kestrel.Router;
 import io.kestrel.TraceContext;
-import io.kestrel.concurrency.BulkheadFullException;
-import io.kestrel.exception.PayloadTooLargeException;
 
 import io.helidon.webserver.http.ServerRequest;
 
@@ -27,6 +25,8 @@ import io.helidon.webserver.http.ServerRequest;
  * This class encapsulates the logic for handling the different types of Kestrel handlers.
  */
 class HelidonKestrelHandlerAdapter {
+
+  private static final ProblemDetailMapper DEFAULT_PROBLEM_MAPPER = ProblemDetailMapper.defaults();
 
   private final Config config;
   private final ExceptionMapper exceptionMapper;
@@ -103,15 +103,7 @@ class HelidonKestrelHandlerAdapter {
     if (handleException(scopedMappers, ex, kestrelReq, kestrelRes)) {
       return true;
     }
-    if (ex instanceof BulkheadFullException bfe) {
-      kestrelRes.problem(ProblemDetail.serviceUnavailable(bfe.getMessage()));
-      return true;
-    }
-    if (ex instanceof PayloadTooLargeException ptle) {
-      kestrelRes.problem(ProblemDetail.payloadTooLarge(ptle.getMessage()));
-      return true;
-    }
-    return false;
+    return DEFAULT_PROBLEM_MAPPER.handle(ex, kestrelReq, kestrelRes);
   }
 
   private boolean handleException(

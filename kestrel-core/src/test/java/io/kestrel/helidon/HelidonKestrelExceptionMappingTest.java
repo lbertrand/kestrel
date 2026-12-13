@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 
 import io.kestrel.Kestrel;
 import io.kestrel.MimeTypes;
+import io.kestrel.exception.EntityNotFoundException;
+import io.kestrel.exception.KestrelConstraintException;
 import io.kestrel.http.HttpHeaderNames;
 import io.kestrel.media.MediaWriter;
 
@@ -183,6 +185,85 @@ class HelidonKestrelExceptionMappingTest {
     HttpResponse<String> global = get("/domain");
     assertThat(global.statusCode()).isEqualTo(422);
     assertThat(global.body()).isEqualTo("domain:invalid");
+  }
+
+  @Test
+  void shouldAutoMapStandardKestrelExceptionsWithDefaultsAndAllowCustomOverride() throws Exception {
+    Kestrel defaultServer =
+        Kestrel.create()
+            .port(0)
+            .routes(
+                router -> {
+                  router.get(
+                      "/invalid",
+                      (req, res) -> {
+                        throw new KestrelConstraintException("quantity", "must be >= 1");
+                      });
+                  router.get(
+                      "/entity-missing",
+                      (req, res) -> {
+                        throw new EntityNotFoundException("Order", 99L);
+                      });
+                  router.get(
+                      "/boom",
+                      (req, res) -> {
+                        throw new IllegalStateException("unexpected");
+                      });
+                })
+            .start();
+    try {
+      URI defaultUri = URI.create("http://localhost:" + defaultServer.actualPort());
+      HttpResponse<String> invalid =
+          client.send(
+              HttpRequest.newBuilder(defaultUri.resolve("/invalid")).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(invalid.statusCode()).isEqualTo(400);
+      assertThat(invalid.headers().firstValue(HttpHeaderNames.CONTENT_TYPE))
+          .hasValue(MimeTypes.APPLICATION_PROBLEM_JSON);
+      assertThat(invalid.body()).contains("Validation failed").contains("must be >= 1");
+
+      HttpResponse<String> missing =
+          client.send(
+              HttpRequest.newBuilder(defaultUri.resolve("/entity-missing")).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(missing.statusCode()).isEqualTo(404);
+      assertThat(missing.headers().firstValue(HttpHeaderNames.CONTENT_TYPE))
+          .hasValue(MimeTypes.APPLICATION_PROBLEM_JSON);
+
+      HttpResponse<String> boom =
+          client.send(
+              HttpRequest.newBuilder(defaultUri.resolve("/boom")).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(boom.statusCode()).isEqualTo(500);
+    } finally {
+      defaultServer.stop();
+    }
+
+    Kestrel overrideServer =
+        Kestrel.create()
+            .port(0)
+            .exception(
+                EntityNotFoundException.class,
+                (ex, req, res) -> res.status(410).send("custom:" + ex.getMessage()))
+            .routes(
+                router ->
+                    router.get(
+                        "/entity-missing",
+                        (req, res) -> {
+                          throw new EntityNotFoundException("Order", 99L);
+                        }))
+            .start();
+    try {
+      URI overrideUri = URI.create("http://localhost:" + overrideServer.actualPort());
+      HttpResponse<String> custom =
+          client.send(
+              HttpRequest.newBuilder(overrideUri.resolve("/entity-missing")).GET().build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(custom.statusCode()).isEqualTo(410);
+      assertThat(custom.body()).isEqualTo("custom:Order not found: 99");
+    } finally {
+      overrideServer.stop();
+    }
   }
 
   private HttpResponse<String> get(String path) throws Exception {

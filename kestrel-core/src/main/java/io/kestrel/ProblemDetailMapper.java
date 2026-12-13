@@ -11,8 +11,12 @@ import io.kestrel.exception.PayloadTooLargeException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Opt-in {@link ExceptionMapper} converting standard Kestrel exceptions into RFC 9457 {@link
+ * {@link ExceptionMapper} converting standard Kestrel exceptions into RFC 9457 {@link
  * ProblemDetail} responses ({@code application/problem+json}).
+ *
+ * <p>{@link #defaults()} is registered automatically as the default fallback mapper after scoped
+ * and global user mappers; {@link #withInternalErrorFallback()} remains opt-in for catching all
+ * otherwise unhandled {@link Throwable}s as generic HTTP 500 {@link ProblemDetail} responses.
  */
 public final class ProblemDetailMapper implements ExceptionMapper {
 

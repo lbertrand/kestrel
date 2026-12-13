@@ -106,13 +106,13 @@ public class KestrelAotProcessor extends AbstractProcessor {
           .getMessager()
           .printMessage(Diagnostic.Kind.NOTE, "Kestrel AOT: Processing Over reached");
     }
-    runFinalGeneration();
+    runFinalGeneration(roundEnv.errorRaised());
     return false;
   }
 
-  private void runFinalGeneration() {
+  private void runFinalGeneration(boolean errorRaised) {
     CoreAotExtension coreExtension = findCoreAndGenerateOthers();
-    if (anyExtensionHasErrors()) {
+    if (errorRaised || anyExtensionHasErrors()) {
       return;
     }
     BeanWiringExtension wiringExtension = findWiringExtension();

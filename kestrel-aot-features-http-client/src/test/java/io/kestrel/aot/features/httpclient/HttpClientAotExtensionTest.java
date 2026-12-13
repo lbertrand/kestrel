@@ -226,4 +226,99 @@ class HttpClientAotExtensionTest {
         .contentsAsUtf8String()
         .contains("kestrelReq.queryParam(\"req\", req)");
   }
+
+  @Test
+  void autoDetectsJsonAnnotationOnDtoTypesWithoutClientMethodOrInterfaceAnnotation()
+      throws Exception {
+    JavaFileObject reqDto =
+        JavaFileObjects.forSourceLines(
+            "com.example.ReserveReq",
+            "package com.example;",
+            "import io.kestrel.json.Json;",
+            "@Json public record ReserveReq(int qty) {}");
+
+    JavaFileObject resDto =
+        JavaFileObjects.forSourceLines(
+            "com.example.ReserveRes",
+            "package com.example;",
+            "import io.kestrel.json.Json;",
+            "@Json public record ReserveRes(String sku, int available) {}");
+
+    JavaFileObject client =
+        JavaFileObjects.forSourceLines(
+            "com.example.DtoJsonClient",
+            "package com.example;",
+            "import java.util.List;",
+            "import io.kestrel.aot.annotations.Body;",
+            "import io.kestrel.aot.annotations.Get;",
+            "import io.kestrel.aot.annotations.Post;",
+            "import io.kestrel.aot.httpclient.HttpClient;",
+            "@HttpClient(baseUrl = \"https://api.example.com\")",
+            "public interface DtoJsonClient {",
+            "  @Post(\"/reserve\")",
+            "  ReserveRes reserve(@Body ReserveReq request);",
+            "  @Get(\"/items\")",
+            "  List<ReserveRes> list();",
+            "}");
+
+    Compilation comp = compileSources(reqDto, resDto, client);
+    assertThat(comp).succeeded();
+    String generated =
+        comp.generatedSourceFile("com.example.DtoJsonClient_HttpClientImpl")
+            .orElseThrow()
+            .getCharContent(false)
+            .toString();
+    assertThat(generated).contains("JsonCodec.of(ReserveReq.class)");
+    assertThat(generated).contains("JsonCodec.of(ReserveRes.class)");
+    assertThat(generated).contains("JsonTypes.listOf(ReserveRes.class)");
+  }
+
+  @Test
+  void rejectsUnannotatedDtoWithClearHintAndNoCascadingBeanWiringErrors() {
+    JavaFileObject app =
+        JavaFileObjects.forSourceLines(
+            "com.example.BadApp",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Kestrel;",
+            "@Kestrel public class BadApp {}");
+
+    JavaFileObject plainDto =
+        JavaFileObjects.forSourceLines(
+            "com.example.PlainDto",
+            "package com.example;",
+            "public record PlainDto(String name) {}");
+
+    JavaFileObject client =
+        JavaFileObjects.forSourceLines(
+            "com.example.BadClient",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Body;",
+            "import io.kestrel.aot.annotations.Post;",
+            "import io.kestrel.aot.httpclient.HttpClient;",
+            "@HttpClient(baseUrl = \"https://api.example.com\")",
+            "public interface BadClient {",
+            "  @Post(\"/items\")",
+            "  PlainDto create(@Body PlainDto dto);",
+            "}");
+
+    JavaFileObject routes =
+        JavaFileObjects.forSourceLines(
+            "com.example.BadRoutes",
+            "package com.example;",
+            "import io.kestrel.aot.annotations.Get;",
+            "import io.kestrel.aot.annotations.Path;",
+            "@Path(\"/bad\")",
+            "public class BadRoutes {",
+            "  public BadRoutes(BadClient client) {}",
+            "  @Get public String ok() { return \"ok\"; }",
+            "}");
+
+    Compilation comp = compileSources(app, plainDto, client, routes);
+    assertThat(comp).failed();
+    assertThat(comp)
+        .hadErrorContaining(
+            "annotate the DTO, method, or @HttpClient interface with @Json, or use String");
+    assertThat(comp.errors())
+        .noneMatch(diag -> diag.getMessage(null).contains("Unsupported constructor parameter"));
+  }
 }

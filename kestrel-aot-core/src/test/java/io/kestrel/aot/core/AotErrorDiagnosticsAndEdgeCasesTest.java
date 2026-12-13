@@ -321,4 +321,52 @@ public class AotErrorDiagnosticsAndEdgeCasesTest {
     org.assertj.core.api.Assertions.assertThat(pagBlock.build().toString())
         .contains("PageRequest.fromQuery(req, 10, 50)");
   }
+
+  @Test
+  void skipsFinalBeanWiringWhenPriorRoundRaisedError() {
+    JavaFileObject app =
+        JavaFileObjects.forSourceString(
+            "com.example.ErrApp",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Kestrel;
+
+            @Kestrel
+            public class ErrApp {}
+            """);
+    JavaFileObject brokenDep =
+        JavaFileObjects.forSourceString(
+            "com.example.UnwiredDep",
+            """
+            package com.example;
+
+            public class UnwiredDep {}
+            """);
+    JavaFileObject brokenRoutes =
+        JavaFileObjects.forSourceString(
+            "com.example.BrokenRoutes",
+            """
+            package com.example;
+
+            import io.kestrel.aot.annotations.Body;
+            import io.kestrel.aot.annotations.Get;
+            import io.kestrel.aot.annotations.Path;
+
+            @Path("/broken")
+            public class BrokenRoutes {
+              public BrokenRoutes(UnwiredDep dep) {}
+
+              @Get
+              public String ok(@Body String invalidGetBody) {
+                return "ok";
+              }
+            }
+            """);
+
+    Compilation comp = compile(app, brokenDep, brokenRoutes);
+    assertThat(comp).failed();
+    org.assertj.core.api.Assertions.assertThat(comp.errors())
+        .noneMatch(diag -> diag.getMessage(null).contains("Unsupported constructor parameter"));
+  }
 }
