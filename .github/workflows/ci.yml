@@ -47,12 +47,19 @@ jobs:
         include:
           - shard: core
             modules: kestrel-core
-          - shard: aot
+            pitest_args: ""
+          - shard: aot-core-1
+            modules: kestrel-aot-core
+            pitest_args: "-Dpitest.targetClasses=io.kestrel.aot.core.B*,io.kestrel.aot.core.H*,io.kestrel.aot.core.M*,io.kestrel.aot.support.*"
+          - shard: aot-core-2
             modules: kestrel-aot-core,kestrel-media-json,kestrel-aot-media-json
+            pitest_args: "-DexcludedClasses=io.kestrel.aot.core.B*,io.kestrel.aot.core.H*,io.kestrel.aot.core.M*,io.kestrel.aot.support.*"
           - shard: features-async
             modules: kestrel-features-scheduling,kestrel-features-messaging,kestrel-features-http-client,kestrel-features-locks,kestrel-features-websocket
+            pitest_args: ""
           - shard: features-data-web
             modules: kestrel-features-jdbc,kestrel-features-config,kestrel-features-cors,kestrel-features-mapping,kestrel-features-observability,kestrel-features-openapi,kestrel-features-security,kestrel-features-static-files,kestrel-features-validation,kestrel-features-cache,kestrel-features-idempotency,kestrel-features-outbox,kestrel-features-rate-limit
+            pitest_args: ""
 
     steps:
       - name: Checkout code
@@ -69,7 +76,7 @@ jobs:
         run: ./mvnw install -DskipTests -Djacoco.skip=true -Dspotless.check.skip=true -Dcheckstyle.skip=true -Denforcer.skip=true -pl ${{ matrix.modules }} -am
 
       - name: Run Pitest mutation coverage (${{ matrix.shard }})
-        run: ./mvnw org.pitest:pitest-maven:mutationCoverage -Pmutation-testing -pl ${{ matrix.modules }}
+        run: ./mvnw org.pitest:pitest-maven:mutationCoverage -Pmutation-testing -Dpitest.threads=2 ${{ matrix.pitest_args }} -pl ${{ matrix.modules }}
 
   security-audit:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

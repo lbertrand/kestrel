@@ -128,6 +128,8 @@
         <nullaway.version>0.14.4</nullaway.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
         <pitest.skip>true</pitest.skip>
+        <pitest.targetClasses>io.kestrel.*</pitest.targetClasses>
+        <pitest.threads>4</pitest.threads>
         <pitest.version>1.30.2</pitest.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <rewrite-maven-plugin.version>6.27.0</rewrite-maven-plugin.version>
@@ -851,14 +853,12 @@
                         <artifactId>pitest-maven</artifactId>
                         <configuration>
                             <skip>${pitest.skip}</skip>
-                            <targetClasses>
-                                <param>io.kestrel.*</param>
-                            </targetClasses>
+                            <targetClasses>${pitest.targetClasses}</targetClasses>
                             <targetTests>
                                 <param>io.kestrel.*</param>
                             </targetTests>
-                            <threads>4</threads>
-                            <timeoutConstant>8000</timeoutConstant>
+                            <threads>${pitest.threads}</threads>
+                            <timeoutConstant>3000</timeoutConstant>
                             <outputFormats>
                                 <outputFormat>HTML</outputFormat>
                                 <outputFormat>XML</outputFormat>
