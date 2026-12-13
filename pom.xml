@@ -866,6 +866,11 @@
                             <timestampedReports>false</timestampedReports>
                             <failWhenNoMutations>false</failWhenNoMutations>
                             <mutationThreshold>85</mutationThreshold>
+                            <avoidCallsTo>
+                                <avoidCallTo>java.util.logging</avoidCallTo>
+                                <avoidCallTo>org.slf4j</avoidCallTo>
+                                <avoidCallTo>java.lang.System$Logger</avoidCallTo>
+                            </avoidCallsTo>
                         </configuration>
                         <dependencies>
                             <dependency>

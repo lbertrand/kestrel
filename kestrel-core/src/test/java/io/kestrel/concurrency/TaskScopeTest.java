@@ -102,6 +102,7 @@ class TaskScopeTest {
 
   @Test
   void raceReturnsFirstSuccessAndCancelsLosers() throws InterruptedException {
+    CountDownLatch loserStarted = new CountDownLatch(1);
     CountDownLatch loserCancelled = new CountDownLatch(1);
 
     String winner =
@@ -109,6 +110,7 @@ class TaskScopeTest {
             Duration.ofSeconds(2),
             List.of(
                 () -> {
+                  loserStarted.countDown();
                   try {
                     Thread.sleep(Duration.ofSeconds(10));
                     return "slow";
@@ -117,7 +119,10 @@ class TaskScopeTest {
                     throw e;
                   }
                 },
-                () -> "fast"));
+                () -> {
+                  loserStarted.await();
+                  return "fast";
+                }));
 
     assertThat(winner).isEqualTo("fast");
     assertThat(loserCancelled.await(2, TimeUnit.SECONDS)).isTrue();

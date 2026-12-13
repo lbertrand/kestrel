@@ -53,7 +53,7 @@ public record StaticFiles(List<StaticMapping> mappings) implements HelidonServer
     if (mappings.isEmpty()) {
       return this;
     }
-    validateSafePath(webContext, "webContext", true);
+    Objects.requireNonNull(webContext, "webContext must not be null");
     String normalized =
         webContext.length() > 1 && webContext.endsWith("/")
             ? webContext.substring(0, webContext.length() - 1)
@@ -139,14 +139,14 @@ public record StaticFiles(List<StaticMapping> mappings) implements HelidonServer
     }
   }
 
-  private static final class StaticSecurityHeadersFeature implements ServerFeature, Weighted {
+  static final class StaticSecurityHeadersFeature implements ServerFeature, Weighted {
 
     private static final HeaderName X_CONTENT_TYPE_OPTIONS =
         HeaderNames.create("X-Content-Type-Options");
 
     private final List<String> contextPrefixes;
 
-    private StaticSecurityHeadersFeature(List<StaticMapping> mappings) {
+    StaticSecurityHeadersFeature(List<StaticMapping> mappings) {
       List<String> prefixes = new ArrayList<>(mappings.size());
       for (StaticMapping mapping : mappings) {
         prefixes.add(mapping.context());

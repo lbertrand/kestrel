@@ -23,6 +23,14 @@ class MinimalJsonParserTest {
         .containsEntry("bool", true)
         .containsEntry("nil", null);
     assertThat((List<?>) parsed.get("arr")).hasSize(3);
+
+    Map<String, Object> spaced =
+        MinimalJsonParser.parseObject(" { \"k\" : [ 1 , 2 ] , \"u\" : \"\\u0041\" } ");
+    assertThat(spaced).containsEntry("k", List.of(1L, 2L)).containsEntry("u", "A");
+    assertThat(MinimalJsonParser.parse("{\"a\":".repeat(32) + "1" + "}".repeat(32)))
+        .isInstanceOf(Map.class);
+    assertThatThrownBy(() -> MinimalJsonParser.parse("{\"a\":".repeat(33) + "1" + "}".repeat(33)))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

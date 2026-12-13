@@ -133,4 +133,18 @@ class KestrelLoggingTest {
       root.removeHandler(sentinel);
     }
   }
+
+  @Test
+  void enableJsonAndRestoreDefaultReleaseLockAcrossThreads() throws Exception {
+    try {
+      KestrelLogging.enableJson();
+      assertThat(KestrelLogging.isJsonEnabled()).isTrue();
+      Thread t = Thread.ofVirtual().start(KestrelLogging::restoreDefault);
+      t.join(2_000);
+      assertThat(t.isAlive()).isFalse();
+      assertThat(KestrelLogging.isJsonEnabled()).isFalse();
+    } finally {
+      KestrelLogging.restoreDefault();
+    }
+  }
 }
