@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kestrel Framework — Write Blocking. Run Async.</title>
+  <meta name="description" content="Kestrel is a zero-reflection Java 25 virtual-thread web & microservice framework with compile-time AOT wiring, Helidon Níma SE, and Avaje JsonB.">
+  <link rel="icon" type="image/png" href="assets/kestrel-logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Kestrel Home">
+        <img src="assets/kestrel-logo.png" alt="Kestrel logo" class="brand-logo">
+        <span class="brand-name">Kestrel</span>
+        <span class="badge badge-version">v1.0.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#pillars">Pillars</a>
+        <a href="#code">Code</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#ecosystem">Features</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#roadmap">Roadmap</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle color theme">
+          <span id="theme-icon">Light</span>
+        </button>
+        <a class="btn btn-primary btn-sm" href="#quickstart">Get Started</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">Java 25 LTS &middot; Helidon 4.5.7 Níma SE &middot; Zero Reflection</div>
+          <h1>Write Blocking.<br><span class="gradient-text">Run Async.</span></h1>
+          <p class="hero-lead">
+            An opinionated Java 25 framework delivering non-blocking I/O throughput with clean,
+            synchronous code. Zero runtime reflection, zero classpath scanning, and build-time
+            AOT code generation.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#quickstart">Quickstart in 60s</a>
+            <a class="btn btn-secondary" href="#benchmarks">See Real Benchmarks</a>
+            <a class="btn btn-ghost" href="https://github.com/lbertrand/kestrel" target="_blank" rel="noopener">GitHub Repo &rarr;</a>
+          </div>
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-value">24.7k&ndash;29.0k</div>
+              <div class="stat-label">req/s locally (~0.8 ms p50)</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value">~125 ms</div>
+              <div class="stat-label">cold start (64&ndash;71 MB RSS)</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value">0</div>
+              <div class="stat-label">VirtualThreadPinned events</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value">71 Modules</div>
+              <div class="stat-label">Symmetric Triple-Module AOT</div>
+            </div>
+          </div>
+        </div>
+        <div class="hero-visual">
+          <div class="logo-stage">
+            <img src="assets/kestrel-logo.png" alt="Kestrel virtual-thread streams logo" class="hero-logo">
+            <div class="logo-caption">
+              <code>-XX:+UseCompactObjectHeaders</code> &middot; Project Leyden Ready
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pillars" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Three Non-Negotiable Pillars</h2>
+          <p>Engineered for Java 25 LTS from day one—no legacy Servlet baggage, no runtime proxy magic.</p>
+        </div>
+        <div class="cards-3">
+          <article class="card">
+            <div class="card-kicker">01 / Loom Native</div>
+            <h3>Virtual Threads First</h3>
+            <p>
+              Built on Helidon 4.5.7 Níma SE with Java 25 finalized <code>ScopedValue</code> for
+              <code>TraceContext</code>, <code>SecurityContext</code>, and ambient JDBC transactions—plus
+              JEP 491 <code>synchronized</code>-free pooling and zero-preview <code>TaskScope</code>.
+            </p>
+          </article>
+          <article class="card">
+            <div class="card-kicker">02 / Build-Time Codegen</div>
+            <h3>No Magic, No Reflection</h3>
+            <p>
+              Both Programmatic (<code>Kestrel.create()</code>) and AOT (<code>kestrel-aot-core</code>)
+              modes run with zero runtime reflection and zero <code>ServiceLoader</code> lookups.
+              Compile-time processors emit direct Java calls, JSON codecs, mappers, and validators.
+            </p>
+          </article>
+          <article class="card">
+            <div class="card-kicker">03 / Shift-Left Safety</div>
+            <h3>Compile-Time Guardrails</h3>
+            <p>
+              Every public API is <code>@NullMarked</code> and verified with Error Prone + NullAway.
+              The AOT processor catches conflicting routes, missing <code>@Valid</code>, raw types,
+              and <code>SELECT *</code> SQL projections before your app even starts.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="code" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Code That Reads Like Plain Java</h2>
+          <p>Choose zero-boilerplate AOT annotations or explicit programmatic wiring—both execute identically at runtime.</p>
+        </div>
+
+        <div class="tabs-wrap" data-tab-group="code">
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn active" role="tab" data-tab="aot">AOT Routes</button>
+            <button class="tab-btn" role="tab" data-tab="prog">Programmatic</button>
+            <button class="tab-btn" role="tab" data-tab="jdbc">JDBC &amp; Migrations</button>
+            <button class="tab-btn" role="tab" data-tab="resilience">Resilience &amp; Outbox</button>
+            <button class="tab-btn" role="tab" data-tab="testing">AOT Slice Tests</button>
+          </div>
+
+          <div class="tab-panel active" data-panel="aot">
+            <div class="code-box">
+              <div class="code-head">
+                <span>InventoryRoutes.java</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code>@Path("/inventory")
+public class InventoryRoutes {
+  private final InventoryRepository repo;
+  private final Cache&lt;String, InventoryItemResponse&gt; skuCache;
+
+  public InventoryRoutes(InventoryRepository repo, @Named("sku-cache") Cache&lt;String, InventoryItemResponse&gt; skuCache) {
+    this.repo = repo;
+    this.skuCache = skuCache;
+  }
+
+  @Get @Compress @CacheControl(maxAge = "PT30S", etag = true) @Json
+  public List&lt;InventoryItemResponse&gt; list() {
+    return repo.listAll().stream().map(InventoryItemResponse::from).toList();
+  }
+
+  @Get("/{sku}") @Json
+  public InventoryItemResponse getBySku(@PathParam("sku") String sku) {
+    return skuCache.get(sku, () -&gt; repo.findBySku(sku)
+        .map(InventoryItemResponse::from)
+        .orElseThrow(() -&gt; new EntityNotFoundException("InventoryItem", sku))); // Auto-mapped to 404 ProblemDetail
+  }
+
+  @Post("/{sku}/reserve") @RateLimit(requests = 60, per = "PT1M") @Json
+  public InventoryItemResponse reserve(@PathParam("sku") String sku, @Valid @Body ReserveStockRequest req) {
+    if (repo.reserveStock(sku, req.quantity()) == 0) throw new InsufficientStockException(sku, req.quantity());
+    skuCache.invalidate(sku);
+    return getBySku(sku);
+  }
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="prog">
+            <div class="code-box">
+              <div class="code-head">
+                <span>NotificationApp.java (Zero Annotation Processors)</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code>public static Kestrel app() {
+  DynamicConfig config = DynamicConfig.create();
+  ConfigRef&lt;String&gt; bannerRef = config.watch("app.notifications",
+      (cfg, prefix) -&gt; cfg.prefixed(prefix).getString("banner").orElse("Live Order Feed"));
+  WebSocketRooms rooms = WebSocketRooms.create();
+
+  return Kestrel.create()
+      .config(config)
+      .port(config.getInt("server.port").orElse(8083))
+      .feature(StaticFiles.fromClasspath("static").at("/"))
+      .feature(Cors.allowOrigins("*").allowMethods(HttpMethod.GET, HttpMethod.POST))
+      .feature(Observability.defaults().readinessCheck("notifications", () -&gt; HealthResult.up()))
+      .feature(WebSockets.builder().endpoint("/ws/orders", new WebSocketEndpoint() {
+        @Override public void onOpen(WebSocketSession s) { rooms.join("orders", s); }
+        @Override public void onClose(WebSocketSession s, WebSocketCloseReason r) { rooms.leaveAll(s); }
+      }).build())
+      .routes(r -&gt; r.get("/config", (req, res) -&gt; res.ok(bannerRef.get())))
+      .build();
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="jdbc">
+            <div class="code-box">
+              <div class="code-head">
+                <span>OrderRepository.java + OrderInfraFactory.java</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code>@Factory
+@Migrations // Compile-time SQL discovery &amp; SHA-256 verification
+public class OrderInfraFactory {
+  @Bean
+  public Database database(Config config) {
+    return Database.create(DatabaseConfig.builder(config.getString("app.db.url").orElseThrow()).build());
+  }
+}
+
+@Repository
+public interface OrderRepository {
+  @Query("SELECT id, sku, quantity, customer_id, status FROM orders WHERE id = :id")
+  Optional&lt;OrderRow&gt; findOrder(long id);
+
+  @Insert("INSERT INTO orders (sku, quantity, customer_id, status) VALUES (:sku, :quantity, :customerId, :status)")
+  long insertOrder(String sku, int quantity, String customerId, String status);
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="resilience">
+            <div class="code-box">
+              <div class="code-head">
+                <span>InventoryClient.java &amp; OrderEventRelay.java</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code>@HttpClient(configPrefix = "services.inventory")
+@Retry(maxAttempts = 3, initialBackoff = "PT0.1S")
+@CircuitBreaker(failureThreshold = 5, openDuration = "PT15S")
+@Timeout("PT3S")
+@Bulkhead(maxConcurrent = 16)
+public interface InventoryClient {
+  @Post("/inventory/{sku}/reserve")
+  InventoryItemDto reserve(@PathParam("sku") String sku, @Body ReserveStockDto request);
+}
+
+@Singleton
+public class OrderEventRelay {
+  private static final JsonCodec&lt;OrderCreatedEvent&gt; CODEC = JsonCodec.of(OrderCreatedEvent.class);
+  private final MessagePublisher publisher;
+
+  public OrderEventRelay(MessagePublisher publisher) { this.publisher = publisher; }
+
+  @OutboxHandler(eventType = "order.created")
+  public void onOrderCreated(OrderCreatedEvent event) {
+    publisher.publishJson("orders.events", String.valueOf(event.orderId()), event, CODEC);
+  }
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="testing">
+            <div class="code-box">
+              <div class="code-head">
+                <span>OrderServiceSliceTest.java</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code>@KestrelAotTest
+class OrderServiceSliceTest {
+  @MockBean
+  InventoryClient inventoryClient = (sku, req) -&gt; new InventoryItemDto(sku, "Mock Item", 50 - req.quantity());
+
+  @Test
+  void enforcesJwtAuthAndIdempotentOrderCreation(KestrelClient client) throws Exception {
+    OrderResponse created = client.post("/orders")
+        .bearerToken(signHs256("cust-42", "CUSTOMER"))
+        .header("Idempotency-Key", "idem-order-1")
+        .body(new CreateOrderRequest("WIDGET-1", 3), CREATE_CODEC)
+        .exchange()
+        .expectStatus(201)
+        .expectBody(ORDER_CODEC)
+        .get();
+
+    assertThat(created.customerId()).isEqualTo("cust-42");
+  }
+}</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Measured Real-World Performance</h2>
+          <p>
+            Benchmarked on the 3-service <code>examples/order-platform/</code> system—both bare-metal
+            and in resource-capped Docker Compose containers (<code>1.0 CPU</code>, <code>-Xmx256m</code>,
+            PostgreSQL 17 &amp; Redpanda).
+          </p>
+        </div>
+
+        <div class="tabs-wrap" data-tab-group="bench">
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn active" role="tab" data-tab="compose">Docker Compose (1 CPU, -Xmx256m, Postgres 17 + Redpanda)</button>
+            <button class="tab-btn" role="tab" data-tab="local">Local Bare-Metal + JFR + Leyden Startup</button>
+          </div>
+
+          <div class="tab-panel active" data-panel="compose">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Scenario</th>
+                    <th>Throughput</th>
+                    <th>p50</th>
+                    <th>p95</th>
+                    <th>p99</th>
+                    <th>Verified Invariant</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>inventory-cached-read</code></td>
+                    <td><strong>7,789 req/s</strong></td>
+                    <td>1.83 ms</td>
+                    <td>4.35 ms</td>
+                    <td>50.8 ms</td>
+                    <td><code>@CacheSpec</code> hit + <code>Content-Length</code> + <code>TCP_NODELAY</code></td>
+                  </tr>
+                  <tr>
+                    <td><code>inventory-list-etag-gzip</code></td>
+                    <td><strong>9,190 req/s</strong></td>
+                    <td>2.05 ms</td>
+                    <td>4.67 ms</td>
+                    <td>12.8 ms</td>
+                    <td><code>304 Not Modified</code> + ETag + Gzip</td>
+                  </tr>
+                  <tr>
+                    <td><code>order-jwt-idempotency-replay</code></td>
+                    <td><strong>6,194 req/s</strong></td>
+                    <td>2.17 ms</td>
+                    <td>5.33 ms</td>
+                    <td>55.4 ms</td>
+                    <td>HS256 JWT + <code>@RolesAllowed</code> + SHA-256 replay</td>
+                  </tr>
+                  <tr>
+                    <td><code>order-authenticated-read</code></td>
+                    <td><strong>3,595 req/s</strong></td>
+                    <td>2.64 ms</td>
+                    <td>31.1 ms</td>
+                    <td>77.8 ms</td>
+                    <td>JWT auth + live PostgreSQL 17 + <code>@Mapper</code></td>
+                  </tr>
+                  <tr>
+                    <td><code>notification-fanout-streaming</code></td>
+                    <td><strong>11,556 msg/s</strong></td>
+                    <td>3.35 ms</td>
+                    <td>17.5 ms</td>
+                    <td>23.1 ms</td>
+                    <td>600/600 WebSocket + 600/600 SSE delivered</td>
+                  </tr>
+                  <tr>
+                    <td><code>e2e-order-outbox-kafka-ws</code></td>
+                    <td><strong>5/5 delivered</strong></td>
+                    <td>177.6 ms</td>
+                    <td>262.3 ms</td>
+                    <td>262.3 ms</td>
+                    <td>Order &rarr; Inventory &rarr; Postgres &rarr; Outbox &rarr; Redpanda &rarr; WS</td>
+                  </tr>
+                  <tr>
+                    <td><code>order-oversell-contention</code></td>
+                    <td><strong>0 oversells</strong></td>
+                    <td>95.6 ms</td>
+                    <td>162.0 ms</td>
+                    <td>162.2 ms</td>
+                    <td>17 created + 8 remaining = 25; <code>@Bulkhead(16)</code> shed 33</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="bench-footnote">
+              Container RSS post-load: <code>notification-service</code> <strong>139.4 MiB</strong>,
+              <code>order-service</code> <strong>186.5 MiB</strong>,
+              <code>inventory-service</code> <strong>370.4 MiB</strong> (512 MiB limit, 0 OOMs, drained HikariCP pools).
+            </p>
+          </div>
+
+          <div class="tab-panel" data-panel="local">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Scenario / Service</th>
+                    <th>Throughput / Ready</th>
+                    <th>p50 / RSS</th>
+                    <th>p99 / Pinning</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>inventory-cached-read</code></td>
+                    <td><strong>24,705 req/s</strong></td>
+                    <td>0.89 ms</td>
+                    <td>2.63 ms</td>
+                    <td>123,552 requests, 0 errors</td>
+                  </tr>
+                  <tr>
+                    <td><code>inventory-list-etag-gzip</code></td>
+                    <td><strong>28,965 req/s</strong></td>
+                    <td>0.79 ms</td>
+                    <td>1.95 ms</td>
+                    <td>144,922 requests, 0 errors</td>
+                  </tr>
+                  <tr>
+                    <td><code>order-jwt-idempotency-replay</code></td>
+                    <td><strong>24,995 req/s</strong></td>
+                    <td>0.83 ms</td>
+                    <td>2.29 ms</td>
+                    <td>125,135 requests, 0 errors</td>
+                  </tr>
+                  <tr>
+                    <td><code>order-authenticated-read</code></td>
+                    <td><strong>25,111 req/s</strong></td>
+                    <td>0.86 ms</td>
+                    <td>2.16 ms</td>
+                    <td>125,691 requests, 0 errors</td>
+                  </tr>
+                  <tr>
+                    <td>Startup &amp; JFR (all 3 services)</td>
+                    <td><strong>119&ndash;153 ms</strong></td>
+                    <td>63.7&ndash;71.4 MB</td>
+                    <td><strong>0 pinned</strong></td>
+                    <td><code>jfr print --events jdk.VirtualThreadPinned</code> = 0</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ecosystem" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Batteries-Included Ecosystem</h2>
+          <p>Every capability follows Kestrel's Triple-Module pattern—no external reflection frameworks pulled in.</p>
+        </div>
+        <div class="cards-3">
+          <article class="card">
+            <h3>Core HTTP &amp; Concurrency</h3>
+            <p>Routing, filters, RFC 9457 <code>ProblemDetail</code>, compression, ETag caching, pagination, SSE, bounded multipart, <code>TaskScope</code>, and <code>Bulkhead</code>.</p>
+          </article>
+          <article class="card">
+            <h3>JDBC, Migrations &amp; Mapping</h3>
+            <p>Virtual-thread HikariCP, primary/reader pools, <code>ScopedValue</code> transactions, <code>@Migrations</code>, <code>@Repository</code>, and compile-time <code>@Mapper</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Security &amp; Resilience</h3>
+            <p>JWT/JWKS (<code>HS256</code>/<code>RS256</code>/<code>ES256</code>/<code>EdDSA</code>), <code>@RolesAllowed</code>, <code>@RequiresPermission</code>, <code>@RateLimit</code>, <code>@Idempotent</code>, and declarative <code>@HttpClient</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Async, Outbox &amp; Locks</h3>
+            <p>Transactional <code>@OutboxRelay</code> with <code>SKIP LOCKED</code>, virtual-thread <code>@Scheduled</code> + cron, and fencing-token <code>@DistributedLock</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Messaging &amp; WebSockets</h3>
+            <p>Broker-agnostic <code>MessagePublisher</code> + Kafka consumer (<code>@MessageListener</code>) and Loom <code>WebSockets</code> + <code>WebSocketRooms</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Observability &amp; OpenAPI 3.1</h3>
+            <p>Build-time OpenAPI 3.1 + Scalar/Swagger UI, structured JSON logs, <code>/observe/health*</code>, <code>/observe/metrics</code>, and dynamic <code>ConfigRef&lt;T&gt;</code>.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Symmetric Triple-Module Architecture</h2>
+          <p>AOT processors run only at compile time—never in your production runtime classpath.</p>
+        </div>
+        <div class="arch-flow">
+          <div class="arch-node">
+            <span class="arch-tag">Compile-Only API</span>
+            <strong><code>kestrel-aot-*-api</code></strong>
+            <p>Lightweight annotations (<code>@Path</code>, <code>@Repository</code>, <code>@Valid</code>, <code>@OpenApi</code>)</p>
+          </div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node arch-node-accent">
+            <span class="arch-tag">Annotation Processor</span>
+            <strong><code>kestrel-aot-processors</code></strong>
+            <p>Emits direct Java routes, codecs, mappers, OpenAPI specs &amp; <code>*_AotApplication</code></p>
+          </div>
+          <div class="arch-arrow">&rarr;</div>
+          <div class="arch-node">
+            <span class="arch-tag">Zero-Reflection Runtime</span>
+            <strong><code>kestrel-starter-aot-web</code></strong>
+            <p>Minimal runtime footprint managed via <code>io.kestrel:kestrel-bom:1.0.0</code></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Quickstart</h2>
+          <p>Requires Java 25 LTS. Explore the full 3-service reference in <code>examples/order-platform/</code>.</p>
+        </div>
+
+        <div class="tabs-wrap" data-tab-group="quickstart">
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn active" role="tab" data-tab="maven">Maven</button>
+            <button class="tab-btn" role="tab" data-tab="gradle">Gradle (Kotlin DSL)</button>
+            <button class="tab-btn" role="tab" data-tab="docker">Docker &amp; Leyden</button>
+          </div>
+
+          <div class="tab-panel active" data-panel="maven">
+            <div class="code-box">
+              <div class="code-head">
+                <span>pom.xml</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code>&lt;dependencyManagement&gt;
+  &lt;dependencies&gt;
+    &lt;dependency&gt;
+      &lt;groupId&gt;io.kestrel&lt;/groupId&gt;
+      &lt;artifactId&gt;kestrel-bom&lt;/artifactId&gt;
+      &lt;version&gt;1.0.0&lt;/version&gt;
+      &lt;type&gt;pom&lt;/type&gt;
+      &lt;scope&gt;import&lt;/scope&gt;
+    &lt;/dependency&gt;
+  &lt;/dependencies&gt;
+&lt;/dependencyManagement&gt;
+
+&lt;dependencies&gt;
+  &lt;dependency&gt;
+    &lt;groupId&gt;io.kestrel&lt;/groupId&gt;
+    &lt;artifactId&gt;kestrel-starter-aot-web&lt;/artifactId&gt;
+  &lt;/dependency&gt;
+&lt;/dependencies&gt;
+
+&lt;!-- Configure maven-compiler-plugin with annotationProcessorPaths: io.kestrel:kestrel-aot-processors:1.0.0 --&gt;
+&lt;!-- Package fat JARs with maven-shade-plugin + ServicesResourceTransformer --&gt;</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="gradle">
+            <div class="code-box">
+              <div class="code-head">
+                <span>build.gradle.kts</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code>dependencies {
+    implementation(platform("io.kestrel:kestrel-bom:1.0.0"))
+    implementation("io.kestrel:kestrel-starter-aot-web")
+    annotationProcessor("io.kestrel:kestrel-aot-processors")
+}</code></pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="docker">
+            <div class="code-box">
+              <div class="code-head">
+                <span>Container &amp; Java 25 Leyden AOT Cache</span>
+                <button class="copy-btn" type="button">Copy</button>
+              </div>
+              <pre><code># Run the 3-service PostgreSQL + Redpanda stack
+cd examples/order-platform
+docker compose up --build
+
+# Note: set SERVER_HOST=0.0.0.0 inside containers (Kestrel defaults to localhost)
+
+# Project Leyden AOT cache + Compact Object Headers
+java -XX:AOTCacheOutput=app.aot -XX:+UseCompactObjectHeaders -jar app.jar
+java -XX:AOTCache=app.aot -XX:+UseCompactObjectHeaders -jar app.jar</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="roadmap" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Post-1.0.0 Roadmap</h2>
+          <p>Focused additive releases tracked in <code>docs/ROADMAP.md</code>—without compromising zero-reflection or Loom performance.</p>
+        </div>
+        <div class="cards-3">
+          <article class="card">
+            <div class="card-kicker">1.1.0</div>
+            <h3>Tooling &amp; Contract Testing</h3>
+            <p><code>kestrel-maven-plugin</code> (Shade, Leyden, Dev), <code>kestrel-starter-test</code>, OpenAPI-driven <code>@HttpClient</code> contract verification, and Loom <code>KestrelStubServer</code>.</p>
+          </article>
+          <article class="card">
+            <div class="card-kicker">1.2.0</div>
+            <h3>Scale &amp; Protocols</h3>
+            <p><code>kestrel-features-redis</code> (Cache, Locks, Idempotency, Rate Limit), PostgreSQL <code>LISTEN/NOTIFY</code> Outbox wakeup (&lt;15 ms), gRPC, TLS/mTLS &amp; OTLP export.</p>
+          </article>
+          <article class="card">
+            <div class="card-kicker">1.3.0+</div>
+            <h3>Event-Driven Depth</h3>
+            <p>Compile-time AsyncAPI 3.0 generation, NATS JetStream / SQS / RabbitMQ messaging adapters, and JDBC <code>@BatchInsert</code> + cursor pagination.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/kestrel-logo.png" alt="Kestrel" class="footer-logo">
+        <span>Kestrel Framework &middot; MIT License &middot; Java 25 LTS</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/lbertrand/kestrel" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/lbertrand/kestrel/blob/main/docs/design.md" target="_blank" rel="noopener">Design Docs</a>
+        <a href="https://github.com/lbertrand/kestrel/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">Roadmap</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
