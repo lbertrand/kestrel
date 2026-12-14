@@ -1,7 +1,10 @@
 package com.acme.orders.notification;
 
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import io.kestrel.Config;
 import io.kestrel.ConfigRef;
@@ -10,7 +13,6 @@ import io.kestrel.Kestrel;
 import io.kestrel.KestrelBuilder;
 import io.kestrel.config.DynamicConfig;
 import io.kestrel.cors.Cors;
-import io.kestrel.http.SseEmitter;
 import io.kestrel.http.SseEvent;
 import io.kestrel.logging.KestrelLogging;
 import io.kestrel.messaging.KafkaMessageConsumer;
@@ -40,7 +42,7 @@ public class NotificationApp {
             (cfg, prefix) -> cfg.prefixed(prefix).getString("banner").orElse("Live Order Feed"));
 
     CopyOnWriteArrayList<OrderNotification> history = new CopyOnWriteArrayList<>();
-    CopyOnWriteArrayList<SseEmitter> sseClients = new CopyOnWriteArrayList<>();
+    CopyOnWriteArrayList<BlockingQueue<SseEvent>> sseClients = new CopyOnWriteArrayList<>();
     WebSocketRooms rooms = WebSocketRooms.create();
 
     KestrelBuilder builder =
@@ -91,8 +93,23 @@ public class NotificationApp {
                       (req, res) ->
                           res.sse(
                               emitter -> {
-                                sseClients.add(emitter);
-                                emitter.send(SseEvent.of("connected", ""));
+                                var queue = new LinkedBlockingQueue<SseEvent>(128);
+                                sseClients.add(queue);
+                                try {
+                                  emitter.send(SseEvent.of("connected", ""));
+                                  while (!emitter.isClosed() && !Thread.currentThread().isInterrupted()) {
+                                    SseEvent next = queue.poll(15, TimeUnit.SECONDS);
+                                    if (next != null) {
+                                      emitter.send(next);
+                                    } else {
+                                      emitter.comment("keepalive");
+                                    }
+                                  }
+                                } catch (InterruptedException ignored) {
+                                  Thread.currentThread().interrupt();
+                                } finally {
+                                  sseClients.remove(queue);
+                                }
                               }));
                   router.get("/config", (req, res) -> res.ok(bannerRef.get()));
                 });
@@ -120,7 +137,7 @@ public class NotificationApp {
       Message msg,
       CopyOnWriteArrayList<OrderNotification> history,
       WebSocketRooms rooms,
-      CopyOnWriteArrayList<SseEmitter> sseClients) {
+      CopyOnWriteArrayList<BlockingQueue<SseEvent>> sseClients) {
     try (var in = new java.io.ByteArrayInputStream(msg.payload())) {
       OrderNotification event = OrderNotification.CODEC.read(in);
       publishEvent(event, history, rooms, sseClients);
@@ -134,23 +151,16 @@ public class NotificationApp {
       OrderNotification event,
       CopyOnWriteArrayList<OrderNotification> history,
       WebSocketRooms rooms,
-      CopyOnWriteArrayList<SseEmitter> sseClients) {
+      CopyOnWriteArrayList<BlockingQueue<SseEvent>> sseClients) {
     history.add(event);
     while (history.size() > 100) {
       history.removeFirst();
     }
     String json = event.toJson();
     rooms.broadcastText("orders", json);
-    for (SseEmitter emitter : sseClients) {
-      if (emitter.isClosed()) {
-        sseClients.remove(emitter);
-        continue;
-      }
-      try {
-        emitter.send(SseEvent.builder(json).event("order.created").build());
-      } catch (RuntimeException ignored) {
-        sseClients.remove(emitter);
-      }
+    SseEvent sseEvent = SseEvent.builder(json).event("order.created").build();
+    for (BlockingQueue<SseEvent> queue : sseClients) {
+      queue.offer(sseEvent);
     }
   }
 }

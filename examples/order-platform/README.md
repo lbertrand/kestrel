@@ -43,3 +43,17 @@ A standalone 3-service Maven project (outside `kestrel-parent`, consuming `io.ke
    java -XX:AOTCacheOutput=inventory.aot -XX:+UseCompactObjectHeaders -jar inventory-service/target/inventory-service-1.0.0-SNAPSHOT-all.jar
    java -XX:AOTCache=inventory.aot -XX:+UseCompactObjectHeaders -jar inventory-service/target/inventory-service-1.0.0-SNAPSHOT-all.jar
    ```
+
+## Performance & Concurrency Benchmark
+
+Run the self-contained benchmark, Leyden AOT startup/RSS comparison, oversell/rate-limit stress, WebSocket/SSE fan-out, and JFR virtual-thread pinning check against local shaded JARs:
+
+```bash
+./perf/run-perf.sh
+```
+
+Or run the load/concurrency scenarios against an already-running `docker compose up` stack:
+
+```bash
+./perf/run-perf.sh --compose
+```
