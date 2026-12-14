@@ -13,6 +13,7 @@
 
     <properties>
         <gatling.results.directory>${project.build.directory}/gatling</gatling.results.directory>
+        <maven.deploy.skip>true</maven.deploy.skip>
     </properties>
 
     <dependencyManagement>

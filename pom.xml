@@ -118,6 +118,14 @@
         <url>https://github.com/lbertrand/kestrel</url>
     </scm>
 
+    <distributionManagement>
+        <repository>
+            <id>github</id>
+            <name>GitHub Packages</name>
+            <url>https://maven.pkg.github.com/lbertrand/kestrel</url>
+        </repository>
+    </distributionManagement>
+
     <properties>
 
         <archunit.version>1.5.1</archunit.version>

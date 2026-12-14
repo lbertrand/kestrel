@@ -524,7 +524,14 @@ class OrderServiceSliceTest {
                 <span>pom.xml</span>
                 <button class="copy-btn" type="button">Copy</button>
               </div>
-              <pre><code>&lt;dependencyManagement&gt;
+              <pre><code>&lt;repositories&gt;
+  &lt;repository&gt;
+    &lt;id&gt;github&lt;/id&gt;
+    &lt;url&gt;https://maven.pkg.github.com/lbertrand/kestrel&lt;/url&gt;
+  &lt;/repository&gt;
+&lt;/repositories&gt;
+
+&lt;dependencyManagement&gt;
   &lt;dependencies&gt;
     &lt;dependency&gt;
       &lt;groupId&gt;io.kestrel&lt;/groupId&gt;
@@ -554,7 +561,18 @@ class OrderServiceSliceTest {
                 <span>build.gradle.kts</span>
                 <button class="copy-btn" type="button">Copy</button>
               </div>
-              <pre><code>dependencies {
+              <pre><code>repositories {
+    mavenCentral()
+    maven {
+        url = uri("https://maven.pkg.github.com/lbertrand/kestrel")
+        credentials {
+            username = System.getenv("GITHUB_ACTOR") ?: findProperty("gpr.user") as String?
+            password = System.getenv("GITHUB_TOKEN") ?: findProperty("gpr.key") as String?
+        }
+    }
+}
+
+dependencies {
     implementation(platform("io.kestrel:kestrel-bom:1.0.0"))
     implementation("io.kestrel:kestrel-starter-aot-web")
     annotationProcessor("io.kestrel:kestrel-aot-processors")

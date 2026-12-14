@@ -63,6 +63,37 @@ Kestrel follows a strict symmetrical **Triple-Module** pattern (`-api` metadata,
 
 ## Using Kestrel (Maven & Gradle)
 
+### Repository Setup (GitHub Packages)
+
+Kestrel `1.0.0` is published via **GitHub Packages** (`https://maven.pkg.github.com/lbertrand/kestrel`). Note that GitHub Packages requires a GitHub Personal Access Token (`read:packages` scope) even for public repositories.
+
+Add the repository to your `pom.xml`:
+
+```xml
+<repositories>
+    <repository>
+        <id>github</id>
+        <url>https://maven.pkg.github.com/lbertrand/kestrel</url>
+    </repository>
+</repositories>
+```
+
+And configure credentials in `~/.m2/settings.xml`:
+
+```xml
+<settings>
+    <servers>
+        <server>
+            <id>github</id>
+            <username>YOUR_GITHUB_USERNAME</username>
+            <password>YOUR_GITHUB_PAT_WITH_READ_PACKAGES</password>
+        </server>
+    </servers>
+</settings>
+```
+
+### Dependencies
+
 Import `kestrel-bom` for version alignment, add `kestrel-starter-aot-web` (or individual modules), and configure `kestrel-aot-processors` as a single annotation processor coordinate:
 
 ```xml
@@ -107,6 +138,17 @@ Import `kestrel-bom` for version alignment, add `kestrel-starter-aot-web` (or in
 Or in Gradle (Kotlin DSL):
 
 ```kotlin
+repositories {
+    mavenCentral()
+    maven {
+        url = uri("https://maven.pkg.github.com/lbertrand/kestrel")
+        credentials {
+            username = System.getenv("GITHUB_ACTOR") ?: findProperty("gpr.user") as String?
+            password = System.getenv("GITHUB_TOKEN") ?: findProperty("gpr.key") as String?
+        }
+    }
+}
+
 dependencies {
     implementation(platform("io.kestrel:kestrel-bom:1.0.0"))
     implementation("io.kestrel:kestrel-starter-aot-web")
