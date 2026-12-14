@@ -262,3 +262,6 @@ All Tier 2 tasks (Phase 8: compile-time flat bean wiring, lifecycle automation, 
 
 - **Phase 48: 1.0.0 Release Readiness & Maven Central Packaging** 👉 See [`48_RELEASE_1_0_READINESS.md`](./docs/features/48_RELEASE_1_0_READINESS.md)  
   *Goal: Complete public API Javadoc & `@NullMarked` audit across all publishable modules, configure Maven Central POM metadata and `-Prelease` profile (`sources.jar`, `javadoc.jar`, reproducible `outputTimestamp`, optional GPG signing) on root `pom.xml` and `kestrel-bom/pom.xml`, and pass `./mvnw -o clean verify -Prelease`, ArchUnit, and Pitest mutation gates.*
+
+### Post-1.0.0 Roadmap
+- Planned `1.1.0`–`1.3.0+` features (tooling, OpenAPI contract testing, Redis/Valkey, `LISTEN/NOTIFY` outbox, gRPC, AsyncAPI) and explicit non-goals are tracked in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
