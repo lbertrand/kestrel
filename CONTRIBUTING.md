@@ -1,6 +1,6 @@
 # Contributing to Kestrel
 
-First off, thank you for considering contributing to Kestrel! We welcome any and all help. This document outlines the conventions to follow to ensure our codebase remains consistent, high-quality, and easy to navigate.
+First off, thank you for your interest in Kestrel! **Note:** External Issues and Pull Requests are currently closed while `1.0.0` settles; this document serves as the architectural and quality reference for the codebase.
 
 ## Architectural Principles
 
@@ -18,7 +18,7 @@ Before you begin, please ensure your development environment is set up with:
 1.  **Java 25 LTS:** This is a firm requirement.
 2.  **Maven Wrapper (`./mvnw`):** Use `./mvnw` so `.mvn/jvm.config` automatically supplies the `jdk.compiler` exports required by Error Prone on Java 25.
 
-Build and verify the entire 31-module workspace from the root directory:
+Build and verify the entire 71-module workspace from the root directory:
 ```shell
 ./mvnw clean verify
 ```
@@ -75,11 +75,13 @@ We enforce strict design thresholds via `kestrel_checkstyle.xml`:
 *   Error Prone promotes concurrency bug patterns (`DoubleCheckedLocking`, `SynchronizeOnNonFinalField`, `LockOnBoxedPrimitive`, `StaticGuardedByInstance`, `WaitNotInLoop`, `NonAtomicVolatileUpdate`, `LockNotBeforeTry`, `FutureReturnValueIgnored`, `ThreadPriorityCheck`, `ThreadJoinLoop`) to `ERROR`.
 
 ### 4. Architectural & Thread-Safety Guardrails (ArchUnit)
-`kestrel-architecture-tests` runs **13** ArchUnit rules during `./mvnw clean verify` enforcing:
+`kestrel-architecture-tests` runs **24** ArchUnit rules during `./mvnw clean verify` enforcing:
 *   **Facade Integrity** (`FacadeIntegrityArchTest`)
 *   **Zero Runtime Reflection & Direct Invocation** (`ZeroReflectionArchTest`)
 *   **Thread-Safety & Virtual-Thread Hygiene** (`ThreadSafetyAndVirtualThreadArchTest`)
 *   **Triple-Module Symmetry** (`ModuleSymmetryArchTest`)
+*   **Packaging & BOM Integrity** (`PackagingAndBomArchTest`)
+*   **Null Safety & Hygiene** (`NullSafetyAndHygieneArchTest`)
 
 ### 5. Automated Refactoring (OpenRewrite)
 We use **OpenRewrite** to automate code cleanup and modernization.

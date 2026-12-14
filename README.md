@@ -1,6 +1,6 @@
-![Kestrel Logo Concept 1](docs/assets/kestrel-logo-concept-1.png)
-![Kestrel Logo Concept 2](docs/assets/kestrel-logo-concept-2.png)
-![Kestrel Logo Concept 4](docs/assets/kestrel-logo-concept-4.png)
+<p align="center">
+  <img src="site/assets/kestrel-logo.png" alt="Kestrel Logo" width="180" />
+</p>
 
 # Kestrel Framework
 
