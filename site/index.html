@@ -14,7 +14,7 @@
       <a class="brand" href="#top" aria-label="Kestrel Home">
         <img src="assets/kestrel-logo.png" alt="Kestrel logo" class="brand-logo">
         <span class="brand-name">Kestrel</span>
-        <span class="badge badge-version">v1.0.0</span>
+        <span class="badge badge-version">v1.0.1</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#pillars">Pillars</a>
@@ -498,7 +498,7 @@ class OrderServiceSliceTest {
           <div class="arch-node">
             <span class="arch-tag">Zero-Reflection Runtime</span>
             <strong><code>kestrel-starter-aot-web</code></strong>
-            <p>Minimal runtime footprint managed via <code>io.kestrel:kestrel-bom:1.0.0</code></p>
+            <p>Minimal runtime footprint managed via <code>io.kestrel:kestrel-bom:1.0.1</code></p>
           </div>
         </div>
       </div>
@@ -536,7 +536,7 @@ class OrderServiceSliceTest {
     &lt;dependency&gt;
       &lt;groupId&gt;io.kestrel&lt;/groupId&gt;
       &lt;artifactId&gt;kestrel-bom&lt;/artifactId&gt;
-      &lt;version&gt;1.0.0&lt;/version&gt;
+      &lt;version&gt;1.0.1&lt;/version&gt;
       &lt;type&gt;pom&lt;/type&gt;
       &lt;scope&gt;import&lt;/scope&gt;
     &lt;/dependency&gt;
@@ -550,7 +550,7 @@ class OrderServiceSliceTest {
   &lt;/dependency&gt;
 &lt;/dependencies&gt;
 
-&lt;!-- Configure maven-compiler-plugin with annotationProcessorPaths: io.kestrel:kestrel-aot-processors:1.0.0 --&gt;
+&lt;!-- Configure maven-compiler-plugin with annotationProcessorPaths: io.kestrel:kestrel-aot-processors:1.0.1 --&gt;
 &lt;!-- Package fat JARs with maven-shade-plugin + ServicesResourceTransformer --&gt;</code></pre>
             </div>
           </div>
@@ -573,7 +573,7 @@ class OrderServiceSliceTest {
 }
 
 dependencies {
-    implementation(platform("io.kestrel:kestrel-bom:1.0.0"))
+    implementation(platform("io.kestrel:kestrel-bom:1.0.1"))
     implementation("io.kestrel:kestrel-starter-aot-web")
     annotationProcessor("io.kestrel:kestrel-aot-processors")
 }</code></pre>
