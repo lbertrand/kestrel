@@ -182,6 +182,53 @@ class CapturingResponseAndTraceMutationTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @Test
+  void capturingResponseSendByteArrayAndPassThroughWriterBranches() {
+    CapturingResponse buffered = CapturingResponse.buffering(8);
+    buffered.send(new byte[0]);
+    assertThat(buffered.capturedBodyLength()).isZero();
+    buffered.send("xxhelloxx".getBytes(StandardCharsets.UTF_8), 2, 5);
+    assertThat(new String(buffered.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("hello");
+
+    assertThatThrownBy(() -> buffered.send("12345".getBytes(StandardCharsets.UTF_8)))
+        .isInstanceOf(PayloadTooLargeException.class);
+    assertThatThrownBy(() -> buffered.send((byte[]) null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> buffered.send(new byte[2], 1, 2))
+        .isInstanceOf(IndexOutOfBoundsException.class);
+
+    // Spill to delegate via send(byte[], off, len) and forward when already passThrough
+    CapturingResponse delegate = CapturingResponse.buffering(64);
+    CapturingResponse wrapped = CapturingResponse.wrapping(delegate, 4);
+    wrapped.send("abcdef".getBytes(StandardCharsets.UTF_8), 1, 5);
+    assertThat(wrapped.isPassThrough()).isTrue();
+    wrapped.send("gh".getBytes(StandardCharsets.UTF_8));
+    assertThat(new String(delegate.capturedBody(), StandardCharsets.UTF_8)).isEqualTo("bcdefgh");
+
+    // Pass-through triggered by MediaWriter contentType (SSE)
+    CapturingResponse sseDelegate = CapturingResponse.buffering(64);
+    CapturingResponse sseWrapped = CapturingResponse.wrapping(sseDelegate, 32);
+    sseWrapped.send(
+        "data: 1\n\n",
+        new io.kestrel.media.MediaWriter<>() {
+          @Override
+          public String contentType() {
+            return MimeTypes.TEXT_EVENT_STREAM;
+          }
+
+          @Override
+          public void write(String value, OutputStream out) {
+            try {
+              out.write(value.getBytes(StandardCharsets.UTF_8));
+            } catch (java.io.IOException e) {
+              throw new IllegalStateException(e);
+            }
+          }
+        });
+    assertThat(sseWrapped.isPassThrough()).isTrue();
+    assertThat(new String(sseDelegate.capturedBody(), StandardCharsets.UTF_8))
+        .isEqualTo("data: 1\n\n");
+  }
+
   private static FilterChain chain(Consumer<KestrelResponse> handler) {
     return new FilterChain() {
       @Override

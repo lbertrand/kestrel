@@ -250,6 +250,40 @@ class CompressionAndConditionalGetTest {
         .isFalse();
   }
 
+  @Test
+  void conditionalGetFilterForwardsSendByteArrayWithCacheControl() throws Exception {
+    io.kestrel.Kestrel app =
+        io.kestrel.Kestrel.create()
+            .port(0)
+            .filter(
+                ConditionalGetFilter.builder()
+                    .etag(false)
+                    .cacheControl(CacheControl.builder().maxAge(Duration.ofSeconds(60)).build())
+                    .build())
+            .routes(
+                r ->
+                    r.get(
+                        "/bytes",
+                        (req, res) ->
+                            res.status(200)
+                                .header("Content-Type", "text/plain")
+                                .send("xxokyy".getBytes(StandardCharsets.UTF_8), 2, 2)))
+            .start();
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      HttpResponse<String> res =
+          client.send(
+              HttpRequest.newBuilder(URI.create("http://localhost:" + app.actualPort() + "/bytes"))
+                  .GET()
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertThat(res.statusCode()).isEqualTo(200);
+      assertThat(res.body()).isEqualTo("ok");
+      assertThat(res.headers().firstValue("Cache-Control")).hasValue("max-age=60");
+    } finally {
+      app.stop();
+    }
+  }
+
   private static String gunzip(byte[] compressed) throws IOException {
     try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed));
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {

@@ -266,6 +266,226 @@ class HelidonKestrelResponseTest {
         .hasCauseInstanceOf(IOException.class);
   }
 
+  @Test
+  void testSpillingBufferHandlesSingleByteZeroLenExact64KFlushAndAbortOnError() throws Exception {
+    // 1. Exact 64 KiB via single-byte writes + flush() before spill -> stays buffered
+    int exactLimit = 64 * 1024;
+    helidonResponse = new FakeServerResponse();
+    kestrelResponse = new HelidonKestrelResponse(helidonResponse);
+    TrackableOutputStream unusedOut = new TrackableOutputStream();
+    helidonResponse.outputStream(unusedOut);
+
+    kestrelResponse.send(
+        "ignored",
+        new MediaWriter<>() {
+          @Override
+          public String contentType() {
+            return "text/plain";
+          }
+
+          @Override
+          public void write(String value, OutputStream out) {
+            try {
+              out.write(new byte[4], 0, 0);
+              for (int i = 0; i < exactLimit; i++) {
+                out.write('a' + (i % 26));
+              }
+              out.flush();
+            } catch (IOException e) {
+              throw new IllegalStateException(e);
+            }
+          }
+        });
+    assertThat(unusedOut.isClosed()).isFalse();
+    assertThat(helidonResponse.sentStrings()).hasSize(1);
+    assertThat(helidonResponse.sentStrings().getFirst()).hasSize(exactLimit);
+
+    // 2. Single-byte spill at 65,537th byte + subsequent single-byte, chunk, and flush()
+    var flushCount = new java.util.concurrent.atomic.AtomicInteger();
+    var closed = new java.util.concurrent.atomic.AtomicBoolean();
+    var spilledBytes = new java.io.ByteArrayOutputStream();
+    OutputStream countingOut =
+        new OutputStream() {
+          @Override
+          public void write(int b) {
+            spilledBytes.write(b);
+          }
+
+          @Override
+          public void write(byte[] b, int off, int len) {
+            spilledBytes.write(b, off, len);
+          }
+
+          @Override
+          public void flush() {
+            flushCount.incrementAndGet();
+          }
+
+          @Override
+          public void close() {
+            closed.set(true);
+          }
+        };
+    helidonResponse = new FakeServerResponse().outputStream(countingOut);
+    kestrelResponse = new HelidonKestrelResponse(helidonResponse);
+    kestrelResponse.send(
+        "spill",
+        new MediaWriter<>() {
+          @Override
+          public String contentType() {
+            return "text/plain";
+          }
+
+          @Override
+          public void write(String value, OutputStream out) {
+            try {
+              out.write(new byte[exactLimit]);
+              out.write('Z');
+              out.write('!');
+              out.write("TAIL".getBytes(StandardCharsets.UTF_8));
+              out.flush();
+            } catch (IOException e) {
+              throw new IllegalStateException(e);
+            }
+          }
+        });
+    assertThat(closed).isTrue();
+    assertThat(flushCount.get()).isEqualTo(1);
+    assertThat(spilledBytes.size()).isEqualTo(exactLimit + 6);
+
+    // 3. Writer writing 0 bytes -> helidonResponse.send()
+    helidonResponse = new FakeServerResponse();
+    kestrelResponse = new HelidonKestrelResponse(helidonResponse);
+    kestrelResponse.send(
+        "empty",
+        new MediaWriter<>() {
+          @Override
+          public String contentType() {
+            return "text/plain";
+          }
+
+          @Override
+          public void write(String value, OutputStream out) {}
+        });
+    assertThat(helidonResponse.emptySendCount()).isEqualTo(1);
+
+    // 4. Writer throws AFTER spilling, with close() also failing -> original exception preserved
+    TrackableOutputStream failCloseOut =
+        new TrackableOutputStream().failOnClose(new IOException("close-ignored"));
+    helidonResponse = new FakeServerResponse().outputStream(failCloseOut);
+    kestrelResponse = new HelidonKestrelResponse(helidonResponse);
+    assertThatThrownBy(
+            () ->
+                kestrelResponse.send(
+                    "boom",
+                    new MediaWriter<>() {
+                      @Override
+                      public String contentType() {
+                        return "text/plain";
+                      }
+
+                      @Override
+                      public void write(String value, OutputStream out) {
+                        try {
+                          out.write(new byte[exactLimit + 10]);
+                        } catch (IOException e) {
+                          throw new IllegalStateException(e);
+                        }
+                        throw new IllegalArgumentException("writer-boom");
+                      }
+                    }))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("writer-boom");
+    assertThat(failCloseOut.size()).isEqualTo(exactLimit + 10);
+
+    // 5. Bounds checks on send(byte[], int, int)
+    assertThatThrownBy(() -> kestrelResponse.send((byte[]) null))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> kestrelResponse.send(new byte[4], 2, 3))
+        .isInstanceOf(IndexOutOfBoundsException.class);
+  }
+
+  @Test
+  void testKestrelResponseInterfaceDefaultByteArraySendMethods() {
+    var out = new TrackableOutputStream();
+    var emptyCount = new java.util.concurrent.atomic.AtomicInteger();
+    io.kestrel.KestrelResponse custom =
+        new io.kestrel.KestrelResponse() {
+          @Override
+          public io.kestrel.KestrelResponse status(int code) {
+            return this;
+          }
+
+          @Override
+          public io.kestrel.KestrelResponse header(String name, String value) {
+            return this;
+          }
+
+          @Override
+          public OutputStream outputStream() {
+            return out;
+          }
+
+          @Override
+          public void send() {
+            emptyCount.incrementAndGet();
+          }
+
+          @Override
+          public void send(String body) {}
+
+          @Override
+          public <T> void send(T body, MediaWriter<T> writer) {}
+        };
+
+    custom.send(new byte[0]);
+    assertThat(emptyCount.get()).isEqualTo(1);
+    assertThat(out.isClosed()).isFalse();
+
+    custom.send("xxabcxx".getBytes(StandardCharsets.UTF_8), 2, 3);
+    assertThat(out.isClosed()).isTrue();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("abc");
+
+    assertThatThrownBy(() -> custom.send((byte[]) null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> custom.send(new byte[2], 1, 2))
+        .isInstanceOf(IndexOutOfBoundsException.class);
+
+    io.kestrel.KestrelResponse failing =
+        new io.kestrel.KestrelResponse() {
+          @Override
+          public io.kestrel.KestrelResponse status(int code) {
+            return this;
+          }
+
+          @Override
+          public io.kestrel.KestrelResponse header(String name, String value) {
+            return this;
+          }
+
+          @Override
+          public OutputStream outputStream() {
+            return new OutputStream() {
+              @Override
+              public void write(int b) throws IOException {
+                throw new IOException("io-fail");
+              }
+            };
+          }
+
+          @Override
+          public void send() {}
+
+          @Override
+          public void send(String body) {}
+
+          @Override
+          public <T> void send(T body, MediaWriter<T> writer) {}
+        };
+    assertThatThrownBy(() -> failing.send("hi".getBytes(StandardCharsets.UTF_8)))
+        .isInstanceOf(MediaMappingException.class)
+        .hasCauseInstanceOf(IOException.class);
+  }
+
   private static MediaWriter<String> writer(String contentType) {
     return new StringWriter(contentType);
   }
