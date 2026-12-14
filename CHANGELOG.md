@@ -2,6 +2,18 @@
 
 All notable changes to the Kestrel Framework are documented in this file.
 
+## [1.0.1] - 2026-12-14
+
+### Security & Dependencies
+- Bumped `com.google.guava:guava` to `33.7.2-jre` (`CVE-2026-102554`, test scope).
+- Bumped `org.postgresql:postgresql` to `42.7.12` (`CVE-2025-49146`, `CVE-2026-42198`, `CVE-2026-54291`, `examples/order-platform`).
+
+### CI & Release Automation
+- Fixed `GITHUB_ACTOR` / `GITHUB_TOKEN` authentication in `publish-packages.yml` for automatic GitHub Packages publishing on release.
+- Split `pages.yml` into a two-job `build` → `deploy` workflow using Node 24 actions with automatic deployments on `site/**` changes.
+- Added `publish-packages.yml` to `ci.yml` `paths-ignore`.
+- Moved Pitest `mutation-testing` shards to `pull_request` (and `workflow_dispatch`) so PRs must pass mutation coverage before merging to `main`.
+
 ## [1.0.0] - 2026-12-14
 
 First GA release of **Kestrel**, an opinionated Java 25 virtual-thread-native web & microservice framework with zero runtime reflection across both Programmatic and AOT modes.

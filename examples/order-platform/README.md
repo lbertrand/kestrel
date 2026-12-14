@@ -1,6 +1,6 @@
 # Order Platform — Kestrel Standalone Dogfood System
 
-A standalone 3-service Maven project (outside `kestrel-parent`, consuming `io.kestrel:kestrel-bom:1.0.0`) demonstrating Kestrel in both **AOT** and **Programmatic** modes with PostgreSQL 17 and Redpanda (Kafka).
+A standalone 3-service Maven project (outside `kestrel-parent`, consuming `io.kestrel:kestrel-bom:1.0.1`) demonstrating Kestrel in both **AOT** and **Programmatic** modes with PostgreSQL 17 and Redpanda (Kafka).
 
 ## Architecture
 
@@ -10,7 +10,7 @@ A standalone 3-service Maven project (outside `kestrel-parent`, consuming `io.ke
 
 ## Quick Start
 
-1. Build & test all 3 services (install `kestrel` `1.0.0` from repo root first if not already in `~/.m2`):
+1. Build & test all 3 services (install `kestrel` `1.0.1` from repo root first if not already in `~/.m2`):
 
    ```bash
    ./mvnw -f examples/order-platform/pom.xml test package

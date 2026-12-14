@@ -13,8 +13,8 @@
 
 The core philosophy is **"Write Blocking, Run Async."**
 
-* **Status:** 1.0.0 GA
-* **Version:** 1.0.0
+* **Status:** 1.0.1 GA
+* **Version:** 1.0.1
 
 ## Design Pillars
 
@@ -65,7 +65,7 @@ Kestrel follows a strict symmetrical **Triple-Module** pattern (`-api` metadata,
 
 ### Repository Setup (GitHub Packages)
 
-Kestrel `1.0.0` is published via **GitHub Packages** (`https://maven.pkg.github.com/lbertrand/kestrel`). Note that GitHub Packages requires a GitHub Personal Access Token (`read:packages` scope) even for public repositories.
+Kestrel `1.0.1` is published via **GitHub Packages** (`https://maven.pkg.github.com/lbertrand/kestrel`). Note that GitHub Packages requires a GitHub Personal Access Token (`read:packages` scope) even for public repositories.
 
 Add the repository to your `pom.xml`:
 
@@ -102,7 +102,7 @@ Import `kestrel-bom` for version alignment, add `kestrel-starter-aot-web` (or in
         <dependency>
             <groupId>io.kestrel</groupId>
             <artifactId>kestrel-bom</artifactId>
-            <version>1.0.0</version>
+            <version>1.0.1</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -150,7 +150,7 @@ repositories {
 }
 
 dependencies {
-    implementation(platform("io.kestrel:kestrel-bom:1.0.0"))
+    implementation(platform("io.kestrel:kestrel-bom:1.0.1"))
     implementation("io.kestrel:kestrel-starter-aot-web")
     annotationProcessor("io.kestrel:kestrel-aot-processors")
 }
@@ -372,7 +372,7 @@ public class MyApp {
     ./scripts/build-leyden-cache.sh
     ./scripts/benchmark-leyden.sh
     # Or directly on the shaded showcase JAR:
-    java -XX:+UseCompactObjectHeaders -XX:AOTCache=kestrel-aot-example.aot -jar kestrel-aot-example/target/kestrel-aot-example-1.0.0-jar-with-dependencies.jar
+    java -XX:+UseCompactObjectHeaders -XX:AOTCache=kestrel-aot-example.aot -jar kestrel-aot-example/target/kestrel-aot-example-1.0.1-jar-with-dependencies.jar
     ```
 *   **Packaging & Containers**:
     *   Use `maven-shade-plugin` with `ServicesResourceTransformer` when building fat JARs (to preserve Helidon/Avaje/Kestrel `META-INF/services/*` entries).
