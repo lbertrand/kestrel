@@ -12,6 +12,7 @@ All notable changes to the Kestrel Framework are documented in this file.
 - Fixed `GITHUB_ACTOR` / `GITHUB_TOKEN` authentication in `publish-packages.yml` for automatic GitHub Packages publishing on release.
 - Split `pages.yml` into a two-job `build` → `deploy` workflow using Node 24 actions with automatic deployments on `site/**` changes.
 - Added `publish-packages.yml` to `ci.yml` `paths-ignore`.
+- Moved Pitest `mutation-testing` shards to `pull_request` (and `workflow_dispatch`) so PRs must pass mutation coverage before merging to `main`.
 
 ## [1.0.0] - 2026-12-14
 
