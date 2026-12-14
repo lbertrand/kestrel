@@ -46,3 +46,6 @@ performance-reports/
 # Project Leyden AOT caches
 *.aot
 *.aotconf
+
+# Maven flatten plugin
+.flattened-pom.xml

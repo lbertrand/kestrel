@@ -88,7 +88,7 @@ kill_process_on_port() {
 }
 
 build_jars_if_needed() {
-  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
+  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; v=root.findtext("m:version", namespaces=ns); print(root.findtext("m:properties/m:revision", namespaces=ns) if v=="${revision}" else v)' "${ROOT_DIR}/pom.xml")}"
   local need_prog="$1"
   local need_aot="$2"
   local modules=()
@@ -190,7 +190,7 @@ train_mode() {
     module="kestrel-example"
   fi
 
-  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
+  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; v=root.findtext("m:version", namespaces=ns); print(root.findtext("m:properties/m:revision", namespaces=ns) if v=="${revision}" else v)' "${ROOT_DIR}/pom.xml")}"
   local target_dir="${ROOT_DIR}/${module}/target"
   local jar_path="${target_dir}/${module}-${kestrel_version}-jar-with-dependencies.jar"
   local cache_path="${target_dir}/${module}-${kestrel_version}.aot"

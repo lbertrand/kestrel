@@ -98,7 +98,7 @@ run_test_iteration() {
     # Select module and JAR based on the mode
     local root_dir
     root_dir="$(dirname "${SCRIPT_DIR}")"
-    local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${root_dir}/pom.xml")}"
+    local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; v=root.findtext("m:version", namespaces=ns); print(root.findtext("m:properties/m:revision", namespaces=ns) if v=="${revision}" else v)' "${root_dir}/pom.xml")}"
     if [ "${mode}" == "aot" ]; then
         local module="${KESTREL_EXAMPLE_AOT_MODULE}"
         local jar="${module}-${kestrel_version}-jar-with-dependencies.jar"
