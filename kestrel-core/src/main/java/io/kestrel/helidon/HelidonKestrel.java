@@ -192,6 +192,7 @@ final class HelidonKestrel implements Kestrel {
         WebServerConfig.builder()
             .port(port)
             .host(host)
+            .connectionOptions(opts -> opts.tcpNoDelay(true))
             .shutdownHook(false)
             .routing(helidonRouterBuilder);
 

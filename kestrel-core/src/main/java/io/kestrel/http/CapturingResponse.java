@@ -188,6 +188,33 @@ public final class CapturingResponse implements KestrelResponse {
   }
 
   @Override
+  public void send(byte[] body, int offset, int length) {
+    Objects.requireNonNull(body, "body must not be null");
+    Objects.checkFromIndexSize(offset, length, body.length);
+    if (passThrough && delegate != null) {
+      delegate.send(body, offset, length);
+      return;
+    }
+    if (length == 0) {
+      send();
+      return;
+    }
+    if (additionalExceedsLimit(length)) {
+      if (delegate != null) {
+        try (OutputStream out = spillToPassThrough()) {
+          out.write(body, offset, length);
+        } catch (IOException e) {
+          throw MediaMappingException.serverWrite("Failed to write response body", e);
+        }
+        return;
+      }
+      throw new PayloadTooLargeException(
+          "Captured response body exceeds maximum size of " + maxBodyBytes + " bytes");
+    }
+    buffer.write(body, offset, length);
+  }
+
+  @Override
   public <T> void send(T body, MediaWriter<T> writer) {
     Objects.requireNonNull(writer, "writer must not be null");
     if (passThrough && delegate != null) {
@@ -199,11 +226,7 @@ public final class CapturingResponse implements KestrelResponse {
       header(HttpHeaderNames.CONTENT_TYPE, contentType);
     }
     if (passThrough && delegate != null) {
-      try (OutputStream out = delegate.outputStream()) {
-        writer.write(body, out);
-      } catch (IOException e) {
-        throw MediaMappingException.serverWrite("Failed to write response body", e);
-      }
+      delegate.send(body, writer);
       return;
     }
     try (OutputStream out = outputStream()) {
@@ -333,15 +356,7 @@ public final class CapturingResponse implements KestrelResponse {
     Objects.requireNonNull(body, "body must not be null");
     Objects.checkFromIndexSize(offset, length, body.length);
     flushHeadersTo(target);
-    if (length == 0) {
-      target.send();
-      return;
-    }
-    try (OutputStream out = target.outputStream()) {
-      out.write(body, offset, length);
-    } catch (IOException e) {
-      throw MediaMappingException.serverWrite("Failed to write response", e);
-    }
+    target.send(body, offset, length);
   }
 
   private void addHeader(String name, String value) {

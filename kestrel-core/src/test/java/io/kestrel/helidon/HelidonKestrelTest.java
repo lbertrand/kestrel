@@ -240,6 +240,81 @@ class HelidonKestrelTest {
     assertThat(first.stops.get()).isEqualTo(1);
   }
 
+  @Test
+  void smallMediaWriterEmitsContentLengthAndLargeSpillsCleanly() throws Exception {
+    io.kestrel.media.MediaWriter<String> writer =
+        new io.kestrel.media.MediaWriter<>() {
+          @Override
+          public String contentType() {
+            return "application/json";
+          }
+
+          @Override
+          public void write(String value, java.io.OutputStream out) {
+            try {
+              out.write(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (java.io.IOException e) {
+              throw new IllegalStateException(e);
+            }
+          }
+        };
+
+    String smallPayload = "{\"ok\":true}";
+    String largePayload = "\"" + "a".repeat(70_000) + "\"";
+    Kestrel server =
+        Kestrel.create()
+            .port(0)
+            .routes(
+                router -> {
+                  router.get("/small", (req, res) -> res.ok(smallPayload, writer));
+                  router.get("/large", (req, res) -> res.ok(largePayload, writer));
+                  router.get(
+                      "/fail",
+                      (req, res) ->
+                          res.ok(
+                              "x",
+                              new io.kestrel.media.MediaWriter<>() {
+                                @Override
+                                public String contentType() {
+                                  return "application/json";
+                                }
+
+                                @Override
+                                public void write(String value, java.io.OutputStream out) {
+                                  throw new IllegalArgumentException("bad-serialization");
+                                }
+                              }));
+                })
+            .start();
+    try (var http = java.net.http.HttpClient.newHttpClient()) {
+      var base = java.net.URI.create("http://localhost:" + server.actualPort());
+      var smallRes =
+          http.send(
+              java.net.http.HttpRequest.newBuilder(base.resolve("/small")).GET().build(),
+              java.net.http.HttpResponse.BodyHandlers.ofString());
+      assertThat(smallRes.statusCode()).isEqualTo(200);
+      assertThat(smallRes.body()).isEqualTo(smallPayload);
+      assertThat(smallRes.headers().firstValue("Content-Length"))
+          .hasValue(String.valueOf(smallPayload.length()));
+      assertThat(smallRes.headers().firstValue("Transfer-Encoding")).isEmpty();
+
+      var largeRes =
+          http.send(
+              java.net.http.HttpRequest.newBuilder(base.resolve("/large")).GET().build(),
+              java.net.http.HttpResponse.BodyHandlers.ofString());
+      assertThat(largeRes.statusCode()).isEqualTo(200);
+      assertThat(largeRes.body()).isEqualTo(largePayload);
+
+      var failRes =
+          http.send(
+              java.net.http.HttpRequest.newBuilder(base.resolve("/fail")).GET().build(),
+              java.net.http.HttpResponse.BodyHandlers.ofString());
+      assertThat(failRes.statusCode()).isEqualTo(400);
+    } finally {
+      server.stop();
+    }
+  }
+
   private static final class RecordingLifecycle implements LifecycleComponent {
     final AtomicInteger starts = new AtomicInteger();
     final AtomicInteger stops = new AtomicInteger();

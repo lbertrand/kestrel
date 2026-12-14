@@ -1,9 +1,11 @@
 package io.kestrel;
 
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+import io.kestrel.exception.MediaMappingException;
 import io.kestrel.http.CacheControl;
 import io.kestrel.http.Etag;
 import io.kestrel.http.HttpHeaderNames;
@@ -65,6 +67,39 @@ public interface KestrelResponse {
    * @param body The string to send.
    */
   void send(String body);
+
+  /**
+   * Sends a raw byte-array response body with an exact {@code Content-Length}. If the status has
+   * not been set, it defaults to 200 (OK).
+   *
+   * @param body The byte array to send.
+   */
+  default void send(byte[] body) {
+    Objects.requireNonNull(body, "body must not be null");
+    send(body, 0, body.length);
+  }
+
+  /**
+   * Sends a slice of a byte-array response body with an exact {@code Content-Length}. If the status
+   * has not been set, it defaults to 200 (OK).
+   *
+   * @param body The byte array containing the response payload.
+   * @param offset Starting index in {@code body}.
+   * @param length Number of bytes to send.
+   */
+  default void send(byte[] body, int offset, int length) {
+    Objects.requireNonNull(body, "body must not be null");
+    Objects.checkFromIndexSize(offset, length, body.length);
+    if (length == 0) {
+      send();
+      return;
+    }
+    try (OutputStream out = outputStream()) {
+      out.write(body, offset, length);
+    } catch (IOException e) {
+      throw MediaMappingException.serverWrite("Failed to write response body", e);
+    }
+  }
 
   /**
    * Serializes a body object using an explicit zero-reflection {@link MediaWriter} and sends it as

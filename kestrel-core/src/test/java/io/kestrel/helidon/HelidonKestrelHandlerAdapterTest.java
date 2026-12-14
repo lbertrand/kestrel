@@ -214,7 +214,7 @@ class HelidonKestrelHandlerAdapterTest {
         .handle(helidonReq, helidonRes);
     assertThat(helidonRes.statusCode()).isEqualTo(202);
     assertThat(helidonRes.headerValues("X-Id")).containsExactly("1");
-    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("v");
+    assertThat(helidonRes.sentStrings()).containsExactly("v");
 
     var emptyRes = new FakeServerResponse();
     ResponseHandler emptyHandler = req -> Response.noContent();

@@ -155,6 +155,12 @@ public final class ConditionalGetFilter implements KestrelFilter {
     }
 
     @Override
+    public void send(byte[] body, int offset, int length) {
+      ensureCacheControlHeader();
+      delegate.send(body, offset, length);
+    }
+
+    @Override
     public <T> void send(T body, MediaWriter<T> writer) {
       ensureCacheControlHeader();
       delegate.send(body, writer);

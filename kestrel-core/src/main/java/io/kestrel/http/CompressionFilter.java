@@ -287,14 +287,17 @@ public final class CompressionFilter implements KestrelFilter {
     captured.flushHeadersTo(target);
     byte[] raw = captured.rawBodyBuffer();
     int len = captured.capturedBodyLength();
-    try (OutputStream out = target.outputStream();
-        OutputStream compressor =
-            "gzip".equals(encoding) ? new GZIPOutputStream(out) : new DeflaterOutputStream(out)) {
+    var compressed = new java.io.ByteArrayOutputStream(Math.max(256, len / 2));
+    try (OutputStream compressor =
+        "gzip".equals(encoding)
+            ? new GZIPOutputStream(compressed)
+            : new DeflaterOutputStream(compressed)) {
       compressor.write(raw, 0, len);
     } catch (IOException e) {
       throw MediaMappingException.serverWrite(
           "Failed to compress HTTP response with " + encoding, e);
     }
+    target.send(compressed.toByteArray());
   }
 
   /** Fluent builder for {@link CompressionFilter}. */

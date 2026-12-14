@@ -95,6 +95,12 @@ final class FakeServerResponse implements ServerResponse {
   }
 
   @Override
+  public void send(byte[] bytes, int position, int length) {
+    this.sent = true;
+    sentStrings.add(new String(bytes, position, length, StandardCharsets.UTF_8));
+  }
+
+  @Override
   public void send(Object object) {
     this.sent = true;
     sentStrings.add(String.valueOf(object));

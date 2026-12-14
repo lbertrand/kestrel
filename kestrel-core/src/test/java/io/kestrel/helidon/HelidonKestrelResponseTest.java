@@ -138,7 +138,7 @@ class HelidonKestrelResponseTest {
   }
 
   @Test
-  void testSendWithMediaWriterSetsContentTypeWritesAndClosesStream() {
+  void testSendWithMediaWriterSetsContentTypeAndSendsBufferedSingleFrame() {
     TrackableOutputStream out = new TrackableOutputStream();
     helidonResponse.outputStream(out);
 
@@ -146,24 +146,16 @@ class HelidonKestrelResponseTest {
 
     assertThat(helidonResponse.headerValues(HttpHeaderNames.CONTENT_TYPE))
         .containsExactly("application/json");
-    assertThat(out.isClosed()).isTrue();
-    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("payload");
+    assertThat(helidonResponse.sentStrings()).containsExactly("payload");
+    assertThat(out.isClosed()).isFalse();
   }
 
   @Test
   void testSendWithNullOrBlankContentTypeSkipsHeader() {
-    TrackableOutputStream nullTypeOut = new TrackableOutputStream();
-    helidonResponse.outputStream(nullTypeOut);
     kestrelResponse.send("a", writer(null));
-    assertThat(nullTypeOut.isClosed()).isTrue();
-    assertThat(nullTypeOut.toString(StandardCharsets.UTF_8)).isEqualTo("a");
-
-    TrackableOutputStream blankTypeOut = new TrackableOutputStream();
-    helidonResponse.outputStream(blankTypeOut);
     kestrelResponse.send("b", writer("   "));
-    assertThat(blankTypeOut.isClosed()).isTrue();
-    assertThat(blankTypeOut.toString(StandardCharsets.UTF_8)).isEqualTo("b");
 
+    assertThat(helidonResponse.sentStrings()).containsExactly("a", "b");
     assertThat(helidonResponse.hasAnyHeader()).isFalse();
   }
 
@@ -176,77 +168,80 @@ class HelidonKestrelResponseTest {
 
   @Test
   void testOkWithMediaWriter() {
-    TrackableOutputStream out = new TrackableOutputStream();
-    helidonResponse.outputStream(out);
-
     kestrelResponse.ok("ok-body", writer("application/json"));
 
     assertThat(helidonResponse.statusCode()).isEqualTo(200);
     assertThat(helidonResponse.headerValues(HttpHeaderNames.CONTENT_TYPE))
         .containsExactly("application/json");
-    assertThat(out.isClosed()).isTrue();
-    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("ok-body");
+    assertThat(helidonResponse.sentStrings()).containsExactly("ok-body");
   }
 
   @Test
   void testCreatedWithMediaWriter() {
-    TrackableOutputStream out = new TrackableOutputStream();
-    helidonResponse.outputStream(out);
-
     kestrelResponse.created("created-body", writer("application/json"));
 
     assertThat(helidonResponse.statusCode()).isEqualTo(201);
     assertThat(helidonResponse.headerValues(HttpHeaderNames.CONTENT_TYPE))
         .containsExactly("application/json");
-    assertThat(out.isClosed()).isTrue();
-    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("created-body");
+    assertThat(helidonResponse.sentStrings()).containsExactly("created-body");
   }
 
   @Test
   void testCreatedWithMediaWriterAndLocation() {
-    TrackableOutputStream out = new TrackableOutputStream();
-    helidonResponse.outputStream(out);
-
     kestrelResponse.created("created-body", writer("application/json"), "/items/42");
 
     assertThat(helidonResponse.headerValues(HttpHeaderNames.LOCATION)).containsExactly("/items/42");
     assertThat(helidonResponse.statusCode()).isEqualTo(201);
     assertThat(helidonResponse.headerValues(HttpHeaderNames.CONTENT_TYPE))
         .containsExactly("application/json");
-    assertThat(out.isClosed()).isTrue();
-    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("created-body");
+    assertThat(helidonResponse.sentStrings()).containsExactly("created-body");
   }
 
   @Test
   void testNotFoundWithMediaWriter() {
-    TrackableOutputStream out = new TrackableOutputStream();
-    helidonResponse.outputStream(out);
-
     kestrelResponse.notFound("missing", writer("application/problem+json"));
 
     assertThat(helidonResponse.statusCode()).isEqualTo(404);
     assertThat(helidonResponse.headerValues(HttpHeaderNames.CONTENT_TYPE))
         .containsExactly("application/problem+json");
-    assertThat(out.isClosed()).isTrue();
-    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("missing");
+    assertThat(helidonResponse.sentStrings()).containsExactly("missing");
   }
 
   @Test
   void testBadRequestWithMediaWriter() {
-    TrackableOutputStream out = new TrackableOutputStream();
-    helidonResponse.outputStream(out);
-
     kestrelResponse.badRequest("bad", writer("application/problem+json"));
 
     assertThat(helidonResponse.statusCode()).isEqualTo(400);
     assertThat(helidonResponse.headerValues(HttpHeaderNames.CONTENT_TYPE))
         .containsExactly("application/problem+json");
-    assertThat(out.isClosed()).isTrue();
-    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("bad");
+    assertThat(helidonResponse.sentStrings()).containsExactly("bad");
   }
 
   @Test
-  void testSendWithMediaWriterPropagatesRuntimeExceptionAndClosesStream() {
+  void testSendByteArrayVariants() {
+    kestrelResponse.send("hello".getBytes(StandardCharsets.UTF_8));
+    kestrelResponse.send("xxworldyy".getBytes(StandardCharsets.UTF_8), 2, 5);
+    kestrelResponse.send(new byte[0]);
+
+    assertThat(helidonResponse.sentStrings()).containsExactly("hello", "world");
+    assertThat(helidonResponse.emptySendCount()).isEqualTo(1);
+  }
+
+  @Test
+  void testSendWithMediaWriterLargePayloadSpillsToOutputStream() {
+    TrackableOutputStream out = new TrackableOutputStream();
+    helidonResponse.outputStream(out);
+    String large = "x".repeat(70_000);
+
+    kestrelResponse.send(large, writer("application/json"));
+
+    assertThat(out.isClosed()).isTrue();
+    assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo(large);
+    assertThat(helidonResponse.sentStrings()).isEmpty();
+  }
+
+  @Test
+  void testSendWithMediaWriterPropagatesRuntimeExceptionWithoutOpeningStream() {
     TrackableOutputStream out = new TrackableOutputStream();
     helidonResponse.outputStream(out);
     MediaWriter<String> failingWriter = new FailingWriter();
@@ -254,16 +249,18 @@ class HelidonKestrelResponseTest {
     assertThatThrownBy(() -> kestrelResponse.send("x", failingWriter))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("write failed");
-    assertThat(out.isClosed()).isTrue();
+    assertThat(out.isClosed()).isFalse();
+    assertThat(helidonResponse.isSent()).isFalse();
   }
 
   @Test
-  void testSendWithMediaWriterWrapsCloseIoException() {
+  void testSendWithMediaWriterWrapsSpillCloseIoException() {
     TrackableOutputStream out =
         new TrackableOutputStream().failOnClose(new IOException("close error"));
     helidonResponse.outputStream(out);
+    String large = "y".repeat(70_000);
 
-    assertThatThrownBy(() -> kestrelResponse.send("ok", writer("application/json")))
+    assertThatThrownBy(() -> kestrelResponse.send(large, writer("application/json")))
         .isInstanceOf(MediaMappingException.class)
         .hasMessageContaining("Failed to write response body")
         .hasCauseInstanceOf(IOException.class);
