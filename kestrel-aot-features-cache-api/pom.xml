@@ -4,7 +4,7 @@
     <parent>
         <groupId>io.kestrel</groupId>
         <artifactId>kestrel-parent</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>1.0.0</version>
     </parent>
 
     <artifactId>kestrel-aot-features-cache-api</artifactId>

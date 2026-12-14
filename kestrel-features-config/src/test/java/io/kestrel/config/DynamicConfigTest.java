@@ -195,7 +195,10 @@ class DynamicConfigTest {
           StandardCharsets.UTF_8);
 
       awaitCondition(
-          () -> ref.get().maxConnections() == 32 && "V2".equals(ref.get().name()),
+          () ->
+              ref.get().maxConnections() == 32
+                  && "V2".equals(ref.get().name())
+                  && observedUpdates.size() == 1,
           Duration.ofSeconds(5));
       assertThat(ref.get().tags()).containsExactly("beta", "gamma");
       assertThat(observedUpdates).hasSize(1);
@@ -229,7 +232,10 @@ class DynamicConfigTest {
           StandardCharsets.UTF_8);
 
       awaitCondition(
-          () -> "V3".equals(ref.get().name()) && ref.get().maxConnections() == 128,
+          () ->
+              "V3".equals(ref.get().name())
+                  && ref.get().maxConnections() == 128
+                  && observedUpdates.size() == 2,
           Duration.ofSeconds(5));
       assertThat(observedUpdates).hasSize(2);
     }

@@ -96,14 +96,17 @@ run_test_iteration() {
     local jfr_file="${output_dir}/kestrel-jfr-recording.jfr"
 
     # Select module and JAR based on the mode
+    local root_dir
+    root_dir="$(dirname "${SCRIPT_DIR}")"
+    local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${root_dir}/pom.xml")}"
     if [ "${mode}" == "aot" ]; then
         local module="${KESTREL_EXAMPLE_AOT_MODULE}"
-        local jar="${module}-1.0.0-SNAPSHOT-jar-with-dependencies.jar"
+        local jar="${module}-${kestrel_version}-jar-with-dependencies.jar"
     else
         local module="${KESTREL_EXAMPLE_PROG_MODULE}"
-        local jar="${module}-1.0.0-SNAPSHOT-jar-with-dependencies.jar"
+        local jar="${module}-${kestrel_version}-jar-with-dependencies.jar"
     fi
-    local jar_path="$(dirname "${SCRIPT_DIR}")/${module}/target/${jar}"
+    local jar_path="${root_dir}/${module}/target/${jar}"
 
     echo "Creating output directory: ${output_dir}"
     mkdir -p "${output_dir}"
@@ -121,7 +124,7 @@ run_test_iteration() {
         jvm_opts="${jvm_opts} -XX:+UseCompactObjectHeaders"
     fi
     if [ "${USE_LEYDEN}" == "true" ]; then
-        local cache_path="$(dirname "${SCRIPT_DIR}")/${module}/target/${module}-1.0.0-SNAPSHOT.aot"
+        local cache_path="${root_dir}/${module}/target/${module}-${kestrel_version}.aot"
         if [ ! -f "${cache_path}" ]; then
             echo "Leyden AOT cache not found at ${cache_path}; building cache..."
             "${SCRIPT_DIR}/build-leyden-cache.sh" --mode "${mode}" --port "${KESTREL_PORT}" --jvm-opts "${base_jvm_opts}"

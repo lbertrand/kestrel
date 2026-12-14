@@ -57,14 +57,15 @@ while [[ $# -gt 0 ]]; do
 done
 
 ensure_ready() {
+  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
   local need_rebuild="${REBUILD_CACHE}"
   if [[ "${MODE}" == "programmatic" || "${MODE}" == "both" ]]; then
-    if [[ ! -s "${ROOT_DIR}/kestrel-example/target/kestrel-example-1.0.0-SNAPSHOT.aot" ]]; then
+    if [[ ! -s "${ROOT_DIR}/kestrel-example/target/kestrel-example-${kestrel_version}.aot" ]]; then
       need_rebuild="true"
     fi
   fi
   if [[ "${MODE}" == "aot" || "${MODE}" == "both" ]]; then
-    if [[ ! -s "${ROOT_DIR}/kestrel-aot-example/target/kestrel-aot-example-1.0.0-SNAPSHOT.aot" ]]; then
+    if [[ ! -s "${ROOT_DIR}/kestrel-aot-example/target/kestrel-aot-example-${kestrel_version}.aot" ]]; then
       need_rebuild="true"
     fi
   fi
@@ -75,7 +76,8 @@ ensure_ready() {
 
 ensure_ready
 
-python3 - "${ROOT_DIR}" "${MODE}" "${PORT}" "${RUNS}" "${JVM_OPTS}" <<'PY'
+KESTREL_VERSION="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
+python3 - "${ROOT_DIR}" "${MODE}" "${PORT}" "${RUNS}" "${JVM_OPTS}" "${KESTREL_VERSION}" <<'PY'
 import http.client
 import math
 import os
@@ -200,8 +202,9 @@ def measure_once(jar_path, extra_flags, check_aot):
 
 for mode in modes:
     module = "kestrel-aot-example" if mode == "aot" else "kestrel-example"
-    jar_path = os.path.join(root_dir, module, "target", f"{module}-1.0.0-SNAPSHOT-jar-with-dependencies.jar")
-    cache_path = os.path.join(root_dir, module, "target", f"{module}-1.0.0-SNAPSHOT.aot")
+    ver = sys.argv[6]
+    jar_path = os.path.join(root_dir, module, "target", f"{module}-{ver}-jar-with-dependencies.jar")
+    cache_path = os.path.join(root_dir, module, "target", f"{module}-{ver}.aot")
 
     configs = [
         ("baseline", [], False),

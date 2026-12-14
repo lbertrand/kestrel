@@ -4,11 +4,35 @@
 
     <groupId>io.kestrel</groupId>
     <artifactId>kestrel-bom</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>pom</packaging>
 
     <name>Kestrel :: BOM</name>
     <description>Bill of Materials (BOM) pinning all Kestrel modules and companion build artifacts</description>
+    <url>https://github.com/lbertrand/kestrel</url>
+
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <id>lbertrand</id>
+            <name>Loic Bertrand</name>
+            <url>https://github.com/lbertrand</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/lbertrand/kestrel.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/lbertrand/kestrel.git</developerConnection>
+        <tag>HEAD</tag>
+        <url>https://github.com/lbertrand/kestrel</url>
+    </scm>
 
     <properties>
         <avaje-jsonb.version>3.16</avaje-jsonb.version>

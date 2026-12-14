@@ -88,6 +88,7 @@ kill_process_on_port() {
 }
 
 build_jars_if_needed() {
+  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
   local need_prog="$1"
   local need_aot="$2"
   local modules=()
@@ -96,10 +97,10 @@ build_jars_if_needed() {
     [[ "${need_prog}" == "true" ]] && modules+=("kestrel-example")
     [[ "${need_aot}" == "true" ]] && modules+=("kestrel-aot-example")
   else
-    if [[ "${need_prog}" == "true" ]] && [[ ! -f "${ROOT_DIR}/kestrel-example/target/kestrel-example-1.0.0-SNAPSHOT-jar-with-dependencies.jar" ]]; then
+    if [[ "${need_prog}" == "true" ]] && [[ ! -f "${ROOT_DIR}/kestrel-example/target/kestrel-example-${kestrel_version}-jar-with-dependencies.jar" ]]; then
       modules+=("kestrel-example")
     fi
-    if [[ "${need_aot}" == "true" ]] && [[ ! -f "${ROOT_DIR}/kestrel-aot-example/target/kestrel-aot-example-1.0.0-SNAPSHOT-jar-with-dependencies.jar" ]]; then
+    if [[ "${need_aot}" == "true" ]] && [[ ! -f "${ROOT_DIR}/kestrel-aot-example/target/kestrel-aot-example-${kestrel_version}-jar-with-dependencies.jar" ]]; then
       modules+=("kestrel-aot-example")
     fi
   fi
@@ -189,9 +190,10 @@ train_mode() {
     module="kestrel-example"
   fi
 
+  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
   local target_dir="${ROOT_DIR}/${module}/target"
-  local jar_path="${target_dir}/${module}-1.0.0-SNAPSHOT-jar-with-dependencies.jar"
-  local cache_path="${target_dir}/${module}-1.0.0-SNAPSHOT.aot"
+  local jar_path="${target_dir}/${module}-${kestrel_version}-jar-with-dependencies.jar"
+  local cache_path="${target_dir}/${module}-${kestrel_version}.aot"
   local log_path="${target_dir}/leyden-training.log"
 
   if [[ ! -f "${jar_path}" ]]; then
