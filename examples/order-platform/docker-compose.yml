@@ -42,10 +42,14 @@ services:
       args:
         SERVICE: inventory-service
     environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SERVER_HOST: "0.0.0.0"
       SERVER_PORT: "8081"
       APP_DB_URL: "jdbc:postgresql://postgres:5432/inventory"
       APP_DB_USERNAME: "kestrel"
       APP_DB_PASSWORD: "kestrel"
+    cpus: "1.0"
+    mem_limit: 512m
     ports:
       - "8081:8081"
     depends_on:
@@ -64,12 +68,16 @@ services:
       args:
         SERVICE: order-service
     environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SERVER_HOST: "0.0.0.0"
       SERVER_PORT: "8082"
       APP_DB_URL: "jdbc:postgresql://postgres:5432/orders"
       APP_DB_USERNAME: "kestrel"
       APP_DB_PASSWORD: "kestrel"
       SERVICES_INVENTORY_BASE_URL: "http://inventory-service:8081"
       MESSAGING_BOOTSTRAP_SERVERS: "redpanda:9092"
+    cpus: "1.0"
+    mem_limit: 512m
     ports:
       - "8082:8082"
     depends_on:
@@ -92,8 +100,12 @@ services:
       args:
         SERVICE: notification-service
     environment:
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+      SERVER_HOST: "0.0.0.0"
       SERVER_PORT: "8083"
       MESSAGING_BOOTSTRAP_SERVERS: "redpanda:9092"
+    cpus: "1.0"
+    mem_limit: 512m
     ports:
       - "8083:8083"
     depends_on:

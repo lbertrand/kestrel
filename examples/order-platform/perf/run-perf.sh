@@ -33,7 +33,7 @@ done
 
 if [[ "${MODE}" == "external" ]]; then
   echo "Running benchmark against external/Compose stack (localhost:8081-8083)..."
-  exec "${JAVA_BIN}" "${SCRIPT_DIR}/OrderPlatformBenchmark.java" "${PASS_ARGS[@]}"
+  exec "${JAVA_BIN}" "${SCRIPT_DIR}/OrderPlatformBenchmark.java" --e2e-kafka "${PASS_ARGS[@]}"
 fi
 
 INVENTORY_JAR="${PLATFORM_DIR}/inventory-service/target/inventory-service-1.0.0-SNAPSHOT-all.jar"

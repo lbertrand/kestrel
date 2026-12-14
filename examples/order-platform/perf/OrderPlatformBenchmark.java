@@ -36,6 +36,7 @@ import javax.crypto.spec.SecretKeySpec;
 public final class OrderPlatformBenchmark {
 
   private static final Pattern AVAILABLE_PATTERN = Pattern.compile("\"available\"\\s*:\\s*(-?\\d+)");
+  private static final Pattern RESPONSE_ID_PATTERN = Pattern.compile("\"id\"\\s*:\\s*(\\d+)");
   private static final Pattern ORDER_ID_PATTERN = Pattern.compile("\"orderId\"\\s*:\\s*(\\d+)");
 
   private final String inventoryUrl;
@@ -47,6 +48,7 @@ public final class OrderPlatformBenchmark {
   private final int wsClients;
   private final int sseClients;
   private final boolean skipContention;
+  private final boolean e2eKafka;
 
   private final HttpClient http;
   private final String customerJwt;
@@ -60,7 +62,8 @@ public final class OrderPlatformBenchmark {
       int concurrency,
       int wsClients,
       int sseClients,
-      boolean skipContention)
+      boolean skipContention,
+      boolean e2eKafka)
       throws Exception {
     this.inventoryUrl = stripTrailingSlash(inventoryUrl);
     this.orderUrl = stripTrailingSlash(orderUrl);
@@ -71,6 +74,7 @@ public final class OrderPlatformBenchmark {
     this.wsClients = wsClients;
     this.sseClients = sseClients;
     this.skipContention = skipContention;
+    this.e2eKafka = e2eKafka;
     this.http =
         HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -89,6 +93,7 @@ public final class OrderPlatformBenchmark {
     int wsClients = 50;
     int sseClients = 50;
     boolean skipContention = false;
+    boolean e2eKafka = false;
 
     for (String arg : args) {
       if (arg.startsWith("--inventory-url=")) {
@@ -109,6 +114,8 @@ public final class OrderPlatformBenchmark {
         sseClients = Integer.parseInt(arg.substring("--sse-clients=".length()));
       } else if ("--skip-contention".equals(arg)) {
         skipContention = true;
+      } else if ("--e2e-kafka".equals(arg)) {
+        e2eKafka = true;
       } else if ("--help".equals(arg) || "-h".equals(arg)) {
         printUsage();
         return;
@@ -125,7 +132,8 @@ public final class OrderPlatformBenchmark {
             concurrency,
             wsClients,
             sseClients,
-            skipContention);
+            skipContention,
+            e2eKafka);
     benchmark.runAll();
   }
 
@@ -190,6 +198,13 @@ public final class OrderPlatformBenchmark {
               return http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode();
             },
             code -> code == 304));
+
+    // 2b. End-to-end distributed Order -> Inventory -> Postgres -> Outbox -> Redpanda -> Notification WS
+    if (e2eKafka) {
+      ScenarioResult e2e = runE2eKafkaPipeline();
+      results.add(e2e);
+      allPassed &= e2e.passed();
+    }
 
     // 3. Concurrent oversell contention on GADGET-2 (seeded stock = 25)
     if (!skipContention) {
@@ -340,6 +355,73 @@ public final class OrderPlatformBenchmark {
       long elapsedNs = System.nanoTime() - startNs;
       return WindowStats.compute(perThreadLatencies, statuses, errors.get(), elapsedNs);
     }
+  }
+
+  private ScenarioResult runE2eKafkaPipeline() throws Exception {
+    int orders = 5;
+    Map<Long, Long> sentNanos = new ConcurrentHashMap<>();
+    ConcurrentLinkedQueue<Long> deliveryLatencies = new ConcurrentLinkedQueue<>();
+    AtomicInteger received = new AtomicInteger();
+    CountDownLatch allArrived = new CountDownLatch(orders);
+
+    URI wsUri = URI.create(toWsUrl(notificationUrl) + "/ws/orders");
+    WebSocket ws =
+        http.newWebSocketBuilder()
+            .buildAsync(
+                wsUri,
+                new WebSocket.Listener() {
+                  private final StringBuilder partial = new StringBuilder();
+
+                  @Override
+                  public CompletionStage<?> onText(
+                      WebSocket webSocket, CharSequence data, boolean last) {
+                    partial.append(data);
+                    if (last) {
+                      String msg = partial.toString();
+                      partial.setLength(0);
+                      recordDelivery(msg, sentNanos, deliveryLatencies, received, allArrived);
+                    }
+                    webSocket.request(1);
+                    return null;
+                  }
+                })
+            .get(10, TimeUnit.SECONDS);
+
+    long startNs = System.nanoTime();
+    int created = 0;
+    for (int i = 0; i < orders; i++) {
+      long t0 = System.nanoTime();
+      HttpResponse<String> res =
+          http.send(
+              HttpRequest.newBuilder(URI.create(orderUrl + "/orders"))
+                  .header("Authorization", "Bearer " + customerJwt)
+                  .header("Idempotency-Key", "e2e-kafka-" + i + "-" + UUID.randomUUID())
+                  .header("Content-Type", "application/json")
+                  .POST(HttpRequest.BodyPublishers.ofString("{\"sku\":\"WIDGET-1\",\"quantity\":1}"))
+                  .timeout(Duration.ofSeconds(10))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      if (res.statusCode() == 201) {
+        long orderId = parseIntField(RESPONSE_ID_PATTERN, res.body());
+        sentNanos.put(orderId, t0);
+        created++;
+      }
+    }
+
+    boolean ok = created == orders && allArrived.await(15, TimeUnit.SECONDS);
+    long elapsedNs = System.nanoTime() - startNs;
+    try {
+      ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(2, TimeUnit.SECONDS);
+    } catch (Exception ignored) {
+    }
+
+    long[] lats = deliveryLatencies.stream().mapToLong(Long::longValue).toArray();
+    WindowStats stats =
+        WindowStats.fromFlat(
+            lats, Map.of(201, new AtomicInteger(created)), ok ? 0 : 1, elapsedNs);
+    double rps = received.get() / (elapsedNs / 1_000_000_000.0);
+    String note = "created=" + created + "/" + orders + ", wsDelivered=" + received.get() + "/" + orders;
+    return ScenarioResult.fromStats("e2e-order-outbox-kafka-ws", rps, stats, ok, note);
   }
 
   private ScenarioResult runOversellContention() throws Exception {
