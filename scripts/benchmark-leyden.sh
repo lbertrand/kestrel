@@ -57,7 +57,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 ensure_ready() {
-  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
+  local kestrel_version="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; v=root.findtext("m:version", namespaces=ns); print(root.findtext("m:properties/m:revision", namespaces=ns) if v=="${revision}" else v)' "${ROOT_DIR}/pom.xml")}"
   local need_rebuild="${REBUILD_CACHE}"
   if [[ "${MODE}" == "programmatic" || "${MODE}" == "both" ]]; then
     if [[ ! -s "${ROOT_DIR}/kestrel-example/target/kestrel-example-${kestrel_version}.aot" ]]; then
@@ -76,7 +76,7 @@ ensure_ready() {
 
 ensure_ready
 
-KESTREL_VERSION="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; print(root.findtext("m:version", namespaces=ns))' "${ROOT_DIR}/pom.xml")}"
+KESTREL_VERSION="${KESTREL_VERSION:-$(python3 -c 'import xml.etree.ElementTree as ET, sys; root=ET.parse(sys.argv[1]).getroot(); ns={"m":"http://maven.apache.org/POM/4.0.0"}; v=root.findtext("m:version", namespaces=ns); print(root.findtext("m:properties/m:revision", namespaces=ns) if v=="${revision}" else v)' "${ROOT_DIR}/pom.xml")}"
 python3 - "${ROOT_DIR}" "${MODE}" "${PORT}" "${RUNS}" "${JVM_OPTS}" "${KESTREL_VERSION}" <<'PY'
 import http.client
 import math

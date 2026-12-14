@@ -37,4 +37,10 @@ jobs:
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./mvnw --batch-mode -DskipTests -Djacoco.skip=true deploy
+          TARGET_REF: ${{ inputs.ref || github.ref_name }}
+        run: |
+          REVISION_ARGS=""
+          if [[ "${TARGET_REF}" == v* ]]; then
+            REVISION_ARGS="-Drevision=${TARGET_REF#v}"
+          fi
+          ./mvnw --batch-mode -DskipTests -Djacoco.skip=true ${REVISION_ARGS} deploy

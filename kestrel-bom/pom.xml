@@ -4,7 +4,7 @@
 
     <groupId>io.kestrel</groupId>
     <artifactId>kestrel-bom</artifactId>
-    <version>1.0.1</version>
+    <version>${revision}</version>
     <packaging>pom</packaging>
 
     <name>Kestrel :: BOM</name>
@@ -44,7 +44,9 @@
 
     <properties>
         <avaje-jsonb.version>3.16</avaje-jsonb.version>
+        <flatten-maven-plugin.version>1.7.0</flatten-maven-plugin.version>
         <jspecify.version>1.0.1</jspecify.version>
+        <revision>1.1.0-SNAPSHOT</revision>
         <spotless.version>3.1.0</spotless.version>
     </properties>
 
@@ -419,6 +421,31 @@
                             <goal>check</goal>
                         </goals>
                         <phase>validate</phase>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+                <version>${flatten-maven-plugin.version}</version>
+                <configuration>
+                    <updatePomFile>true</updatePomFile>
+                    <flattenMode>resolveCiFriendliesOnly</flattenMode>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>flatten</id>
+                        <goals>
+                            <goal>flatten</goal>
+                        </goals>
+                        <phase>process-resources</phase>
+                    </execution>
+                    <execution>
+                        <id>flatten.clean</id>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                        <phase>clean</phase>
                     </execution>
                 </executions>
             </plugin>

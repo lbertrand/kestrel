@@ -4,7 +4,7 @@
 
     <groupId>io.kestrel</groupId>
     <artifactId>kestrel-parent</artifactId>
-    <version>1.0.1</version>
+    <version>${revision}</version>
     <packaging>pom</packaging>
 
     <name>Kestrel :: Parent</name>
@@ -139,6 +139,7 @@
         <dependency-check-maven.version>13.0.0</dependency-check-maven.version>
         <error-prone.version>2.53.0</error-prone.version>
         <exec-maven-plugin.version>3.6.3</exec-maven-plugin.version>
+        <flatten-maven-plugin.version>1.7.0</flatten-maven-plugin.version>
         <gatling-maven-plugin.version>4.20.16</gatling-maven-plugin.version>
         <gatling.version>3.14.9</gatling.version>
         <google-java-format.version>1.33.0</google-java-format.version>
@@ -167,6 +168,7 @@
         <pitest.version>1.30.2</pitest.version>
         <project.build.outputTimestamp>2026-12-14T19:55:27Z</project.build.outputTimestamp>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <revision>1.1.0-SNAPSHOT</revision>
         <rewrite-maven-plugin.version>6.27.0</rewrite-maven-plugin.version>
         <rewrite-static-analysis.version>2.25.0</rewrite-static-analysis.version>
         <snappy-java.version>1.1.10.9</snappy-java.version>
@@ -819,6 +821,32 @@
                                 <dependencyConvergence/>
                             </rules>
                         </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+                <version>${flatten-maven-plugin.version}</version>
+                <configuration>
+                    <updatePomFile>true</updatePomFile>
+                    <flattenMode>resolveCiFriendliesOnly</flattenMode>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>flatten</id>
+                        <goals>
+                            <goal>flatten</goal>
+                        </goals>
+                        <phase>process-resources</phase>
+                    </execution>
+                    <execution>
+                        <id>flatten.clean</id>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                        <phase>clean</phase>
                     </execution>
                 </executions>
             </plugin>

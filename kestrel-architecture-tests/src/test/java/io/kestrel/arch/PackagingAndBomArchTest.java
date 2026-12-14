@@ -45,15 +45,21 @@ class PackagingAndBomArchTest {
     assertThat(PomTestSupport.textOf(bomDoc, "packaging")).isEqualTo("pom");
     assertThat(PomTestSupport.directChildElements(bomDoc.getDocumentElement(), "dependencies"))
         .isEmpty();
-    String rootVersion = PomTestSupport.textOf(rootDoc, "version");
-    assertThat(PomTestSupport.textOf(bomDoc, "version")).isEqualTo(rootVersion);
+    String rawRootVersion = PomTestSupport.textOf(rootDoc, "version");
+    assertThat(PomTestSupport.textOf(bomDoc, "version")).isEqualTo(rawRootVersion);
+
+    var rootProps = PomTestSupport.readProperties(rootDoc);
+    var bomProps = PomTestSupport.readProperties(bomDoc);
+    String rootVersion = resolveVersion(rawRootVersion, rawRootVersion, rootProps);
+    String bomVersion =
+        resolveVersion(PomTestSupport.textOf(bomDoc, "version"), rawRootVersion, bomProps);
+    assertThat(bomVersion).isEqualTo(rootVersion);
 
     Set<String> bomManaged = PomTestSupport.readArtifactIds(bomDoc, "dependencyManagement");
     assertThat(bomManaged).contains("avaje-jsonb-generator", "jspecify");
 
     var bomVersions = PomTestSupport.readManagedDependencyVersions(bomDoc);
     var rootVersions = PomTestSupport.readManagedDependencyVersions(rootDoc);
-    var rootProps = PomTestSupport.readProperties(rootDoc);
     bomVersions.forEach(
         (coord, ver) -> {
           String resolved = resolveVersion(ver, rootVersion, rootProps);
