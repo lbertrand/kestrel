@@ -7,10 +7,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import io.kestrel.Config;
 import io.kestrel.Kestrel;
@@ -178,13 +182,10 @@ class AccessLogFilterTest {
                   .build(),
               HttpResponse.BodyHandlers.ofString());
       assertThat(response.statusCode()).isEqualTo(404);
-      assertThat(logger.entries)
-          .anySatisfy(
-              entry -> {
-                assertThat(entry.level()).isEqualTo(System.Logger.Level.WARNING);
-                assertThat(entry.message()).contains("status=404");
-                assertThat(entry.thrown()).isNull();
-              });
+      LogEntry entry = logger.awaitEntry(Duration.ofSeconds(5));
+      assertThat(entry.level()).isEqualTo(System.Logger.Level.WARNING);
+      assertThat(entry.message()).contains("status=404");
+      assertThat(entry.thrown()).isNull();
     } finally {
       server.stop();
     }
@@ -193,7 +194,14 @@ class AccessLogFilterTest {
   private record LogEntry(System.Logger.Level level, String message, @Nullable Throwable thrown) {}
 
   private static final class RecordingLogger implements System.Logger {
-    private final List<LogEntry> entries = new ArrayList<>();
+    private final List<LogEntry> entries = new CopyOnWriteArrayList<>();
+    private final BlockingQueue<LogEntry> queue = new LinkedBlockingQueue<>();
+
+    LogEntry awaitEntry(Duration timeout) throws InterruptedException {
+      LogEntry entry = queue.poll(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      assertThat(entry).as("expected access log entry within %s", timeout).isNotNull();
+      return entry;
+    }
 
     @Override
     public String getName() {
@@ -207,12 +215,16 @@ class AccessLogFilterTest {
 
     @Override
     public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
-      entries.add(new LogEntry(level, msg, thrown));
+      LogEntry entry = new LogEntry(level, msg, thrown);
+      entries.add(entry);
+      queue.add(entry);
     }
 
     @Override
     public void log(Level level, ResourceBundle bundle, String format, Object... params) {
-      entries.add(new LogEntry(level, format, null));
+      LogEntry entry = new LogEntry(level, format, null);
+      entries.add(entry);
+      queue.add(entry);
     }
   }
 }
