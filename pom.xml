@@ -150,6 +150,7 @@
         <javapoet.version>0.10.0</javapoet.version>
         <jspecify.version>1.0.1</jspecify.version>
         <junit.version>6.0.2</junit.version>
+        <kafka-clients.version>4.4.0</kafka-clients.version>
         <lz4-java.version>1.11.4</lz4-java.version>
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
 
@@ -273,6 +274,11 @@
                 <artifactId>gatling-charts-highcharts</artifactId>
                 <version>${gatling.version}</version>
                 <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>kafka-clients</artifactId>
+                <version>${kafka-clients.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.jspecify</groupId>

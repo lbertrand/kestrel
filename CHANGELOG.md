@@ -2,6 +2,14 @@
 
 All notable changes to the Kestrel Framework are documented in this file.
 
+## [1.0.2] - 2026-12-28
+
+### Security & Dependencies
+- Bumped `org.apache.kafka:kafka-clients` to `4.4.0` in root `pom.xml` and `examples/order-platform/pom.xml` (`CVE-2026-110985`, `CVE-2026-111108`, `CVE-2026-111115`).
+
+### Build
+- Adopted Maven CI-friendly `${revision}` versioning with `flatten-maven-plugin` (`#2`).
+
 ## [1.0.1] - 2026-12-14
 
 ### Security & Dependencies
